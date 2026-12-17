@@ -1,0 +1,56 @@
+[
+  {
+    "jobId": "j7",
+    "kind": "run",
+    "verb": "update",
+    "cancellable": true
+  },
+  {
+    "jobId": "j7",
+    "kind": "run",
+    "verb": "check",
+    "cancellable": false
+  },
+  {
+    "jobId": "j7",
+    "kind": "run",
+    "verb": "install",
+    "cancellable": true
+  },
+  {
+    "jobId": "j7",
+    "kind": "run",
+    "verb": "uninstall",
+    "cancellable": false
+  },
+  {
+    "jobId": "j7",
+    "kind": "add",
+    "verb": "",
+    "cancellable": true
+  },
+  {
+    "jobId": "j7",
+    "kind": "browse",
+    "verb": "",
+    "cancellable": true
+  },
+  {
+    "jobId": "j7",
+    "kind": "vet",
+    "verb": "",
+    "cancellable": false
+  },
+  {
+    "jobId": "j7",
+    "kind": "run",
+    "verb": "apply-update",
+    "cancellable": true
+  },
+  {
+    "jobId": "j7",
+    "kind": "updates",
+    "verb": "",
+    "cancellable": true
+  }
+]

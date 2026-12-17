@@ -1,0 +1,50 @@
+The other installer also did things that no component type covers. An inventory of
+the runtimes' component directories does not show them. Retiring the installer
+with its own uninstall command is the risk: it removes these links as well, and
+puts old backups in their place.
+
+install: ok
+adopted: .claude/settings.json
+kept: .claude/statusline.sh
+kept: .claude/themes
+kept: .local/bin/new-record
+kept: .claude.json
+manual: the settings name a status line script and a theme that only the other installer provides
+manual: a command on PATH is a link into the old checkout
+manual: .claude.json holds preferences that Claude Code does not read from settings.json; set them in the runtime
+manual: keep the old checkout until these links have another source
+found: note claude .claude/settings.json: 2 of its keys are not DotCrate's; an import takes no settings, and install changes only the keys a config names
+
+-- config/install.yml --
+runtimes:
+  claude:
+    settings: settings/claude.json
+-- config/settings/claude.json --
+{
+  "statusLine": {
+    "command": "bash ~/.claude/statusline.sh",
+    "type": "command"
+  },
+  "theme": "custom:plain"
+}
+-- old-installer/statusline.sh --
+echo status
+-- old-installer/themes/plain.json --
+{}
+-- old-installer/bin/new-record.sh --
+echo record
+-- .claude.json --
+{
+  "diffTool": "terminal"
+}
+-- .claude/settings.json --
+{
+  "statusLine": {
+    "command": "bash ~/.claude/statusline.sh",
+    "type": "command"
+  },
+  "theme": "custom:plain"
+}
+-- .claude/statusline.sh -> {{HOME}}/old-installer/statusline.sh --
+-- .claude/themes -> {{HOME}}/old-installer/themes --
+-- .local/bin/new-record -> {{HOME}}/old-installer/bin/new-record.sh --

@@ -1,0 +1,32 @@
+[
+  {
+    "revision": 7,
+    "current": null,
+    "last": {}
+  },
+  {
+    "revision": 7,
+    "current": {
+      "state": "reserved"
+    },
+    "last": {
+      "run": "j6"
+    }
+  },
+  {
+    "revision": 7,
+    "current": {
+      "state": "running",
+      "jobId": "j7",
+      "kind": "run",
+      "verb": "update",
+      "cancellable": true
+    },
+    "last": {
+      "add": "j5",
+      "browse": "j4",
+      "run": "j6",
+      "vet": "j3"
+    }
+  }
+]

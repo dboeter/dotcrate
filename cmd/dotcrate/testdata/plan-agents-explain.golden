@@ -1,0 +1,6 @@
+render|shared|$HOME/repo|$HOME/.dotcrate/skill-index.txt|managed
+render|claude|$HOME/repo/upstream/src-a/skills/alpha/SKILL.md|$HOME/.claude/skills/alpha-vendored/SKILL.md|managed	# src-a/alpha, override renames to alpha-vendored, selected by all
+render|claude|$HOME/repo/agents/reviewer.md|$HOME/.claude/agents/reviewer.md|managed	# own/reviewer, selected by all
+render|claude|$HOME/repo/upstream/src-a/agents/alpha.md|$HOME/.claude/agents/alpha-vendored.md|managed	# src-a/alpha, override renames to alpha-vendored, selected by all
+render|codex|$HOME/repo/skills/alpha/SKILL.md|$HOME/.codex/skills/alpha/SKILL.md|managed	# own/alpha, selected by all
+render|codex|$HOME/repo/upstream/src-a/skills/alpha/SKILL.md|$HOME/.codex/skills/alpha-vendored/SKILL.md|managed	# src-a/alpha, override renames to alpha-vendored, selected by all

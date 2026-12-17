@@ -1,0 +1,44 @@
+[
+  {
+    "program": "codex",
+    "version": "codex-cli 0.178.0",
+    "check": "Codex",
+    "outcome": "verified",
+    "observed": "shows instructions, skill, agent definition, settings"
+  },
+  {
+    "program": "codex",
+    "version": "codex-cli 0.178.0",
+    "check": "CodexHooks",
+    "outcome": "login unavailable",
+    "reason": "codex exec asks for a login before it runs any hook, and the tests use none"
+  },
+  {
+    "program": "codex",
+    "version": "codex-cli 0.178.0",
+    "check": "CodexOverrideAbsent",
+    "outcome": "verified",
+    "observed": "loads AGENTS.md"
+  },
+  {
+    "program": "codex",
+    "version": "codex-cli 0.178.0",
+    "check": "CodexOverrideEmpty",
+    "outcome": "verified",
+    "observed": "loads AGENTS.md"
+  },
+  {
+    "program": "codex",
+    "version": "codex-cli 0.178.0",
+    "check": "CodexOverrideEffective",
+    "outcome": "verified",
+    "observed": "loads AGENTS.override.md"
+  },
+  {
+    "program": "codex",
+    "version": "codex-cli 0.178.0",
+    "check": "CodexOverrideUnreadable",
+    "outcome": "verified",
+    "observed": "loads AGENTS.md"
+  }
+]

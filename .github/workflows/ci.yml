@@ -1,0 +1,96 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      # same gate as githooks/pre-commit; lint per OS so build-tagged
+      # files (flock_windows.go) are checked on their own platform
+      # goinstall builds via proxy.golang.org: the default binary mode
+      # downloads from GitHub releases, which 504ed on Linux runners
+      # (2026-11-09) and failed the job
+      - uses: golangci/golangci-lint-action@v9
+        with:
+          version: latest
+          install-mode: goinstall
+      - run: go test ./...
+      # The runners have no vendir, so the step above skips the tests that
+      # fetch. A newcomer's walkthrough runs with the release it names.
+      - name: the commands of docs/walkthrough.md
+        shell: bash
+        run: |
+          url=https://github.com/carvel-dev/vendir/releases/download/v0.47.0
+          name=vendir-linux-amd64 exe=vendir
+          if [ "$RUNNER_OS" = Windows ]; then name=vendir-windows-amd64.exe exe=vendir.exe; fi
+          mkdir "$RUNNER_TEMP/vendir" && cd "$RUNNER_TEMP/vendir"
+          curl -fsSL --retry 3 --remote-name-all "$url/$name" "$url/checksums.txt"
+          sha256sum --check --ignore-missing checksums.txt
+          install -m 755 "$name" "$exe"
+          export PATH="$PWD:$PATH"
+          vendir version
+          cd "$GITHUB_WORKSPACE"
+          go test ./cmd/dotcrate -run TestWalkthrough -count=1 -v
+      # dotcrate against a fresh config, into the runner's throwaway HOME. The
+      # repo holds no config of its own; personal configs live elsewhere.
+      - name: dotcrate check, install, status, uninstall
+        shell: bash
+        run: |
+          go build -o "$RUNNER_TEMP/dotcrate$(go env GOEXE)" ./cmd/dotcrate
+          dotcrate="$RUNNER_TEMP/dotcrate$(go env GOEXE)"
+          export DOTCRATE_CONFIG="$RUNNER_TEMP/dotcrate-config"
+          "$dotcrate" init "$DOTCRATE_CONFIG"
+          mkdir -p "$DOTCRATE_CONFIG/skills/hello"
+          printf -- '---\nname: hello\ndescription: Says hello.\n---\nSay hello.\n' >"$DOTCRATE_CONFIG/skills/hello/SKILL.md"
+          "$dotcrate" check
+          "$dotcrate" install
+          "$dotcrate" status --strict
+          "$dotcrate" uninstall
+
+  # The frontend of dotcrate-ui (docs/architecture/gui.md, Frontend). The Go job
+  # needs no Node: internal/ui builds from the committed dist/.
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: web/.nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      # Playwright builds dotcrate-ui from the tree
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npx svelte-check --fail-on-warnings
+      - run: npx eslint .
+      - run: npx vitest run
+      # the committed build must be what the source builds
+      - name: internal/ui/dist matches the source
+        run: ./check-dist.sh
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report
+          path: |
+            web/playwright-report
+            web/test-results

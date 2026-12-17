@@ -1,0 +1,14 @@
+# sources.yml — vendir config: what comes from where, at which ref.
+# To vendor a source, run dotcrate add <git-url> to list and pick its
+# components; or uncomment and edit the example, then run dotcrate update.
+apiVersion: vendir.k14s.io/v1alpha1
+kind: Config
+directories:
+  - path: upstream
+    contents:
+      # - path: example-source
+      #   git:
+      #     url: https://github.com/owner/repo
+      #     ref: main
+      #   includePaths:
+      #     - skills/some-skill/**

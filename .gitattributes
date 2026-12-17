@@ -1,0 +1,8 @@
+# Byte-exact checkouts everywhere: golden files and tests compare bytes.
+# No CRLF conversion on Windows.
+* -text
+# The TypeScript copies of the API golden files: internal/ui/testdata holds
+# the same shapes as JSON, which is the copy to review.
+web/src/api/golden/** linguist-generated
+# The built frontend of dotcrate-ui: npm run build in web/ writes it.
+internal/ui/dist/** linguist-generated

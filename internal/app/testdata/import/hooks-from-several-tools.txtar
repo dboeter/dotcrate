@@ -1,0 +1,46 @@
+A session tool registered its own hooks. The config has a hook on one of the same
+events. DotCrate owns an event's list whole, so install removes the tool's entry
+there and keeps the one on the other event. The tool then works only in part, with
+no error message. The tool may also add its entry again, which shows as drift.
+
+install: ok
+replaced: .claude/settings.json
+lost: .claude/settings.json session-tool stop
+still: .claude/settings.json session-tool end
+still: .claude/settings.json "model": "example"
+kept: .claude/hooks/session-tool/start.sh
+manual: add the tool's Stop entry to the config as a hook component of its own before the first install
+manual: in Codex, trust the hooks again after each change of hooks.json
+found: hooks/session-tool: claude variant 0 unsupported unmanaged, blocked
+found: note claude .claude/settings.json: 2 of its keys are not DotCrate's; an import takes no settings, and install changes only the keys a config names
+found: note claude .claude/settings.json: registers hooks that DotCrate did not write (/hooks); a hook component on the same event replaces them
+
+-- config/install.yml --
+runtimes:
+  claude:
+    hooks: [note-end]
+-- config/hooks/note-end/HOOK.md --
+---
+description: "Notes the end of a turn."
+claude:
+  Stop:
+    - hooks:
+        - type: command
+          command: bash "{dir}/note-end.sh"
+---
+-- config/hooks/note-end/note-end.sh --
+echo end
+-- .claude/hooks/session-tool/start.sh --
+session-tool start
+-- .claude/settings.json --
+{
+  "model": "example",
+  "hooks": {
+    "SessionEnd": [
+      {"hooks": [{"type": "command", "command": "session-tool end"}]}
+    ],
+    "Stop": [
+      {"hooks": [{"type": "command", "command": "session-tool stop"}]}
+    ]
+  }
+}

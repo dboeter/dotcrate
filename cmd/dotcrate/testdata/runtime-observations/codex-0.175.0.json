@@ -1,0 +1,43 @@
+[
+  {
+    "program": "codex",
+    "version": "codex-cli 0.175.0",
+    "check": "Codex",
+    "outcome": "verified",
+    "observed": "shows instructions, skill, agent definition, settings"
+  },
+  {
+    "program": "codex",
+    "version": "codex-cli 0.175.0",
+    "check": "CodexHooks",
+    "outcome": "verified"
+  },
+  {
+    "program": "codex",
+    "version": "codex-cli 0.175.0",
+    "check": "CodexOverrideAbsent",
+    "outcome": "verified",
+    "observed": "loads AGENTS.md"
+  },
+  {
+    "program": "codex",
+    "version": "codex-cli 0.175.0",
+    "check": "CodexOverrideEmpty",
+    "outcome": "verified",
+    "observed": "loads AGENTS.md"
+  },
+  {
+    "program": "codex",
+    "version": "codex-cli 0.175.0",
+    "check": "CodexOverrideEffective",
+    "outcome": "verified",
+    "observed": "loads AGENTS.override.md"
+  },
+  {
+    "program": "codex",
+    "version": "codex-cli 0.175.0",
+    "check": "CodexOverrideUnreadable",
+    "outcome": "verified",
+    "observed": "loads AGENTS.md"
+  }
+]

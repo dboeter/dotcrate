@@ -1,0 +1,144 @@
+// Package plan defines operation records, their canonical pipe-delimited
+// serialization, and plan composition from registered planners.
+package plan
+
+import (
+	"fmt"
+	"slices"
+	"sort"
+	"strings"
+
+	"github.com/dboeter/dotcrate/internal/components"
+	"github.com/dboeter/dotcrate/internal/manifest"
+)
+
+// Config carries the inputs every planner needs. Install, when set, is a
+// staged install.yml that replaces the file on disk for planning and
+// checks; nil means read install.yml from RepoRoot.
+type Config struct {
+	RepoRoot string
+	Install  *manifest.Install
+	// Added are own components to plan and check as if the config held
+	// them, for the preview of an import. Their Path lies outside the
+	// config; nothing but a preview sets it.
+	Added []components.Component
+}
+
+// Discover lists the config's components, the Added ones included, in
+// components.Discover's order.
+func (c Config) Discover() ([]components.Component, error) {
+	found, err := components.Discover(c.RepoRoot)
+	if err != nil || len(c.Added) == 0 {
+		return found, err
+	}
+	found = append(found, c.Added...)
+	components.Sort(found)
+	return found, nil
+}
+
+// LoadInstall returns the staged install.yml, or the one on disk.
+func (c Config) LoadInstall() (manifest.Install, error) {
+	if c.Install != nil {
+		return *c.Install, nil
+	}
+	return manifest.LoadInstall(c.RepoRoot)
+}
+
+// Attribution names the component a record came from. It is zero for
+// records no component decided, such as the shared skill index.
+type Attribution struct {
+	Type      string // "skills", "agents", or "hooks"
+	Origin    string // components.OriginOwn or an upstream source name
+	Component string // name as shipped
+	Installed string // installed name; differs from Component after an override
+}
+
+// The operation kinds a record can have.
+const (
+	KindRender = "render"
+	KindSeed   = "seed"
+	KindMerge  = "merge"
+)
+
+// Record is one desired filesystem operation. Renderer applies to render
+// records, and to merge records whose fragment a renderer builds. Renderer and From are not part of the canonical
+// serialization; core ignores From.
+type Record struct {
+	Kind        string // KindRender, KindSeed, or KindMerge
+	Owner       string // "shared" or a runtime ID
+	Source      string
+	Destination string
+	Argument    string // render: "managed"; seed: empty; merge: "json"
+	Renderer    string // render: registered renderer name; merge: optional, builds the fragment (ADR 0009)
+	From        Attribution
+}
+
+// Line returns the canonical serialization:
+// kind|owner|source|destination|argument.
+func (r Record) Line() string {
+	return strings.Join([]string{r.Kind, r.Owner, r.Source, r.Destination, r.Argument}, "|")
+}
+
+// PlannerFunc returns ordered records for one owner. Planners are pure:
+// they must not mutate persistent state, and Compose runs each twice to
+// reject nondeterministic output.
+type PlannerFunc func(cfg Config, home string) ([]Record, error)
+
+var planners = map[string]PlannerFunc{}
+
+// RegisterPlanner registers fn under owner; duplicate registration is a
+// bug and panics.
+func RegisterPlanner(owner string, fn PlannerFunc) {
+	if _, dup := planners[owner]; dup {
+		panic("plan: duplicate planner " + owner)
+	}
+	planners[owner] = fn
+}
+
+// OwnerRegistered reports whether owner is "shared" or a registered
+// planner.
+func OwnerRegistered(owner string) bool {
+	if owner == "shared" {
+		return true
+	}
+	_, ok := planners[owner]
+	return ok
+}
+
+// Compose runs the shared planner first, then the rest in stable sorted
+// order, and rejects a planner whose two runs differ.
+func Compose(cfg Config, home string) ([]Record, error) {
+	var out []Record
+	for _, owner := range Owners() {
+		fn := planners[owner]
+		first, err := fn(cfg, home)
+		if err != nil {
+			return nil, fmt.Errorf("planner %s: %w", owner, err)
+		}
+		second, err := fn(cfg, home)
+		if err != nil {
+			return nil, fmt.Errorf("planner %s: %w", owner, err)
+		}
+		if !slices.Equal(first, second) {
+			return nil, fmt.Errorf("planner %s: nondeterministic output across two compositions with identical inputs", owner)
+		}
+		out = append(out, first...)
+	}
+	return out, nil
+}
+
+// Owners returns every registered planner owner in compose order: "shared"
+// first, then the rest sorted.
+func Owners() []string {
+	var names []string
+	for name := range planners {
+		if name != "shared" {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	if _, ok := planners["shared"]; ok {
+		names = append([]string{"shared"}, names...)
+	}
+	return names
+}

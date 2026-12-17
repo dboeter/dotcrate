@@ -1,0 +1,37 @@
+Another installer links one directory per skill from its own tree. The config
+holds an identical copy of the skill. Equal content says nothing about who owns
+the path: the link still belongs to the other installer, and it would come back
+when that installer runs again.
+
+install: refused is a symlink to
+handover: .claude/skills/tidy-notes
+adopted: .claude/skills/tidy-notes/SKILL.md
+adopted: .claude/skills/tidy-notes/references/format.md
+kept: old-installer/skills/tidy-notes/SKILL.md
+manual: remove the skill from the other installer's list, or its next run links it again
+found: skills/tidy-notes: claude variant 0 linked uncertain, blocked to old-installer/skills/tidy-notes
+found: skills/tidy-notes: config own variant 0
+
+-- config/install.yml --
+runtimes:
+  claude:
+    skills: [tidy-notes]
+-- config/skills/tidy-notes/SKILL.md --
+---
+name: tidy-notes
+description: Sort a page of notes.
+---
+
+Read references/format.md first.
+-- config/skills/tidy-notes/references/format.md --
+One heading per topic.
+-- old-installer/skills/tidy-notes/SKILL.md --
+---
+name: tidy-notes
+description: Sort a page of notes.
+---
+
+Read references/format.md first.
+-- old-installer/skills/tidy-notes/references/format.md --
+One heading per topic.
+-- .claude/skills/tidy-notes -> {{HOME}}/old-installer/skills/tidy-notes --

@@ -1,0 +1,39 @@
+Both sides have the skill, and SKILL.md is equal. Only a nested file differs, so
+a comparison of SKILL.md alone would call them identical. The installed copy also
+has a file that the config does not have. Install leaves that file in place, where
+the runtime can still read it.
+
+install: ok
+adopted: .claude/skills/tidy-notes/SKILL.md
+replaced: .claude/skills/tidy-notes/references/format.md
+kept: .claude/skills/tidy-notes/references/local.md
+kept: .claude/skills/private/SKILL.md
+found: skills/private: claude variant 1 ok unmanaged, can be imported
+found: skills/tidy-notes: claude variant 1 ok unmanaged, can be imported
+found: skills/tidy-notes: config own variant 0; references/format.md differs; references/local.md is missing here
+
+-- config/install.yml --
+runtimes:
+  claude:
+    skills: [tidy-notes]
+-- config/skills/tidy-notes/SKILL.md --
+---
+name: tidy-notes
+description: Sort a page of notes.
+---
+-- config/skills/tidy-notes/references/format.md --
+One heading per topic.
+-- .claude/skills/tidy-notes/SKILL.md --
+---
+name: tidy-notes
+description: Sort a page of notes.
+---
+-- .claude/skills/tidy-notes/references/format.md --
+Two headings per topic.
+-- .claude/skills/tidy-notes/references/local.md --
+Written on this machine.
+-- .claude/skills/private/SKILL.md --
+---
+name: private
+description: Not in the config.
+---

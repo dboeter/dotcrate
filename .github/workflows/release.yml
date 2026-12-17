@@ -1,0 +1,162 @@
+# Builds the release archives and starts them on clean machines
+# (docs/releasing.md). A pushed v* tag also makes a draft release. A pull
+# request or a manual start is a rehearsal: the same jobs, no release.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - release/**
+      - cmd/**
+      - internal/version/**
+      - internal/ui/**
+      - web/**
+      - go.mod
+      - go.sum
+      - LICENSE
+      - THIRD_PARTY_NOTICES
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # On its own, so no npm package runs where the binaries are built. No job
+  # here restores a cache: another run could have written it.
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: web/.nvmrc
+          package-manager-cache: false
+      - run: npm ci
+        working-directory: web
+      - run: web/check-dist.sh
+
+  build:
+    needs: frontend
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      # a rehearsal tags its own checkout and pushes nothing
+      - id: tag
+        env:
+          PUSHED_TAG: ${{ github.event_name == 'push' && github.ref_name || '' }}
+        run: |
+          tag=${PUSHED_TAG:-v0.0.0-rehearsal.$GITHUB_RUN_NUMBER}
+          [ -n "$PUSHED_TAG" ] || git tag "$tag"
+          echo "tag=$tag" >>"$GITHUB_OUTPUT"
+      - env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: release/build.sh "$TAG" "$RUNNER_TEMP/release"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: ${{ runner.temp }}/release
+          if-no-files-found: error
+
+  # No checkout, no Go and no Node: only the archives, as a newcomer gets them.
+  verify:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    permissions: {}
+    defaults:
+      run:
+        shell: bash
+    env:
+      TAG: ${{ needs.build.outputs.tag }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: release
+      - name: verify the checksums
+        working-directory: release
+        run: |
+          [ "$(wc -l <SHA256SUMS)" -eq 2 ]
+          sha256sum --check --strict SHA256SUMS
+      - name: unpack (Linux)
+        if: runner.os == 'Linux'
+        run: mkdir bin && tar -xzf "release/dotcrate_${TAG}_linux_amd64.tar.gz" -C bin
+      - name: unpack (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Expand-Archive "release/dotcrate_${env:TAG}_windows_amd64.zip" bin
+      # Both programs may only be passed on with these texts.
+      - name: find the licence and the third-party notices
+        run: |
+          grep -q '^MIT License$' bin/LICENSE
+          for part in 'Go module gopkg.in/yaml.v3' 'The Go standard library' 'svelte - ' 'SIL OPEN FONT LICENSE'; do
+            grep -q "$part" bin/THIRD_PARTY_NOTICES || { echo "no notice for: $part"; exit 1; }
+          done
+      # The programs run with an empty PATH, so they cannot use the Go and
+      # Node that the runner image holds.
+      - name: start dotcrate
+        run: |
+          version=$(PATH='' "$PWD/bin/dotcrate" --version)
+          echo "$version"
+          [[ "$version" == "dotcrate $TAG ("* ]]
+          export DOTCRATE_CONFIG="$RUNNER_TEMP/dotcrate-config"
+          PATH='' "$PWD/bin/dotcrate" init "$DOTCRATE_CONFIG"
+          PATH='' "$PWD/bin/dotcrate" check
+          PATH='' "$PWD/bin/dotcrate" install
+          PATH='' "$PWD/bin/dotcrate" status --strict
+      - name: start dotcrate-ui and load its page
+        run: |
+          version=$(PATH='' "$PWD/bin/dotcrate-ui" --version)
+          echo "$version"
+          [[ "$version" == "dotcrate-ui $TAG ("* ]]
+          export DOTCRATE_CONFIG="$RUNNER_TEMP/dotcrate-config"
+          PATH='' "$PWD/bin/dotcrate-ui" --no-open </dev/null >ui.log 2>&1 &
+          trap 'kill $! || true' EXIT
+          url=
+          for _ in {1..30}; do
+            url=$(grep -oE 'http://127\.0\.0\.1:[0-9]+' ui.log | head -n 1) && break
+            sleep 1
+          done
+          if [ -z "$url" ]; then
+            echo "dotcrate-ui printed no URL:"
+            cat ui.log
+            exit 1
+          fi
+          curl -fsS "$url/" | tee page.html
+          grep -q '<title>DotCrate</title>' page.html
+          script=$(grep -oE '/assets/[^"]+\.js' page.html)
+          curl -fsS -o /dev/null -w '%{http_code} %{content_type} %{size_download} bytes\n' "$url$script"
+
+  # Only a pushed tag gets here. The release stays a draft until a person
+  # publishes it.
+  draft:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [build, verify]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: release
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          prerelease=()
+          if [[ "$TAG" == *-* ]]; then prerelease=(--prerelease); fi
+          gh release create "$TAG" --draft --verify-tag --generate-notes "${prerelease[@]}" release/*

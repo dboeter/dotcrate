@@ -1,0 +1,28 @@
+[
+  {
+    "revision": 7,
+    "verb": "update"
+  },
+  {
+    "revision": 7,
+    "verb": "check"
+  },
+  {
+    "revision": 7,
+    "verb": "install"
+  },
+  {
+    "revision": 7,
+    "verb": "uninstall"
+  },
+  {
+    "revision": 7,
+    "verb": "update",
+    "source": "c3JjLWE"
+  },
+  {
+    "revision": 7,
+    "verb": "install",
+    "planDigest": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+  }
+]

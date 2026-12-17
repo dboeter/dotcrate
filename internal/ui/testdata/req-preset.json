@@ -1,0 +1,12 @@
+[
+  {
+    "revision": 7,
+    "runtime": "claude",
+    "preset": "lean"
+  },
+  {
+    "revision": 7,
+    "runtime": "codex",
+    "preset": ""
+  }
+]

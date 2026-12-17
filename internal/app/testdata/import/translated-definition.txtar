@@ -1,0 +1,40 @@
+One agent definition, kept by hand in two runtimes' formats. The files can never
+be equal byte for byte. The Codex file has a key that the translation cannot
+write, so taking the Markdown file as the source loses it.
+
+install: ok
+adopted: .claude/agents/checker.md
+replaced: .codex/agents/checker.toml
+lost: .codex/agents/checker.toml nickname_candidates
+manual: decide whether the Codex file's nickname_candidates may be lost
+found: agents/checker: claude variant 1 ok unmanaged, can be imported
+found: agents/checker: codex variant 0 ok unmanaged, blocked; loses nickname_candidates
+found: agents/checker: config own variant 1
+
+-- config/install.yml --
+runtimes:
+  claude:
+    agents: [checker]
+  codex:
+    agents: [checker]
+-- config/agents/checker.md --
+---
+name: checker
+description: Check a change.
+---
+
+Check the change.
+-- .claude/agents/checker.md --
+---
+name: checker
+description: Check a change.
+---
+
+Check the change.
+-- .codex/agents/checker.toml --
+name = "checker"
+description = "Check a change."
+nickname_candidates = ["Ada"]
+developer_instructions = """
+Check the change.
+"""

@@ -1,0 +1,44 @@
+[
+  {
+    "program": "codex",
+    "version": "codex-cli 0.130.0",
+    "check": "Codex",
+    "outcome": "failed",
+    "observed": "shows instructions, skill, settings"
+  },
+  {
+    "program": "codex",
+    "version": "codex-cli 0.130.0",
+    "check": "CodexHooks",
+    "outcome": "not run",
+    "reason": "this codex has no --dangerously-bypass-hook-trust, so the check cannot trust the hook"
+  },
+  {
+    "program": "codex",
+    "version": "codex-cli 0.130.0",
+    "check": "CodexOverrideAbsent",
+    "outcome": "verified",
+    "observed": "loads AGENTS.md"
+  },
+  {
+    "program": "codex",
+    "version": "codex-cli 0.130.0",
+    "check": "CodexOverrideEmpty",
+    "outcome": "verified",
+    "observed": "loads AGENTS.md"
+  },
+  {
+    "program": "codex",
+    "version": "codex-cli 0.130.0",
+    "check": "CodexOverrideEffective",
+    "outcome": "verified",
+    "observed": "loads AGENTS.override.md"
+  },
+  {
+    "program": "codex",
+    "version": "codex-cli 0.130.0",
+    "check": "CodexOverrideUnreadable",
+    "outcome": "verified",
+    "observed": "loads AGENTS.md"
+  }
+]

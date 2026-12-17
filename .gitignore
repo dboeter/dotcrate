@@ -1,0 +1,83 @@
+# Go build artifacts & test outputs
+/rig
+/rig.exe
+*.test
+*.out
+*.prof
+coverage.html
+profile.pprof
+__debug_bin*
+debug
+debug.test
+
+# Go workspace
+go.work
+go.work.sum
+
+# Project-specific
+
+# Script caches & environments (used by skill scripts)
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+venv/
+node_modules/
+
+# AI assistant & tooling state
+.serena/
+.plans/
+.gemini/
+.claude/
+CLAUDE.local.md
+.cursor/
+.copilot/
+.augment/
+.continue/
+
+# IDE & editor configurations
+.idea/
+*.iml
+*.iws
+*.ipr
+.vscode/
+*.code-workspace
+*.swp
+*.swo
+.*.sw[a-p]
+*.un~
+Session.vim
+.netrwhist
+*~
+\#*\#
+.#*
+
+# Environment & credentials
+.env
+.env.*
+!.env.example
+!.env.template
+*.pem
+*.key
+
+# Operating System files
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100
+.Trashes
+Thumbs.db
+ehthumbs.db
+desktop.ini
+.directory
+.Trash-*
+
+# Logs & temp files
+*.log
+tmp/
+temp/
+.orca/worktrees/
+# Windows download marks (alternate data streams copied out as files)
+*:Zone.Identifier

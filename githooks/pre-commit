@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Repo pre-commit gate (AGENTS.md): lint + tests.
+# Activate once per clone: git config core.hooksPath githooks
+set -euo pipefail
+# git exports GIT_DIR and GIT_INDEX_FILE to hooks (always in a linked
+# worktree). The tests run git in temp dirs; with those set, that git
+# writes commits, tags and core.bare into this repo instead.
+unset $(git rev-parse --local-env-vars)
+golangci-lint run
+go test ./...

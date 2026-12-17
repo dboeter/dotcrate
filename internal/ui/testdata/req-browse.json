@@ -1,0 +1,11 @@
+[
+  {
+    "revision": 7,
+    "url": "https://example.com/a.git",
+    "gitRef": "main"
+  },
+  {
+    "revision": 7,
+    "source": "c3JjLWE"
+  }
+]

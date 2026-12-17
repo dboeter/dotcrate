@@ -1,0 +1,370 @@
+package app
+
+import (
+	"cmp"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/dboeter/dotcrate/internal/adapters"
+	"github.com/dboeter/dotcrate/internal/components"
+	"github.com/dboeter/dotcrate/internal/flock"
+)
+
+// ErrNotImportable: the component cannot be imported, or not without a
+// choice. The message says which and what to do.
+var ErrNotImportable = errors.New("not importable")
+
+// notImportable is a refusal that errors.Is finds as ErrNotImportable.
+type notImportable string
+
+func (e notImportable) Error() string        { return string(e) }
+func (e notImportable) Is(target error) bool { return target == ErrNotImportable }
+
+// ImportPreview is everything an import of one component would do, and
+// what the next install would then do. The second half is a forecast of
+// the real plan (importforecast.go), not a second set of rules.
+type ImportPreview struct {
+	// ID names exactly this preview: any change of a file, an owner, a
+	// link or the config's selection that the preview shows gives another.
+	ID        string
+	Type      ComponentType
+	Name      string
+	Runtime   string // the copy that is read
+	Path      string
+	Owner     string
+	Digest    string
+	ConfigDir string
+	Dest      string // in the config, slash-separated
+	// InConfig: the config already has this component with equal files, so
+	// there is nothing to copy and Files is empty.
+	InConfig bool
+	Files    []ImportFile
+	// Findings are what check says about the component and what stops no
+	// install: warnings, and errors while no runtime selects it.
+	Findings []FindingView
+
+	// Refused says why the next install would stop before it changes
+	// anything. While it holds a reason, nothing below happens.
+	Refused  []ImportRefusal
+	Targets  []ImportTarget   // every runtime that takes this type, by name
+	Settings []ImportSettings // settings files the import makes install change
+	Others   []ImportOther    // every other file the same install changes
+	// Fetches are the sources install fetches first; the forecast reads
+	// them as they are now.
+	Fetches []string
+}
+
+// ImportFile is one file an import copies into the config.
+type ImportFile struct {
+	From       string // absolute
+	To         string // relative to the config, slash-separated
+	Size       int64
+	SHA256     string
+	Executable bool
+}
+
+// ImportRefusal is one reason why the next install would stop.
+type ImportRefusal struct {
+	Reason  string
+	Already bool // install stops for it without the import too
+}
+
+// ImportEffect is what the next install does at one runtime's path.
+type ImportEffect string
+
+const (
+	// EffectNone: install changes nothing there, and DotCrate does not
+	// manage the path afterwards.
+	EffectNone ImportEffect = "none"
+	// EffectCreate: nothing is there yet.
+	EffectCreate ImportEffect = "create"
+	// EffectTakeOver: equal files are there; install records them as its
+	// own and writes nothing.
+	EffectTakeOver ImportEffect = "take-over"
+	// EffectUnchanged: an earlier install placed equal files.
+	EffectUnchanged ImportEffect = "unchanged"
+	// EffectReplace: install changes what is there; the lists of the
+	// target say how.
+	EffectReplace ImportEffect = "replace"
+	// EffectDelete: an earlier install placed it and nothing selects it
+	// for this runtime any more, so install deletes it.
+	EffectDelete ImportEffect = "delete"
+	// EffectHandover: a link is in the way, and install refuses to run
+	// until something real replaces it.
+	EffectHandover ImportEffect = "handover"
+	// EffectFails: install refuses to run for another reason.
+	EffectFails ImportEffect = "fails"
+)
+
+// ImportTarget is one runtime's path of the component. The lists hold
+// paths relative to Path, or the file's own name when Path is a file.
+type ImportTarget struct {
+	Runtime, Path string
+	Present       bool   // something stands at Path now
+	Owner         string // whose that is, when Present
+	Digest        string // its content, when it was read in full
+	Effect        ImportEffect
+	Reason        string
+	Created       []string
+	Replaced      []string // overwritten after a backup
+	// DeadLinks are links that lead to nothing; a file replaces each,
+	// without a backup, so only the preview keeps where it led.
+	DeadLinks []ImportLink
+	Deleted   []string // placed by an earlier install; deleted without a backup
+	Released  []string // placed by one and edited since: backed up, kept, no longer managed
+	Kept      []string // not DotCrate's, before and after
+}
+
+// ImportLink is the link at Path and where it leads, as written.
+type ImportLink struct {
+	Path, Target string
+}
+
+// ImportSettings is a settings or registration file that install changes
+// because of the import, hook registrations above all.
+type ImportSettings struct {
+	Runtime, Path string
+	Effect        ImportEffect
+	Reason        string
+	Keys          []string // what happens to which key; never a value
+}
+
+// ImportOther is a file outside the component that the same install
+// changes.
+type ImportOther struct {
+	Path, What string
+	Effect     ImportEffect
+	Already    bool // the install would do so without the import too
+}
+
+// PreviewImport says what importing the component of type typ called name
+// would do. from names the runtime whose copy to read; it may be empty
+// only when every copy of that name has the same content. The preview
+// changes nothing but the lock file, and an import runs only with its ID.
+func (s *Session) PreviewImport(ctx context.Context, typ ComponentType, name, from string) (ImportPreview, error) {
+	if len(s.Dirty()) > 0 {
+		return ImportPreview{}, ErrUnsaved
+	}
+	var out ImportPreview
+	err := s.withLock(flock.AcquireShared, func() (err error) {
+		out, err = s.previewImport(ctx, typ, name, from)
+		return err
+	})
+	return out, err
+}
+
+// previewImport is PreviewImport for a caller that holds the repo lock.
+func (s *Session) previewImport(ctx context.Context, typ ComponentType, name, from string) (ImportPreview, error) {
+	refuse := func(format string, args ...any) (ImportPreview, error) {
+		return ImportPreview{}, notImportable(fmt.Sprintf("cannot import %s/%s: %s", typ, name, fmt.Sprintf(format, args...)))
+	}
+	t, ok := typ.internal()
+	if !ok {
+		return ImportPreview{}, fmt.Errorf("unknown component type %q; use skills, agents or hooks", typ)
+	}
+	if from != "" {
+		if _, _, err := s.target(from, typ); err != nil {
+			return ImportPreview{}, err
+		}
+	}
+	view, err := inventoryOf(ctx, s.home, defaultLimits, &onlyName{kind: adapters.LocationKind(typ), name: name})
+	if err != nil {
+		return ImportPreview{}, err
+	}
+	if view.RecordsError != "" {
+		return refuse("DotCrate's install records cannot be read, so no ownership is known: %s", view.RecordsError)
+	}
+	var c ImportComponent
+	if found := groupCopies(view); len(found) == 1 {
+		c = found[0]
+	}
+	if err := s.compareCopies(ctx, &c); err != nil {
+		return ImportPreview{}, err
+	}
+	src, why := chooseCopy(c, view, from)
+	if why != "" {
+		return refuse("%s", why)
+	}
+
+	root := adapters.ConfigLocation(s.repo, t)
+	out := ImportPreview{
+		Type: typ, Name: name, Runtime: src.Runtime, Path: src.Path, Owner: src.Owner, Digest: src.Digest,
+		ConfigDir: s.repo, Dest: t.Dir() + "/" + root.EntryBase(name),
+	}
+	if out.InConfig, why, err = s.roomFor(ctx, t, src, filepath.Join(root.Path, root.EntryBase(name))); err != nil {
+		return ImportPreview{}, err
+	} else if why != "" {
+		return refuse("%s", why)
+	}
+	if !out.InConfig {
+		if src.Blocked != "" {
+			return refuse("the copy of %s cannot be imported: %s", src.Runtime, src.Blocked)
+		}
+		for _, f := range src.Files {
+			from, to := src.Path, out.Dest
+			if typ != Agents { // a directory of files
+				from, to = filepath.Join(src.Path, filepath.FromSlash(f.Path)), out.Dest+"/"+f.Path
+			}
+			out.Files = append(out.Files, ImportFile{From: from, To: to, Size: f.Size, SHA256: f.SHA256, Executable: f.Mode&0o111 != 0})
+		}
+	}
+	if err := s.forecastInto(ctx, &out, t, view, src); err != nil {
+		if ctx.Err() != nil {
+			return ImportPreview{}, ctx.Err()
+		}
+		return refuse("%v", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return ImportPreview{}, err
+	}
+	data, err := json.Marshal(out)
+	if err != nil {
+		return ImportPreview{}, err
+	}
+	sum := sha256.Sum256(data)
+	out.ID = hex.EncodeToString(sum[:8])
+	return out, nil
+}
+
+// chooseCopy picks the copy to read, or says why none is picked. Without
+// from, one copy that differs or could not be read is enough to refuse:
+// which content to keep is the user's choice.
+func chooseCopy(c ImportComponent, view InventoryView, from string) (ImportCopy, string) {
+	var links []string
+	for _, rt := range view.Runtimes {
+		for _, l := range rt.Locations {
+			if l.State != FoundOK && l.State != FoundAbsent && (from == "" || from == rt.Name) {
+				links = append(links, fmt.Sprintf("%s was not read: %s", l.Path, l.Reason))
+			}
+		}
+	}
+	if from != "" {
+		for _, p := range c.Copies {
+			if p.Runtime == from {
+				return p, ""
+			}
+		}
+		if len(links) > 0 {
+			return ImportCopy{}, strings.Join(links, "; ")
+		}
+		return ImportCopy{}, from + " has no such component"
+	}
+	if len(c.Copies) == 0 {
+		if len(links) > 0 {
+			return ImportCopy{}, "no runtime shows such a component, but " + strings.Join(links, "; ")
+		}
+		return ImportCopy{}, "no runtime has such a component; dotcrate import lists what there is"
+	}
+	first := -1
+	var usable, other []string
+	for i, p := range c.Copies {
+		if p.Variant == 1 && !p.Translated && first < 0 {
+			first = i
+		}
+		if p.Blocked == "" {
+			usable = append(usable, p.Runtime)
+		}
+		if p.Variant != 1 {
+			why := "other content"
+			if p.State != FoundOK {
+				why = p.Reason
+			} else if p.Translated {
+				why = "other content in its own form"
+			}
+			other = append(other, p.Runtime+" ("+why+")")
+		}
+	}
+	switch {
+	case first < 0 && len(c.Copies) == 1:
+		return ImportCopy{}, fmt.Sprintf("the copy of %s cannot be imported: %s", c.Copies[0].Runtime, c.Copies[0].Blocked)
+	case first < 0 || len(usable) == 0 && len(other) > 0:
+		var why []string
+		for _, p := range c.Copies {
+			why = append(why, p.Runtime+": "+p.Blocked)
+		}
+		return ImportCopy{}, "no copy can be imported; " + strings.Join(why, "; ")
+	case len(other) > 0:
+		return ImportCopy{}, fmt.Sprintf("its copies are not all equal: %s has other content than, or cannot be compared with, %s; choose one with --from %s",
+			c.Copies[first].Runtime, strings.Join(other, " and "), strings.Join(usable, " or --from "))
+	}
+	// equal content: prefer a copy that nobody else manages
+	for _, p := range c.Copies {
+		if p.Blocked == "" {
+			return p, ""
+		}
+	}
+	return c.Copies[first], ""
+}
+
+// roomFor checks that the config has no other component where src would
+// go. same is true when the config holds an equal one already.
+func (s *Session) roomFor(ctx context.Context, t components.Type, src ImportCopy, dest string) (same bool, why string, err error) {
+	if installed, ok := s.draft.Overrides[components.OriginOwn+"/"+src.Name]; ok && installed != src.Name {
+		return false, fmt.Sprintf("install.yml renames own/%s to %s, which would rename the import too; remove that override first", src.Name, installed), nil
+	}
+	for _, c := range s.resolved {
+		if c.Type != t || c.Installed != src.Name || c.Origin == components.OriginOwn && c.Name == src.Name {
+			continue
+		}
+		return false, takenName(c), nil
+	}
+	if at := lstat(filepath.Dir(dest)); at.state == FoundLinked {
+		return false, fmt.Sprintf("%s; make it a real directory first", at.reason), nil
+	}
+	if _, err := os.Lstat(dest); errors.Is(err, fs.ErrNotExist) {
+		return false, "", nil
+	} else if err != nil {
+		return false, "", err
+	}
+	own, err := s.ownItem(ctx, t, src.Name)
+	switch {
+	case err != nil:
+		return false, "", err
+	case own.Digest == "":
+		// no reason: a file system that ignores case found another spelling
+		why := cmp.Or(own.Reason, "its name there has other upper and lower case")
+		return false, fmt.Sprintf("%s exists already and cannot be compared: %s", dest, why), nil
+	case own.Digest == src.Digest && src.Digest != "":
+		return true, "", nil
+	case src.Digest == "":
+		return false, fmt.Sprintf("the config already has it as %s, and the copy of %s cannot be compared with it: %s", dest, src.Runtime, src.Reason), nil
+	}
+	return false, fmt.Sprintf("the config already has another version, %s (compared with the copy of %s: %s); an import never overwrites, so move one of them away first",
+		dest, src.Runtime, strings.Join(differs(src.Files, own.Files), ", ")), nil
+}
+
+// selects reports whether install.yml installs an own component of type t
+// called name into runtime.
+func (s *Session) selects(runtime string, t components.Type, name string) bool {
+	rt, ok := s.draft.Runtimes[runtime]
+	if !ok {
+		return false
+	}
+	l := includeList(rt, t)
+	if l.All {
+		return !slices.Contains(l.Exclude, name)
+	}
+	return slices.Contains(l.Names, name)
+}
+
+// takenName says how to free the installed name that c has. Deselecting c
+// does not: check compares every component of the config.
+func takenName(c components.Component) string {
+	why := fmt.Sprintf("the config already has %s under this name; ", c.Key())
+	switch {
+	case c.Type == components.Hook:
+		return why + fmt.Sprintf("hooks cannot be renamed, so take it out of the config: narrow the includePaths of %s in sources.yml and run dotcrate update", c.Origin)
+	case c.Installed != c.Name:
+		return why + fmt.Sprintf("give %s another name under overrides: in install.yml", c.Key())
+	}
+	return why + fmt.Sprintf("rename it with the line %s: <another name> under overrides: in install.yml", c.Key())
+}

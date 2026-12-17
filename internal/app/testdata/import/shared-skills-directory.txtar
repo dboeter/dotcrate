@@ -1,0 +1,44 @@
+~/.agents is one link to the other installer's whole skills directory. A skill
+manager wrote its own skills through that link, into a subdirectory that the
+other installer's version control ignores. They exist only on this machine, and
+other tools reach them through relative links. Removing the link, or the old
+checkout, breaks those tools and loses the skills.
+
+install: refused is a symlink to
+handover: .claude/skills/tidy-notes
+adopted: .claude/skills/tidy-notes/SKILL.md
+kept: .claude/skills/draw-charts
+kept: .claude/skills/gone
+kept: .othertool/skills/draw-charts
+kept: old-installer/skills/skills/draw-charts/SKILL.md
+manual: make ~/.agents a real directory with a copy of its skills/ before the old checkout goes
+manual: one link is already broken before the import; report it, do not repair or remove it
+found: skills/draw-charts: claude variant 0 linked uncertain, blocked to ../../.agents/skills/draw-charts
+found: skills/gone: claude variant 0 linked uncertain, blocked to ../../.agents/skills/gone
+found: skills/tidy-notes: claude variant 0 linked uncertain, blocked to .agents/tidy-notes
+found: skills/tidy-notes: config own variant 0
+
+-- config/install.yml --
+runtimes:
+  claude:
+    skills: [tidy-notes]
+-- config/skills/tidy-notes/SKILL.md --
+---
+name: tidy-notes
+description: Sort a page of notes.
+---
+-- old-installer/skills/tidy-notes/SKILL.md --
+---
+name: tidy-notes
+description: Sort a page of notes.
+---
+-- old-installer/skills/skills/draw-charts/SKILL.md --
+---
+name: draw-charts
+description: Placed here by a skill manager.
+---
+-- .agents -> {{HOME}}/old-installer/skills --
+-- .claude/skills/tidy-notes -> {{HOME}}/.agents/tidy-notes --
+-- .claude/skills/draw-charts -> ../../.agents/skills/draw-charts --
+-- .claude/skills/gone -> ../../.agents/skills/gone --
+-- .othertool/skills/draw-charts -> ../../.agents/skills/draw-charts --

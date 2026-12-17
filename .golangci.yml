@@ -1,0 +1,10 @@
+version: "2"
+run:
+  # lint the opt-in runtime smoke tests too (cmd/dotcrate/smoke_test.go)
+  build-tags: [smoke]
+linters:
+  default: none
+  enable:
+    - errcheck
+    - govet
+    - staticcheck

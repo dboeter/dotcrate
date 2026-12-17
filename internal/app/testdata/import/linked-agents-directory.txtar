@@ -1,0 +1,37 @@
+The runtime's whole agents directory is a link. The user wants one definition in
+the config. The other one is not selected and must still work afterwards. Writing
+through the link would change the other installer's files.
+
+install: refused is a symlink to
+handover: .claude/agents
+replaced: .claude/agents/checker.md
+kept: .claude/agents/planner.md
+kept: old-installer/agents/checker.md
+found: note claude .claude/agents: a link to old-installer/agents, not followed; another installer or the user manages what it leads to
+
+-- config/install.yml --
+runtimes:
+  claude:
+    agents: [checker]
+-- config/agents/checker.md --
+---
+name: checker
+description: Check a change.
+---
+
+Check the change twice.
+-- old-installer/agents/checker.md --
+---
+name: checker
+description: Check a change.
+---
+
+Check the change.
+-- old-installer/agents/planner.md --
+---
+name: planner
+description: Plan a change.
+---
+
+Make a plan.
+-- .claude/agents -> {{HOME}}/old-installer/agents --

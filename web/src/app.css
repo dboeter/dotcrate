@@ -1,0 +1,714 @@
+/* Shared tokens and base styles for dotcrate-ui.
+   No inline styles and no data: URIs: fonts are local woff2 assets emitted by Vite. */
+
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-weight: 400;
+  font-display: swap;
+  src: url("./fonts/ibm-plex-sans-latin-400-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-weight: 500;
+  font-display: swap;
+  src: url("./fonts/ibm-plex-sans-latin-500-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-weight: 600;
+  font-display: swap;
+  src: url("./fonts/ibm-plex-sans-latin-600-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-weight: 400;
+  font-display: swap;
+  src: url("./fonts/ibm-plex-mono-latin-400-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-weight: 500;
+  font-display: swap;
+  src: url("./fonts/ibm-plex-mono-latin-500-normal.woff2") format("woff2");
+}
+
+:root {
+  color-scheme: light dark;
+
+  --bg: #f5f5f7;
+  --toolbar-bg: rgba(245, 245, 247, 0.88);
+  --surface: #ffffff;
+  --raised: #f8f8fa;
+  --hover: rgba(0, 0, 0, 0.032);
+  --active: rgba(0, 113, 227, 0.08);
+  --border: rgba(0, 0, 0, 0.09);
+  --rule: rgba(0, 0, 0, 0.06);
+  --control: rgba(0, 0, 0, 0.14);
+  --control-hover: rgba(0, 0, 0, 0.22);
+
+  --btn-bg: #ffffff;
+  --btn-hover: #fafafa;
+  --btn-active: #f0f0f2;
+  --btn-disabled-bg: rgba(0, 0, 0, 0.035);
+  --btn-disabled-border: rgba(0, 0, 0, 0.07);
+
+  --seg-bg: rgba(0, 0, 0, 0.06);
+  --seg-hover: rgba(0, 0, 0, 0.03);
+  --seg-active-bg: #ffffff;
+  --seg-active-shadow: 0 1px 2px rgba(0, 0, 0, 0.09), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+  --badge-bg: rgba(0, 0, 0, 0.08);
+
+  --text: #1d1d1f;
+  --muted: #55555a;
+  --subtle: #59595e;
+
+  --accent: #0071e3;
+  --accent-hover: #0077ed;
+  --accent-active: #0064c9;
+  --accent-disabled: rgba(0, 113, 227, 0.38);
+  --accent-ring: rgba(0, 113, 227, 0.22);
+
+  --positive: #1f7a38;
+  --negative: #d70015;
+  --negative-hover: #ba0012;
+  --warning: #b25000;
+  --warning-btn: #b25000;
+  --warning-btn-hover: #9a4500;
+  --warning-mark: #d97706;
+
+  --pill-positive-bg: rgba(31, 122, 56, 0.1);
+  --pill-positive-ink: #17602b;
+  --pill-negative-bg: rgba(215, 0, 21, 0.09);
+  --pill-negative-ink: #a60010;
+  --pill-warning-bg: rgba(178, 80, 0, 0.1);
+  --pill-warning-ink: #8f4000;
+  --pill-neutral-bg: rgba(0, 0, 0, 0.055);
+  --pill-neutral-ink: #424245;
+  --pill-accent-bg: rgba(0, 113, 227, 0.1);
+  --pill-accent-ink: #005bb5;
+
+  --add-bg: #eaf7ee;
+  --del-bg: #fdecee;
+  --job-bg: rgba(0, 113, 227, 0.06);
+  --toast-err-bg: #fff5f5;
+  --toast-err-border: rgba(215, 0, 21, 0.25);
+  --confirm-border: rgba(215, 0, 21, 0.3);
+  --scrim: rgba(0, 0, 0, 0.16);
+
+  --radius-card: 10px;
+  --radius-control: 7px;
+  --toolbar-h: 52px;
+  --control-height: 30px;
+
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.03);
+  --shadow-control: 0 0.5px 1px rgba(0, 0, 0, 0.06);
+  --shadow-pop: 0 10px 30px rgba(0, 0, 0, 0.12), 0 0 0 1px rgba(0, 0, 0, 0.06);
+  --shadow-drawer: 0 20px 50px rgba(0, 0, 0, 0.16), 0 0 0 0.5px rgba(0, 0, 0, 0.06);
+  --shadow-toast: 0 10px 28px rgba(0, 0, 0, 0.14);
+
+  --font: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --fs-title: 20px;
+  --fs-section: 15px;
+  --fs-body: 13.5px;
+  --fs-small: 12px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1c1c1e;
+    --toolbar-bg: rgba(28, 28, 30, 0.86);
+    --surface: #2c2c2e;
+    --raised: #242426;
+    --hover: rgba(255, 255, 255, 0.06);
+    --active: rgba(10, 132, 255, 0.18);
+    --border: rgba(255, 255, 255, 0.12);
+    --rule: rgba(255, 255, 255, 0.08);
+    --control: rgba(255, 255, 255, 0.18);
+    --control-hover: rgba(255, 255, 255, 0.28);
+
+    --btn-bg: #3a3a3c;
+    --btn-hover: #48484a;
+    --btn-active: #545458;
+    --btn-disabled-bg: rgba(255, 255, 255, 0.05);
+    --btn-disabled-border: rgba(255, 255, 255, 0.08);
+
+    --seg-bg: rgba(255, 255, 255, 0.09);
+    --seg-hover: rgba(255, 255, 255, 0.06);
+    --seg-active-bg: #3a3a3c;
+    --seg-active-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 0 0 0.5px rgba(255, 255, 255, 0.08);
+    --badge-bg: rgba(255, 255, 255, 0.14);
+
+    --text: #f5f5f7;
+    --muted: #b0b0b6;
+    --subtle: #a1a1a8;
+
+    --accent: #006ee6;
+    --accent-hover: #1a82f5;
+    --accent-active: #005ec4;
+    --accent-disabled: rgba(10, 132, 255, 0.35);
+    --accent-ring: rgba(10, 132, 255, 0.38);
+
+    --positive: #30d158;
+    --negative: #ff453a;
+    --negative-hover: #e0342b;
+    --warning: #ff9f0a;
+    --warning-btn: #b85600;
+    --warning-btn-hover: #a04b00;
+    --warning-mark: #ff9f0a;
+
+    --pill-positive-bg: rgba(48, 209, 88, 0.18);
+    --pill-positive-ink: #72e58e;
+    --pill-negative-bg: rgba(255, 69, 58, 0.2);
+    --pill-negative-ink: #ff8a82;
+    --pill-warning-bg: rgba(255, 159, 10, 0.2);
+    --pill-warning-ink: #ffc266;
+    --pill-neutral-bg: rgba(255, 255, 255, 0.1);
+    --pill-neutral-ink: #d1d1d6;
+    --pill-accent-bg: rgba(10, 132, 255, 0.2);
+    --pill-accent-ink: #7dc0ff;
+
+    --add-bg: rgba(48, 209, 88, 0.16);
+    --del-bg: rgba(255, 69, 58, 0.18);
+    --job-bg: rgba(10, 132, 255, 0.14);
+    --toast-err-bg: #3b2022;
+    --toast-err-border: rgba(255, 69, 58, 0.4);
+    --confirm-border: rgba(255, 69, 58, 0.45);
+    --scrim: rgba(0, 0, 0, 0.48);
+
+    --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.28);
+    --shadow-control: 0 0.5px 1px rgba(0, 0, 0, 0.25);
+    --shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.1);
+    --shadow-drawer: 0 24px 60px rgba(0, 0, 0, 0.55), 0 0 0 0.5px rgba(255, 255, 255, 0.1);
+    --shadow-toast: 0 12px 32px rgba(0, 0, 0, 0.45);
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+/* An open modal panel holds the page still (trap.ts). */
+html.held {
+  overflow: hidden;
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: var(--fs-body) / 20px var(--font);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Server strings: kept verbatim as plain text, never silently clipped. */
+.t {
+  white-space: pre;
+}
+p.t,
+div.t,
+:where(h1, h2, h3, p, dd, figcaption):has(> .t) {
+  overflow-x: auto;
+}
+
+pre,
+code,
+.mono {
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+
+pre {
+  margin: 0;
+  white-space: pre;
+  overflow: auto;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+h1 {
+  font-size: var(--fs-title);
+  line-height: 26px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  margin: 0;
+}
+
+h2 {
+  font-size: var(--fs-section);
+  line-height: 22px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  margin: 0;
+}
+
+h3 {
+  font-size: var(--fs-body);
+  line-height: 20px;
+  font-weight: 600;
+  margin: 0;
+}
+
+p {
+  margin: 0;
+}
+
+a {
+  color: var(--pill-accent-ink);
+  text-decoration: none;
+}
+a:hover {
+  text-decoration: underline;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Native-feeling macOS controls. */
+button {
+  font: inherit;
+  font-weight: 500;
+  height: var(--control-height);
+  padding: 0 11px;
+  border: 1px solid var(--control);
+  border-radius: var(--radius-control);
+  background: var(--btn-bg);
+  color: var(--text);
+  box-shadow: var(--shadow-control);
+  cursor: pointer;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  transition:
+    background-color 110ms ease,
+    border-color 110ms ease,
+    box-shadow 110ms ease;
+}
+button:hover:not(:disabled) {
+  background: var(--btn-hover);
+  border-color: var(--control-hover);
+}
+button:active:not(:disabled) {
+  background: var(--btn-active);
+}
+button.primary {
+  background: var(--accent);
+  border-color: transparent;
+  color: #fff;
+  box-shadow: 0 1px 2px rgba(0, 113, 227, 0.25);
+}
+button.primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: transparent;
+}
+button.primary:active:not(:disabled) {
+  background: var(--accent-active);
+}
+button.text {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: var(--pill-accent-ink);
+  padding: 0 6px;
+}
+button.text:hover:not(:disabled) {
+  background: var(--hover);
+  border-color: transparent;
+}
+button.small {
+  height: 26px;
+  padding: 0 8px;
+  font-size: 12.5px;
+  border-radius: 6px;
+}
+button:disabled {
+  color: var(--subtle);
+  background: var(--btn-disabled-bg);
+  border-color: var(--btn-disabled-border);
+  box-shadow: none;
+  cursor: default;
+}
+button.primary:disabled {
+  background: var(--accent-disabled);
+  border-color: transparent;
+  color: rgba(255, 255, 255, 0.85);
+}
+button.text:disabled {
+  background: transparent;
+  border-color: transparent;
+  color: var(--subtle);
+}
+
+a.button-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: var(--control-height);
+  padding: 0 12px;
+  border-radius: var(--radius-control);
+  background: var(--accent);
+  color: #fff;
+  font-weight: 500;
+  box-shadow: 0 1px 2px rgba(0, 113, 227, 0.25);
+  white-space: nowrap;
+}
+a.button-link:hover {
+  text-decoration: none;
+  background: var(--accent-hover);
+}
+a.button-link.warn {
+  background: var(--warning-btn);
+  box-shadow: 0 1px 2px rgba(178, 80, 0, 0.22);
+}
+a.button-link.warn:hover {
+  background: var(--warning-btn-hover);
+}
+a.button-link.danger {
+  background: var(--negative);
+  box-shadow: 0 1px 2px rgba(215, 0, 21, 0.22);
+}
+a.button-link.danger:hover {
+  background: var(--negative-hover);
+}
+
+input[type="text"],
+input[type="search"],
+textarea,
+select {
+  font: inherit;
+  height: var(--control-height);
+  padding: 0 10px;
+  border: 1px solid var(--control);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: inset 0 0.5px 1px rgba(0, 0, 0, 0.04);
+}
+input[type="text"]:focus,
+input[type="search"]:focus,
+textarea:focus,
+select:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-ring);
+}
+textarea {
+  width: 100%;
+  height: auto;
+  padding: 8px 10px;
+  resize: vertical;
+}
+input::placeholder {
+  color: var(--subtle);
+}
+input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+input[type="checkbox"]:disabled {
+  cursor: default;
+}
+
+label.field {
+  display: grid;
+  gap: 5px;
+  font-size: var(--fs-small);
+  font-weight: 500;
+  color: var(--muted);
+}
+label.field input,
+label.field textarea {
+  font-size: var(--fs-body);
+  color: var(--text);
+}
+
+/* Tables inside grouped surfaces. */
+table {
+  border-collapse: collapse;
+  width: 100%;
+}
+th,
+td {
+  text-align: left;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--rule);
+  vertical-align: middle;
+}
+tbody tr:last-child td {
+  border-bottom: none;
+}
+th {
+  position: relative;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--muted);
+  padding-top: 9px;
+  padding-bottom: 9px;
+  border-bottom-color: var(--border);
+  white-space: nowrap;
+}
+td.num,
+th.num {
+  text-align: right;
+}
+
+.muted {
+  color: var(--muted);
+}
+.error {
+  color: var(--negative);
+}
+.warning {
+  color: var(--warning);
+}
+.ok {
+  color: var(--positive);
+}
+
+.row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+/* Screen header row. */
+.page-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+.page-head .subhead {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.page-head .subhead.error {
+  color: var(--negative);
+}
+.page-head .subhead.warn {
+  color: var(--warning);
+}
+.page-head .actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+/* Grouped macOS container. */
+.group-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+  min-width: 0;
+  overflow: clip;
+}
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+  padding: 16px 18px;
+  min-width: 0;
+}
+
+/* Minimal status tags — reserved for verdicts, diff kinds, and findings. */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 5px;
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  background: var(--pill-neutral-bg);
+  color: var(--pill-neutral-ink);
+}
+.pill.positive {
+  background: var(--pill-positive-bg);
+  color: var(--pill-positive-ink);
+}
+.pill.negative {
+  background: var(--pill-negative-bg);
+  color: var(--pill-negative-ink);
+}
+.pill.warning {
+  background: var(--pill-warning-bg);
+  color: var(--pill-warning-ink);
+}
+.pill.accent {
+  background: var(--pill-accent-bg);
+  color: var(--pill-accent-ink);
+}
+.pill.t {
+  white-space: pre;
+}
+
+/* macOS segmented control. */
+.segmented {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  padding: 2px;
+  background: var(--seg-bg);
+  border-radius: 8px;
+  max-width: 100%;
+  overflow-x: auto;
+}
+.segmented button,
+.segmented a {
+  height: 26px;
+  padding: 0 11px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 110ms ease, color 110ms ease;
+}
+.segmented button:hover:not(:disabled),
+.segmented a:hover {
+  color: var(--text);
+  background: var(--seg-hover);
+  text-decoration: none;
+}
+.segmented button.on,
+.segmented a.active {
+  background: var(--seg-active-bg);
+  color: var(--text);
+  box-shadow: var(--seg-active-shadow);
+}
+.segmented .seg-count {
+  font-size: 11px;
+  color: var(--subtle);
+  font-weight: 500;
+}
+.segmented button.on .seg-count,
+.segmented a.active .seg-count {
+  color: var(--muted);
+}
+
+/* Filter bar above a grouped list. */
+.filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.filter-bar .grow {
+  flex: 1;
+}
+.filter-bar input[type="search"] {
+  width: 240px;
+  max-width: 100%;
+}
+
+/* Quiet empty state — no dashed borders. */
+.empty {
+  padding: 28px 18px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* Path from the server. */
+.path {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  white-space: pre;
+}
+.path .pre {
+  color: var(--subtle);
+}
+
+button.name {
+  height: auto;
+  padding: 0;
+  border: none;
+  background: none;
+  box-shadow: none;
+  color: var(--text);
+  font-weight: 500;
+  text-align: left;
+  justify-content: flex-start;
+}
+button.name:hover:not(:disabled) {
+  background: none;
+  color: var(--pill-accent-ink);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  margin: -1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}
+
+[role="region"][tabindex]:focus-visible {
+  outline-offset: -2px;
+}
+
+.line-scroll {
+  padding: 2px 8px 2px 6px;
+  margin-left: -6px;
+  scrollbar-width: thin;
+}
+
+.confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 14px;
+  margin-bottom: 16px;
+  background: var(--surface);
+  border: 1px solid var(--confirm-border);
+  border-radius: var(--radius-card);
+  color: var(--negative);
+}
+.danger-fill {
+  background: var(--negative);
+  border-color: transparent;
+  color: #fff;
+}
+.danger-fill:hover:not(:disabled) {
+  background: var(--negative);
+  border-color: transparent;
+  filter: brightness(0.92);
+}

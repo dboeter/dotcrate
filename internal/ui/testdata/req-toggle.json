@@ -1,0 +1,17 @@
+[
+  {
+    "revision": 7,
+    "runtime": "claude",
+    "type": "skills",
+    "installed": "aGk",
+    "on": true
+  },
+  {
+    "revision": 7,
+    "runtime": "codex",
+    "type": "skills",
+    "installed": "aGk",
+    "on": false,
+    "ownList": true
+  }
+]

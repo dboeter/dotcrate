@@ -1,0 +1,26 @@
+{
+  "revision": 8,
+  "state": {
+    "configDir": "",
+    "home": "",
+    "components": [],
+    "runtimes": [],
+    "records": [],
+    "findings": [],
+    "planError": "",
+    "status": [],
+    "overrides": [],
+    "presets": [],
+    "sources": [],
+    "dirty": [],
+    "needs": [],
+    "planDigest": "",
+    "updates": [],
+    "postponed": [],
+    "tags": {
+      "stale": [],
+      "problem": ""
+    }
+  },
+  "written": "skills/hello/SKILL.md"
+}

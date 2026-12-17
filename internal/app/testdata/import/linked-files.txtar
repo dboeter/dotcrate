@@ -1,0 +1,32 @@
+Single files are links into the other installer's tree. DotCrate owns the whole
+instruction file, so it may replace that link. It owns only some keys of the
+settings file, so it refuses the link: the rest of that file is not its own.
+
+install: refused is a symlink
+handover: .claude/settings.json
+replaced: .claude/CLAUDE.md
+kept: old-installer/CLAUDE.md
+kept: old-installer/settings.json
+found: note claude .claude/CLAUDE.md: a link to old-installer/CLAUDE.md, not followed; another installer or the user manages what it leads to
+found: note claude .claude/settings.json: a link to old-installer/settings.json, not followed; another installer or the user manages what it leads to
+
+-- config/install.yml --
+runtimes:
+  claude:
+    instructions: instructions/claude.md
+    settings: settings/claude.json
+-- config/instructions/claude.md --
+Write short answers.
+-- config/settings/claude.json --
+{
+  "verbose": false
+}
+-- old-installer/CLAUDE.md --
+Write short answers.
+-- old-installer/settings.json --
+{
+  "verbose": false,
+  "model": "example"
+}
+-- .claude/CLAUDE.md -> {{HOME}}/old-installer/CLAUDE.md --
+-- .claude/settings.json -> {{HOME}}/old-installer/settings.json --

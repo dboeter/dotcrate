@@ -1,0 +1,15 @@
+{
+  "revision": 7,
+  "lines": [
+    {
+      "path": "skills/x",
+      "source": "src-a",
+      "extends": true
+    },
+    {
+      "path": "skills/y",
+      "source": "a-2",
+      "extends": false
+    }
+  ]
+}
