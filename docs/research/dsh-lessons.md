@@ -356,5 +356,6 @@ independent.
   `apps/cli/composition.md`, `apps/cli/reference/README.md`,
   `vendor/include/README.md`.
 - Downhaul: `docs/architecture/`,
-  `docs/plans/selected-key-settings.md`, `docs/adr/0003-merge-operation-kind.md`,
-  `docs/plans/central-configuration-vision.md`, `internal/{plan,core,check,fetch}`.
+  `docs/adr/0003-merge-operation-kind.md`, `internal/{plan,core,check,fetch}`,
+  and two plans that are no longer in the repository, for selected settings
+  keys and for central configuration.

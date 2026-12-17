@@ -633,6 +633,21 @@ func backupDir(home, dest string) string {
 	return filepath.Join(BackupRoot(home), prefix, strings.TrimLeft(dest[len(vol):], `\/`))
 }
 
+var now = time.Now // replaced by a test
+
+// createStamped creates a file in dir named after t. The Windows clock
+// moves in steps, so a name can exist already: the next free one is later
+// in order, and no earlier backup is overwritten.
+func createStamped(dir string, t time.Time) (*os.File, error) {
+	for {
+		f, err := os.OpenFile(filepath.Join(dir, t.UTC().Format("20060102T150405.000000000")), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if !errors.Is(err, fs.ErrExist) {
+			return f, err
+		}
+		t = t.Add(1)
+	}
+}
+
 // backup snapshots data under the backup root, mirroring the destination
 // path, keeping the five newest generations per destination.
 func backup(home, dest string, data []byte) error {
@@ -640,9 +655,16 @@ func backup(home, dest string, data []byte) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	name := time.Now().UTC().Format("20060102T150405.000000000")
 	// 0600: a backed-up settings file may hold secrets (env tokens)
-	if err := os.WriteFile(filepath.Join(dir, name), data, 0o600); err != nil {
+	f, err := createStamped(dir, now())
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
 		return err
 	}
 	names, err := filepath.Glob(filepath.Join(dir, "*"))

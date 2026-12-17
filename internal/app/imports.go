@@ -50,7 +50,8 @@ type ImportCopy struct {
 	// install writes from that variant. 0: the content is unknown, or is
 	// a translation of no variant.
 	Variant int
-	// Differs says, file by file, how the copy differs from variant 1.
+	// Differs says, file by file, how the copy differs from the first one of
+	// variant 1. A copy of variant 1 can differ in executable bits only.
 	Differs    []string
 	Translated bool
 	// Lost and Changed name the keys of a translated copy that install
@@ -69,7 +70,7 @@ type ImportCopy struct {
 type ImportConfig struct {
 	Origin  string   // "own", or the source it is vendored from
 	Variant int      // the variant it equals; 0 when it equals none
-	Differs []string // from variant 1, when Variant is 0 and both were read
+	Differs []string // from variant 1, or in executable bits from the variant it equals
 	Reason  string   // why its files could not be compared
 }
 
@@ -164,7 +165,7 @@ func number(c *ImportComponent) {
 			seen[p.Digest] = c.Variants
 		}
 		p.Variant = seen[p.Digest]
-		if p.Variant == 1 {
+		if first == nil {
 			first = p.Files
 			continue
 		}
@@ -173,24 +174,32 @@ func number(c *ImportComponent) {
 }
 
 // differs says per path how other differs from first. Both were read in
-// full.
+// full. The executable bit counts too: a digest leaves it out, so copies
+// of one variant can differ in it.
 func differs(first, other []InventoryFile) []string {
-	sums := map[string]string{}
+	firsts := map[string]InventoryFile{}
 	for _, f := range first {
-		sums[f.Path] = f.SHA256
+		firsts[f.Path] = f
 	}
 	var out []string
 	for _, f := range other {
-		sum, ok := sums[f.Path]
-		delete(sums, f.Path)
+		was, ok := firsts[f.Path]
+		delete(firsts, f.Path)
 		switch {
 		case !ok:
 			out = append(out, f.Path+" is only here")
-		case sum != f.SHA256:
+		case was.SHA256 != f.SHA256:
 			out = append(out, f.Path+" differs")
 		}
+		if exec := f.Mode&0o111 != 0; ok && exec != (was.Mode&0o111 != 0) {
+			if exec {
+				out = append(out, f.Path+" is executable here")
+			} else {
+				out = append(out, f.Path+" is not executable here")
+			}
+		}
 	}
-	for p := range sums {
+	for p := range firsts {
 		out = append(out, p+" is missing here")
 	}
 	slices.Sort(out)
@@ -385,6 +394,9 @@ func (s *Session) inConfig(ctx context.Context, c *ImportComponent, first int) (
 	for _, p := range c.Copies {
 		if digest != "" && p.Digest == digest && !p.Translated {
 			cfg.Variant = p.Variant
+			if files != nil {
+				cfg.Differs = differs(p.Files, files)
+			}
 			return cfg, nil
 		}
 	}

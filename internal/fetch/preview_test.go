@@ -42,6 +42,15 @@ func gitRepo(t *testing.T, files map[string]string) (string, string) {
 	return u.String(), strings.TrimSpace(string(out))
 }
 
+// repoDir is the directory of a file:// URL that gitRepo returned.
+func repoDir(u string) string {
+	dir := filepath.FromSlash(strings.TrimPrefix(u, "file://"))
+	if drive := strings.TrimPrefix(dir, `\`); filepath.VolumeName(drive) != "" {
+		return drive // /C:/x on Windows
+	}
+	return dir
+}
+
 func TestPreviewChecksOutTheDefaultBranch(t *testing.T) {
 	u, head := gitRepo(t, map[string]string{"skills/a/SKILL.md": "a"})
 	tree, err := Preview(context.Background(), u, "")
@@ -89,14 +98,11 @@ func TestPreviewRefusesFlagShapedArgumentsAndBadRefs(t *testing.T) {
 // pin is often such a commit once its branch moved on.
 func TestPreviewOfAPinnedCommitBehindItsBranchOverProtocolV0(t *testing.T) {
 	u, old := gitRepo(t, map[string]string{"skills/a/SKILL.md": "a"})
-	dir := strings.TrimPrefix(u, "file://")
-	if strings.HasPrefix(dir, "/") && strings.Contains(dir, ":") {
-		dir = dir[1:] // /C:/x on Windows
-	}
-	putFiles(t, filepath.FromSlash(dir), map[string]string{"skills/b/SKILL.md": "b"})
+	dir := repoDir(u)
+	putFiles(t, dir, map[string]string{"skills/b/SKILL.md": "b"})
 	for _, args := range [][]string{{"add", "-A"}, {"-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit", "-qm", "two"}, {"tag", "-d", "v1"}} {
 		cmd := exec.Command("git", args...)
-		cmd.Dir = filepath.FromSlash(dir)
+		cmd.Dir = dir
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}

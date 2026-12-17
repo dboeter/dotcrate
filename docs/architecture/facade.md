@@ -159,8 +159,10 @@ is before taking one component into the config.
 **Variants.** Copies of one type and name are the same variant only when
 their digests are equal, so every file of the tree counts. Variants are
 numbered from 1 in the order of the runtimes' names. `Differs` says file
-by file how a copy differs from variant 1. The component the config
-itself installs under that name is compared in the same way (`Config`).
+by file how a copy differs from variant 1. A digest leaves out the
+executable bit, so `Differs` names that difference also between copies of
+one variant. The component the config itself installs under that name is
+compared in the same way (`Config`).
 Each copy keeps its runtime and path.
 
 **Translated agent definitions.** Codex, OpenCode and Antigravity hold
@@ -224,7 +226,7 @@ others are composed one by one, so their forecast still shows.
 | --- | --- |
 | `none` | install changes nothing there and does not manage it afterwards |
 | `create` | nothing is there |
-| `take-over` | equal files are there; install records them and writes nothing |
+| `take-over` | equal files (`Taken`) or settings keys with equal values (`Adopted`) are there; install writes nothing and records them, so an uninstall then removes them |
 | `unchanged` | an earlier install placed equal files |
 | `replace` | install changes what is there: `Created`, `Replaced` (after a backup), `DeadLinks` (links that lead to nothing, replaced without a backup, with their targets) and `Deleted` list the files |
 | `delete` | an earlier install placed it and `install.yml` no longer selects it there, so install deletes it, without a backup |
@@ -236,7 +238,7 @@ an earlier install placed and someone edited since: they stay, and are no
 longer managed. `Settings` names the settings files that the import makes
 install change, per key and never with a value. A hook that another tool
 registered for the same event is replaced, and the key says so. `Others`
-are all other files that the same install changes.
+are all other files that the same install changes or starts to manage.
 
 `Findings` are check's other findings about the component. DotCrate has
 rules for names that look like a secret, and such a file stops the

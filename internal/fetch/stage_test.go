@@ -165,7 +165,7 @@ func TestApplyPinsRefusesBadPins(t *testing.T) {
 func TestStageResolvesARelativeURLAsASyncOfTheConfig(t *testing.T) {
 	needVendir(t)
 	url, head := gitRepo(t, map[string]string{"f.md": "a1\n"})
-	remote, err := filepath.EvalSymlinks(strings.TrimPrefix(url, "file://"))
+	remote, err := filepath.EvalSymlinks(repoDir(url))
 	if err != nil {
 		t.Fatal(err)
 	}

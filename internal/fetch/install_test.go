@@ -152,7 +152,7 @@ func TestForInstallFetchesOnlyTheStaleSources(t *testing.T) {
 	if err := os.RemoveAll(filepath.Join(repo, "upstream", "src-a")); err != nil {
 		t.Fatal(err)
 	}
-	dirB := strings.TrimPrefix(urlB, "file://")
+	dirB := repoDir(urlB)
 	if err := os.Rename(dirB, dirB+".gone"); err != nil {
 		t.Fatal(err)
 	}

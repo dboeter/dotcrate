@@ -156,7 +156,8 @@ replace, delete, release, nothing, or refuse, with the keys of a settings
 file but never their values. `ApplyInstall` and `Forecast` decide through
 the same functions (`renderAction`, `removeAction`, `previewMerge`,
 `linkedDir`, `placeFor`, `readable`). It writes nothing and goes on after a refusal,
-so it names all of them. It cannot foresee a write that fails, such as on
+so it names all of them. `Adopts` marks a file or a settings file of
+which install starts to manage something as it is. It cannot foresee a write that fails, such as on
 a full disk or in a directory without write access: install then stops at
 that record, and the earlier ones stay applied. `plan.Config.Added` holds a component that is
 not in the config yet; its files are the only sources core accepts
@@ -272,8 +273,10 @@ lost: install with no session open.
 and `MergeChanges` compares them with the file per owned path, over
 every merge destination the plan or the state names: `add`, `change`
 (flagged when install reports `OVERWROTE` for it), `remove`, `leave`
-(a dropped path whose value was edited), or `remove-parent` (a parent
-dotcrate created that the removal leaves empty). Neither writes nor
+(a dropped path whose value was edited), `remove-parent` (a parent
+dotcrate created that the removal leaves empty), or `adopt` (the value is
+equal, so nothing is written, but install records it as its own, and an
+uninstall then removes it). Neither writes nor
 locks. `dotcrate install --dry-run` prints them under the plan, and fails
 when a planned destination cannot be merged, since install refuses it.
 

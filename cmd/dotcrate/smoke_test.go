@@ -314,6 +314,8 @@ func smokeCodex(t *testing.T) {
 // puts in its model input, for each state of AGENTS.override.md.
 func smokeCodexOverride(t *testing.T, place func(t *testing.T, override string), wantState, wantObserved string) {
 	home := smokeInstall(t)
+	// Diagnose reads it too, and must see what Codex gets below
+	t.Setenv("CODEX_HOME", filepath.Join(home, ".codex"))
 	managed := filepath.Join(home, ".codex", "AGENTS.md")
 	place(t, filepath.Join(home, ".codex", "AGENTS.override.md"))
 	s, err := app.Load(filepath.Join(home, "dotcrate-config"), home)

@@ -128,9 +128,43 @@ func codexReadsAgentsMD(path string) Diagnostic {
 			Next:     "run dotcrate status to see whether the file is installed as planned",
 		}
 	}
+	if damage, err := notUTF8(path); err != nil || damage != "" {
+		if err != nil {
+			damage = "cannot read the installed file to its end: " + err.Error()
+		}
+		return Diagnostic{
+			State:    DiagFailed,
+			Evidence: damage + ". Codex replaces what it cannot decode, so it gets damaged instructions or none that make sense",
+			Next:     "save the instructions file in your config as UTF-8, then run dotcrate install",
+		}
+	}
 	return Diagnostic{
 		State:    DiagRead,
 		Evidence: "no AGENTS.override.md with text replaces it. " + codexAgentsMDRule,
+	}
+}
+
+// notUTF8 says what in the file at path is not UTF-8 text, or "". A NUL
+// counts: UTF-16 text without its mark is valid UTF-8 with NULs in it.
+// Codex 0.177.4 reads such files and passes the damaged text on.
+func notUTF8(path string) (string, error) {
+	f, err := core.OpenRead(path)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = f.Close() }()
+	at := int64(0)
+	for r := bufio.NewReader(f); ; {
+		c, n, err := r.ReadRune()
+		switch {
+		case err == io.EOF:
+			return "", nil
+		case err != nil:
+			return "", err
+		case c == unicode.ReplacementChar && n == 1, c == 0:
+			return fmt.Sprintf("%s is not UTF-8 text (byte %d)", path, at+1), nil
+		}
+		at += int64(n)
 	}
 }
 
@@ -196,7 +230,7 @@ var codexMachineKeys = []string{"projects", "hooks", "notice"}
 // home: ~/.codex/skills/<installed name>/. Hook components install into
 // ~/.codex/hooks/<name>/ and register in ~/.codex/hooks.json. The
 // instructions file installs as ~/.codex/AGENTS.md, Codex's global
-// instructions, read whenever ~/.codex/AGENTS.override.md is absent; dotcrate
+// instructions, read unless ~/.codex/AGENTS.override.md holds text; dotcrate
 // never writes the override (learn.chatgpt.com/docs/agent-configuration/
 // agents-md and a local run, 2026-12-06). A settings
 // fragment, in TOML, owns its keys of ~/.codex/config.toml (ADR 0016),

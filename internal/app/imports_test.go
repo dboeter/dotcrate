@@ -244,3 +244,20 @@ func TestImportsExplainOwnership(t *testing.T) {
 		}
 	}
 }
+
+// The executable bit is not in a digest, so equal text has one number;
+// the listing names the difference, against the first copy and the config.
+func TestImportsNameAnExecutableBit(t *testing.T) {
+	was := []InventoryFile{{Path: "SKILL.md", SHA256: "a", Mode: 0o644}, {Path: "run.sh", SHA256: "b", Mode: 0o755}}
+	now := []InventoryFile{{Path: "SKILL.md", SHA256: "a", Mode: 0o744}, {Path: "run.sh", SHA256: "b", Mode: 0o644}}
+	c := ImportComponent{Copies: []ImportCopy{
+		{InventoryItem: InventoryItem{Digest: "d", Files: was}},
+		{InventoryItem: InventoryItem{Digest: "d", Files: now}},
+		{InventoryItem: InventoryItem{Digest: "d", Files: was}},
+	}}
+	number(&c)
+	if c.Variants != 1 || c.Copies[1].Variant != 1 || len(c.Copies[0].Differs)+len(c.Copies[2].Differs) != 0 {
+		t.Errorf("copies = %+v", c)
+	}
+	sameLines(t, c.Copies[1].Differs, []string{"SKILL.md is executable here", "run.sh is not executable here"})
+}

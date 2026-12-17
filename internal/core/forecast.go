@@ -53,9 +53,14 @@ type Change struct {
 	Action      Action
 	// Managed: an earlier install placed it.
 	Managed bool
-	Reason  string // for ActionRefuse and the releases
-	Link    string // the link in the way, or the one that is replaced
-	Target  string // where Link leads
+	// Adopts: nothing is written, since the content is equal already, but
+	// install records it as placed, so an uninstall then removes it. That
+	// holds for a file without a record and for one edited since. Of a
+	// settings file it says so about at least one key (ChangeAdopt).
+	Adopts bool
+	Reason string // for ActionRefuse and the releases
+	Link   string // the link in the way, or the one that is replaced
+	Target string // where Link leads
 	// Keys: what changes in a settings file, of which dotcrate owns only
 	// some keys. Values are left out: they may be secrets.
 	Merge bool
@@ -164,6 +169,7 @@ func Forecast(cfg plan.Config, home string, records []plan.Record) ([]Change, er
 				data, err := Render(cfg, r)
 				if err == nil {
 					c.Action, _, err = renderAction(dest, data)
+					c.Adopts = c.Action == ActionNone && e.Hash != hashOf(data)
 				}
 				if err != nil {
 					c.Action, c.Reason = ActionRefuse, err.Error()
@@ -238,6 +244,7 @@ func (c *Change) merge(cfg plan.Config, st state, recs []plan.Record) {
 	}
 	for i := range c.Keys {
 		c.Keys[i].Old, c.Keys[i].New = "", ""
+		c.Adopts = c.Adopts || c.Keys[i].Op == ChangeAdopt
 	}
 	_, serr := os.Lstat(c.Destination)
 	switch {

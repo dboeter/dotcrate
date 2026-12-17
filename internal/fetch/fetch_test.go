@@ -8,11 +8,12 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/dboeter/dotcrate/internal/fetch/fetchtest"
 )
 
 // matrix: block
@@ -35,14 +36,7 @@ func TestVendirFailureFailsSync(t *testing.T) {
 // fakeVendir puts a vendir on PATH that runs body (POSIX sh) in the repo.
 func fakeVendir(t *testing.T, body string) {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("fake vendir is a shell script")
-	}
-	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "vendir"), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	fetchtest.Script(t, body)
 }
 
 const noisyVendir = "echo ' * [new branch]      noise -> origin/noise'\necho 'git fetch detail' >&2\nexit %d"
@@ -110,6 +104,7 @@ func TestSyncAsksGitForATreelessPartialClone(t *testing.T) {
 	envFile := filepath.Join(t.TempDir(), "env")
 	fakeVendir(t, "env > '"+envFile+"'")
 	// a GIT_CONFIG_* the user already set must survive, ours go after it
+	t.Setenv("GIT_ASKPASS", "")
 	t.Setenv("GIT_CONFIG_COUNT", "1")
 	t.Setenv("GIT_CONFIG_KEY_0", "user.name")
 	t.Setenv("GIT_CONFIG_VALUE_0", "someone")
@@ -121,10 +116,12 @@ func TestSyncAsksGitForATreelessPartialClone(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"GIT_CONFIG_COUNT=3",
+		"GIT_CONFIG_COUNT=6",
 		"GIT_CONFIG_KEY_0=user.name", "GIT_CONFIG_VALUE_0=someone",
-		"GIT_CONFIG_KEY_1=remote.origin.promisor", "GIT_CONFIG_VALUE_1=true",
-		"GIT_CONFIG_KEY_2=remote.origin.partialclonefilter", "GIT_CONFIG_VALUE_2=tree:0",
+		"GIT_CONFIG_KEY_1=core.askPass", "GIT_CONFIG_VALUE_1=", // go test gives no terminal
+		"GIT_CONFIG_KEY_2=remote.origin.promisor", "GIT_CONFIG_VALUE_2=true",
+		"GIT_CONFIG_KEY_3=remote.origin.partialclonefilter", "GIT_CONFIG_VALUE_3=tree:0",
+		"GIT_CONFIG_KEY_4=core.autocrlf", "GIT_CONFIG_VALUE_4=false", "GIT_CONFIG_KEY_5=core.eol", "GIT_CONFIG_VALUE_5=lf",
 	} {
 		if !strings.Contains(string(env), want+"\n") {
 			t.Errorf("vendir env lacks %s", want)
@@ -226,6 +223,10 @@ func TestSyncWithNothingChangedReportsNothing(t *testing.T) {
 // vendir leaves a source's .git/ in place when it has no includePaths;
 // its churn is not upstream content and must not drown the report.
 func TestReportSkipsGitDirsAndCoversSymlinks(t *testing.T) {
+	if err := os.Symlink("x", filepath.Join(t.TempDir(), "probe")); err != nil {
+		t.Skip("this account may not make symlinks:", err)
+	}
+	t.Setenv("MSYS", "winsymlinks:nativestrict") // or Git's ln copies on Windows
 	repo := repoWithSource(t)
 	if err := os.WriteFile(filepath.Join(repo, "dotcrate.lock"), []byte(fmt.Sprintf(lockWith, "aaaa", "v1")), 0o644); err != nil {
 		t.Fatal(err)
@@ -240,7 +241,7 @@ func TestReportSkipsGitDirsAndCoversSymlinks(t *testing.T) {
 	fakeVendir(t, rewriteLock("aaaa", "v1")+"\n"+
 		"printf 'new\\n' > upstream/src-a/.git/FETCH_HEAD\n"+
 		"printf 'x\\n' > upstream/src-a/.git/index\n"+
-		"ln -s /etc/passwd upstream/src-a/link")
+		"ln -s ../../sources.yml upstream/src-a/link")
 	report, err := Fetch(repo, "")
 	if err != nil {
 		t.Fatal(err)

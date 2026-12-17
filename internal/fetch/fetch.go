@@ -3,6 +3,7 @@
 package fetch
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -15,7 +16,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -112,7 +112,8 @@ func sync(ctx context.Context, repoRoot string, opts syncOpts) (report []Change,
 		names = only
 		for _, src := range sources {
 			if slices.Contains(only, src.Name) {
-				args = append(args, "-d", "upstream/"+src.ContentPath)
+				// as vendir spells it: cleaned, with the system's separator
+				args = append(args, "-d", filepath.Join("upstream", src.ContentPath))
 			}
 		}
 	}
@@ -154,31 +155,45 @@ func sync(ctx context.Context, repoRoot string, opts syncOpts) (report []Change,
 		}
 		report = append(report, unsnapshotted(skip, touched)...)
 	}()
+	given := before
 	if setPins != nil {
 		if before == nil {
 			return nil, ErrNoLock
 		}
-		next, perr := manifest.SetLockPins(before, setPins)
-		if perr != nil {
-			return nil, perr
+		if given, err = manifest.SetLockPins(before, setPins); err != nil {
+			return nil, err
 		}
-		if werr := os.WriteFile(lockPath, next, 0o644); werr != nil {
-			return nil, werr
+	}
+	if given != nil {
+		// with the separator of this system, or vendir finds no nested path
+		if given, err = manifest.NativeLock(given, filepath.Separator); err != nil {
+			return nil, err
 		}
-		defer func() {
-			if err != nil {
-				if rerr := os.WriteFile(lockPath, before, 0o644); rerr != nil {
-					err = fmt.Errorf("%w; putting back the old %s also failed: %w", err, manifest.LockName(repoRoot), rerr)
-				}
+	}
+	defer func() {
+		if err != nil {
+			if rerr := putBackLock(lockPath, before, given, setPins != nil); rerr != nil {
+				err = fmt.Errorf("%w; putting back the old %s also failed: %w", err, manifest.LockName(repoRoot), rerr)
 			}
-		}()
+		}
+	}()
+	if !bytes.Equal(given, before) {
+		if err := os.WriteFile(lockPath, given, 0o644); err != nil {
+			return nil, err
+		}
 	}
 	cmd := exec.CommandContext(ctx, "vendir", args...)
 	// a git child of a killed vendir keeps its output pipes open; stop
 	// waiting for them so a cancel returns
 	cmd.WaitDelay = 2 * time.Second
 	cmd.Dir = repoRoot
-	cmd.Env = treelessEnv(withoutRepo(os.Environ()))
+	cmd.Env = withGitConfig(childEnv(ctx),
+		// Fetch commits only: vendir fetches every branch and tag of each
+		// source, and for large repos (thousands of refs) the trees and
+		// files behind them are gigabytes. Git fetches the trees and files
+		// of the one commit checked out on demand.
+		[2]string{"remote.origin.promisor", "true"},
+		[2]string{"remote.origin.partialclonefilter", "tree:0"})
 	leftBefore := vendirTemps(repoRoot)
 	// vendir echoes every git fetch, which lists each branch and tag of
 	// every source; keep it for the error and stay silent on success.
@@ -209,17 +224,52 @@ func sync(ctx context.Context, repoRoot string, opts syncOpts) (report []Change,
 		report[i].Kind = ChangePin
 	}
 	report = append(report, diffKeys(filesBefore, filesAfter)...)
-	if before == nil {
-		return report, nil
-	}
 	// vendir rewrites the lock even when no commit moved: its git describe
 	// labels change abbreviation length with how much history was fetched.
 	// Unchanged pins keep the committed bytes, so the lock only shows a
 	// diff when a pin really moved.
+	var keep []byte
 	if maps.Equal(pinsBefore, pinsAfter) && !keepLock {
-		return report, os.WriteFile(lockPath, before, 0o644)
+		keep = before
 	}
-	return report, nil
+	return report, settleLock(lockPath, keep)
+}
+
+// settleLock leaves the lock with slashes in its paths, whatever vendir
+// on this system wrote: keep, or the file as it is when keep is nil.
+func settleLock(path string, keep []byte) error {
+	cur, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) && keep == nil {
+		return nil
+	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if keep == nil {
+		keep = cur
+	}
+	next, err := manifest.PortableLock(keep)
+	if err != nil || bytes.Equal(next, cur) {
+		return err
+	}
+	return os.WriteFile(path, next, 0o644)
+}
+
+// putBackLock undoes what a failed sync did to the lock: before comes
+// back when the lock still holds the bytes given to vendir, or when
+// those moved pins. Otherwise vendir wrote a lock of its own before the
+// sync failed, which stays.
+func putBackLock(path string, before, given []byte, moved bool) error {
+	cur, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if before != nil && (moved || bytes.Equal(cur, given)) {
+		if bytes.Equal(cur, before) {
+			return nil
+		}
+		return os.WriteFile(path, before, 0o644)
+	}
+	return settleLock(path, nil)
 }
 
 // vendirTemps lists the directories vendir clones in, below the directory
@@ -342,50 +392,4 @@ func diffKeys(before, after map[string]string) []Change {
 		out = append(out, Change{Kind: kind, Path: k, Old: old, New: cur})
 	}
 	return out
-}
-
-// RepoEnv names the variables through which git inherits a repository
-// from its parent: git exports them to hooks and to rebase --exec. Git
-// run with them set works in that repository, whatever its directory.
-// The list is `git rev-parse --local-env-vars` minus GIT_CONFIG*, which
-// carry the user's settings and must survive.
-var RepoEnv = []string{
-	"GIT_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_COMMON_DIR",
-	"GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-	"GIT_GRAFT_FILE", "GIT_SHALLOW_FILE", "GIT_NO_REPLACE_OBJECTS",
-	"GIT_REPLACE_REF_BASE", "GIT_PREFIX",
-}
-
-// withoutRepo returns env minus RepoEnv, for git and vendir children
-// that work in directories of their own.
-func withoutRepo(env []string) []string {
-	return slices.DeleteFunc(slices.Clone(env), func(kv string) bool {
-		k, _, _ := strings.Cut(kv, "=")
-		return slices.Contains(RepoEnv, k)
-	})
-}
-
-// treelessEnv makes vendir's git fetch commits only: vendir fetches every
-// branch and tag of each source, and for large repos (thousands of refs)
-// the trees and files behind them are gigabytes. Git fetches the trees
-// and files of the one commit checked out on demand. The settings ride
-// GIT_CONFIG_* after any the user already set.
-func treelessEnv(env []string) []string {
-	n := 0
-	for _, kv := range env {
-		if v, ok := strings.CutPrefix(kv, "GIT_CONFIG_COUNT="); ok {
-			n, _ = strconv.Atoi(v)
-		}
-	}
-	extra := [][2]string{
-		{"remote.origin.promisor", "true"},
-		{"remote.origin.partialclonefilter", "tree:0"},
-	}
-	out := slices.DeleteFunc(slices.Clone(env), func(kv string) bool { return strings.HasPrefix(kv, "GIT_CONFIG_COUNT=") })
-	for i, kv := range extra {
-		out = append(out,
-			fmt.Sprintf("GIT_CONFIG_KEY_%d=%s", n+i, kv[0]),
-			fmt.Sprintf("GIT_CONFIG_VALUE_%d=%s", n+i, kv[1]))
-	}
-	return append(out, fmt.Sprintf("GIT_CONFIG_COUNT=%d", n+len(extra)))
 }

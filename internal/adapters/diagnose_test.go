@@ -105,6 +105,31 @@ func TestDiagnoseCodexHomeElsewhere(t *testing.T) {
 }
 
 // An override of any size is judged without holding it in memory.
+// Codex passes on what it can decode of AGENTS.md, so "read" would hide
+// that the instructions are damaged.
+func TestDiagnoseCodexEncoding(t *testing.T) {
+	for name, tc := range map[string]struct{ text, state string }{
+		"UTF-8":               {"# h\u00e9llo \ufffd\n", DiagRead},
+		"UTF-8 with a mark":   {"\ufeff# managed\n", DiagRead},
+		"UTF-16":              {"\xff\xfe#\x00 \x00m\x00", DiagFailed},
+		"UTF-16 without mark": {"#\x00 \x00m\x00", DiagFailed},
+		"a late wrong byte":   {"# managed\n" + strings.Repeat("x", 1<<16) + "\xe9\n", DiagFailed},
+	} {
+		t.Run(name, func(t *testing.T) {
+			home, _, records := codexOverrideHome(t)
+			agents := filepath.Join(home, ".codex", "AGENTS.md")
+			write(t, agents, tc.text)
+			d := codexDiagnostic(t, home, records, onPath)
+			if d.State != tc.state {
+				t.Fatalf("got %+v, want %s", d, tc.state)
+			}
+			if tc.state == DiagFailed && (!strings.Contains(d.Evidence, agents) || !strings.Contains(d.Evidence, "UTF-8") || !strings.Contains(d.Next, "UTF-8")) {
+				t.Errorf("evidence and next step must name the file and UTF-8: %+v", d)
+			}
+		})
+	}
+}
+
 func TestDiagnoseCodexLargeOverride(t *testing.T) {
 	home, override, records := codexOverrideHome(t)
 	write(t, override, "text")

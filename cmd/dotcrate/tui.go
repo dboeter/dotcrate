@@ -2,6 +2,7 @@ package main
 
 import (
 	"github.com/dboeter/dotcrate/internal/app"
+	"github.com/dboeter/dotcrate/internal/fetch"
 	"github.com/dboeter/dotcrate/internal/plan"
 	"github.com/dboeter/dotcrate/internal/tui"
 )
@@ -19,6 +20,7 @@ func tuiCommand(interactive bool) command {
 		if err != nil {
 			return err
 		}
+		fetch.NoPrompts()
 		return runTUI(s, tui.Options{Approval: interactive})
 	}
 }

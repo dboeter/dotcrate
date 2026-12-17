@@ -36,11 +36,29 @@ names.
   previous tree. It is printed on failure too.
 - **Treeless fetch.** git gets a `tree:0` partial-clone filter through
   `GIT_CONFIG_*`, so only commits come down and files arrive on demand.
+- **Same bytes on every system.** git gets `core.autocrlf=false` and
+  `core.eol=lf` the same way. Git for Windows otherwise writes CRLF, and an
+  approval is a hash of the bytes. A repository whose own `.gitattributes`
+  asks for CRLF gets it, on every system.
+- **No hidden question.** git may ask for a login only when stdin is a
+  terminal and no interface is open (`fetch.NoPrompts`). Otherwise prompts are
+  off as for a preview, and the fetch fails with "login failed". That covers
+  the askpass programs that git starts for a window, `GIT_ASKPASS` included.
+  A script logs in with a git credential helper.
 - **No inherited repository.** A `dotcrate` started from a git hook inherits
   `GIT_DIR` and related variables, which make every git child work in
   that repository. `dotcrate` drops them (`fetch.RepoEnv`) for vendir and
   for its own git, and keeps the user's `GIT_CONFIG_*`. The test
   packages that build fixture repositories drop them in `TestMain`.
+- **Portable lock.** vendir cleans the paths of `sources.yml` with
+  `filepath.Clean` and compares them as text with the lock and with `-d`. On
+  Windows it therefore knows only `upstream\acme\skills`, and writes
+  `path: acme\skills`. `dotcrate` gives vendir the lock and `-d` in the form
+  of the system it runs on, and puts slashes back afterwards
+  (`internal/manifest/lockpaths.go`). Only those characters change, so the lock
+  has the same bytes on Linux and Windows. v0.1.0 left backslashes on Windows;
+  such a lock is read as it is, on either system, and the next successful fetch
+  repairs it.
 - **Stable lock.** When no SHA moved, the lock's original bytes are
   restored, so `dotcrate.lock` changes only when a pin does. `dotcrate add`
   keeps vendir's lock instead: its new pins were written by dotcrate with a
@@ -434,7 +452,8 @@ Per-gate severities are pinned in the
   `internal/app/add.go`: browse and add; `internal/app/add_test.go` runs
   real git and vendir on a local repository (skipped without them).
 - `internal/fetch/fetch.go`, `internal/fetch/snapshot.go`,
-  `internal/fetch/fetch_test.go` (fake vendir on `PATH`).
+  `internal/fetch/fetch_test.go` (fake vendir on `PATH`), and
+  `internal/fetch/portable_test.go` (the lock on both systems).
 - `internal/check/check.go`, `internal/check/check_test.go`: a clean
   fixture passes every gate, and each broken fixture fails its own gate.
 - `sources.yml`, `dotcrate.lock`.

@@ -193,10 +193,10 @@ func (s *Session) forecastInto(ctx context.Context, p *ImportPreview, t componen
 			if x := settingsOf(c, view); x.Effect != EffectNone {
 				p.Settings = append(p.Settings, x)
 			}
-		case c.Action != core.ActionNone && c.Action != core.ActionRefuse:
+		case (c.Action != core.ActionNone || c.Adopts) && c.Action != core.ActionRefuse:
 			// without its runtime's plan, an unplanned path there proves nothing
 			if rt := runtimeAt(c.Destination, s.home); c.Owner != "" || now.failed[rt] == "" {
-				p.Others = append(p.Others, ImportOther{Path: c.Destination, What: whatOf(c), Effect: effectOf[c.Action], Already: already(c)})
+				p.Others = append(p.Others, ImportOther{Path: c.Destination, What: whatOf(c), Effect: effectOf[c.Action], Adopted: adopted(c), Already: already(c)})
 			}
 		}
 	}
@@ -238,7 +238,7 @@ func (s *Session) fillTarget(ctx context.Context, x *ImportTarget, l InventoryLo
 	single := it.Path != "" && len(it.Files) == 1 && it.Files[0].Path == filepath.Base(x.Path) && !strings.Contains(loc.Entry, "/")
 	touched := map[string]bool{}
 	var reasons []string
-	link, taken, unchanged := false, 0, 0
+	link, unchanged := false, 0
 	for _, c := range here {
 		rel, err := filepath.Rel(x.Path, c.Destination)
 		if err != nil || rel == "." {
@@ -266,10 +266,10 @@ func (s *Session) fillTarget(ctx context.Context, x *ImportTarget, l InventoryLo
 		case core.ActionRelease, core.ActionReleaseOther:
 			x.Released = append(x.Released, rel)
 		case core.ActionNone:
-			if c.Managed {
-				unchanged++
+			if c.Adopts {
+				x.Taken = append(x.Taken, rel)
 			} else {
-				taken++
+				unchanged++
 			}
 		}
 	}
@@ -314,7 +314,7 @@ func (s *Session) fillTarget(ctx context.Context, x *ImportTarget, l InventoryLo
 		set(EffectDelete, "an earlier install placed it, and install.yml does not select it for "+x.Runtime)
 	case len(x.Deleted) > 0:
 		set(EffectReplace, "files of an earlier install go")
-	case taken > 0:
+	case len(x.Taken) > 0:
 		set(EffectTakeOver, "equal files are there")
 	case unchanged > 0:
 		set(EffectUnchanged, "an earlier install placed equal files")
@@ -352,13 +352,18 @@ func settingsOf(c core.Change, view InventoryView) ImportSettings {
 	case core.ActionCreate:
 		x.Effect, x.Reason = EffectCreate, "the file is created"
 	case core.ActionReplace:
-		x.Effect, x.Reason = EffectReplace, "only these keys change, and the rest of the file stays"
+		x.Effect, x.Reason = EffectReplace, "only these keys are concerned, and the rest of the file stays"
+	case core.ActionNone:
+		if c.Adopts {
+			x.Effect, x.Reason = EffectTakeOver, "nothing is written, but DotCrate starts to manage these keys"
+		}
 	case core.ActionRelease:
 		x.Effect, x.Reason = EffectNone, "it stays as it is: "+c.Reason
 	}
 	for _, k := range c.Keys {
 		what := map[string]string{
 			core.ChangeAdd: "is added", core.ChangeSet: "is updated", core.ChangeRemove: "is removed",
+			core.ChangeAdopt: adoptedKey,
 			core.ChangeLeave: "stays, since it was edited", core.ChangeParent: "is removed, since it is left empty",
 		}[k.Op]
 		switch {
@@ -369,19 +374,43 @@ func settingsOf(c core.Change, view InventoryView) ImportSettings {
 		}
 		x.Keys = append(x.Keys, k.Key+" "+what)
 	}
+	x.Adopted = adopted(c)
 	return x
 }
 
+const adoptedKey = "keeps its value, which equals the planned one, and becomes DotCrate's: a later dotcrate uninstall removes it"
+
+// adopted lists the keys that install starts to manage as they are.
+func adopted(c core.Change) []string {
+	var out []string
+	for _, k := range c.Keys {
+		if k.Op == core.ChangeAdopt {
+			out = append(out, k.Key)
+		}
+	}
+	return out
+}
+
 var effectOf = map[core.Action]ImportEffect{
+	core.ActionNone:   EffectTakeOver, // listed only when it adopts
 	core.ActionCreate: EffectCreate, core.ActionReplace: EffectReplace, core.ActionReplaceLink: EffectReplace, core.ActionDelete: EffectDelete,
 	core.ActionRelease: EffectNone, core.ActionReleaseOther: EffectNone,
 }
 
 func whatOf(c core.Change) string {
 	if c.Merge {
-		return "settings keys change"
+		var out []string
+		if c.Action != core.ActionNone {
+			out = append(out, "settings keys change")
+		}
+		for _, k := range adopted(c) {
+			out = append(out, k+" "+adoptedKey)
+		}
+		return strings.Join(out, "; ")
 	}
 	switch c.Action {
+	case core.ActionNone:
+		return "equal already, so not written, but it becomes DotCrate's: a later dotcrate uninstall removes it"
 	case core.ActionCreate:
 		return "created"
 	case core.ActionReplace:

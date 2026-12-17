@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/dboeter/dotcrate/internal/components"
+	"github.com/dboeter/dotcrate/internal/fetch/fetchtest"
 	"github.com/dboeter/dotcrate/internal/manifest"
 )
 
@@ -400,9 +401,6 @@ func TestAddUndoesWhenCancelled(t *testing.T) {
 // Pause vendir after it has written the extension, then cancel while
 // the fetch process is still running. Rollback must remove those files.
 func TestAddUndoesWhenCancelledAfterFetchWrites(t *testing.T) {
-	if goruntime.GOOS == "windows" {
-		t.Skip("fetch pause uses a POSIX shell wrapper")
-	}
 	repo, home, remote := addEnv(t, true)
 	s := load(t, repo, home)
 	if _, err := s.Add(context.Background(), browse(t, s, remote), "acme", []string{"skills/a"}); err != nil {
@@ -419,24 +417,17 @@ func TestAddUndoesWhenCancelledAfterFetchWrites(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bin := t.TempDir()
-	marker := filepath.Join(bin, "written")
+	marker := filepath.Join(t.TempDir(), "written")
 	// The first invocation signals only after real vendir succeeds.
 	// Later invocations run normally so rollback uses the real fetcher.
-	wrapper := `#!/bin/sh
-set -eu
+	fetchtest.Script(t, `set -eu
 "$RIG_TEST_VENDIR" "$@"
 if [ ! -e "$RIG_TEST_WRITTEN" ]; then
     touch "$RIG_TEST_WRITTEN"
     exec sleep 30
-fi
-`
-	if err := os.WriteFile(filepath.Join(bin, "vendir"), []byte(wrapper), 0o755); err != nil {
-		t.Fatal(err)
-	}
+fi`)
 	t.Setenv("RIG_TEST_VENDIR", realVendir)
 	t.Setenv("RIG_TEST_WRITTEN", marker)
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	type result struct {
@@ -450,7 +441,8 @@ fi
 	}()
 	ticker := time.NewTicker(10 * time.Millisecond)
 	defer ticker.Stop()
-	timer := time.NewTimer(10 * time.Second)
+	// a slow Windows runner needs more than ten seconds for a real fetch
+	timer := time.NewTimer(time.Minute)
 	defer timer.Stop()
 waitForWrite:
 	for {
@@ -479,7 +471,7 @@ waitForWrite:
 		if len(r.rep.Changes) != 0 {
 			t.Errorf("rolled-back add reports changes: %+v", r.rep.Changes)
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("cancelled add did not finish rollback")
 	}
 	for path, want := range map[string]string{

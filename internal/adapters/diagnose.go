@@ -14,7 +14,7 @@ import (
 const (
 	DiagIgnored     = "ignored"     // the runtime does not read the installed file
 	DiagRead        = "read"        // by its documented rules the runtime reads the installed file
-	DiagFailed      = "failed"      // a check could not finish, so its answer is unknown
+	DiagFailed      = "failed"      // a check could not finish, or the file is no text the runtime can use
 	DiagUnavailable = "unavailable" // the runtime's program is not on PATH
 	DiagUntested    = "untested"    // no check covers this, or there is nothing installed to check
 )

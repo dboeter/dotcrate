@@ -178,6 +178,9 @@ func listingLines(l app.ImportListing) []string {
 			}
 			out = append(out, fmt.Sprintf("  %-11s %-15s %s", p.Runtime, content, p.Path))
 			out = append(out, "    owner: "+p.Owner)
+			if p.Variant == 1 && len(p.Differs) > 0 {
+				out = append(out, "    equal text, but compared with the first copy: "+strings.Join(p.Differs, ", "))
+			}
 			if p.Variant > 1 {
 				out = append(out, "    compared with content 1: "+strings.Join(p.Differs, ", "))
 			}
@@ -230,6 +233,8 @@ func configLine(c app.ImportConfig) string {
 		from = "one vendored from " + c.Origin
 	}
 	switch {
+	case c.Variant > 0 && len(c.Differs) > 0:
+		return fmt.Sprintf("the config has %s, equal to content %d, but %s", from, c.Variant, strings.Join(c.Differs, ", "))
 	case c.Variant > 0:
 		return fmt.Sprintf("the config has %s, equal to content %d", from, c.Variant)
 	case len(c.Differs) > 0:
@@ -285,7 +290,7 @@ func previewLines(p app.ImportPreview) []string {
 		out = append(out, "  It does this:")
 	}
 	var stays, absent []string
-	owned := false
+	owned, keys := false, false
 	for _, t := range p.Targets {
 		if t.Effect == app.EffectNone {
 			if t.Present {
@@ -303,7 +308,7 @@ func previewLines(p app.ImportPreview) []string {
 			what  string
 			files []string
 		}{
-			{"added", t.Created}, {"replaced after a backup", t.Replaced},
+			{"equal, taken over", t.Taken}, {"added", t.Created}, {"replaced after a backup", t.Replaced},
 			{"DELETED, an earlier install placed it", t.Deleted},
 			{"stays, edited since an earlier install, no longer DotCrate's", t.Released},
 			{"stays, not DotCrate's", t.Kept},
@@ -320,6 +325,7 @@ func previewLines(p app.ImportPreview) []string {
 	}
 	for _, x := range p.Settings {
 		out = append(out, fmt.Sprintf("  %-11s %s: %s (%s)", x.Runtime, x.Path, effectWords[x.Effect], x.Reason))
+		keys = keys || x.Effect == app.EffectCreate || x.Effect == app.EffectReplace || x.Effect == app.EffectTakeOver
 		for _, k := range x.Keys {
 			out = append(out, "    "+k)
 		}
@@ -336,6 +342,10 @@ func previewLines(p app.ImportPreview) []string {
 		out = append(out, "  The component's files there are then DotCrate's, so a later dotcrate uninstall removes them.")
 	default:
 		out = append(out, fmt.Sprintf("  It installs %s nowhere: install.yml selects it for no runtime. To install it there, add %q to the runtime's %s list or to the preset it uses, or take it out of exclude.", id, p.Name, p.Type))
+	}
+
+	if keys {
+		out = append(out, "  The settings keys above that install adds, replaces, updates or takes over are then DotCrate's too, so a later dotcrate uninstall removes them, and not the rest of the file.")
 	}
 
 	out = append(out, "", "What stays as it is:")

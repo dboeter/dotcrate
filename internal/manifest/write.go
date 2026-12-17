@@ -544,7 +544,8 @@ func SetLockPins(orig []byte, pins map[string]string) ([]byte, error) {
 			if p == nil {
 				continue
 			}
-			sha, ok := pins[p.Value]
+			path := portablePath(p.Value)
+			sha, ok := pins[path]
 			if !ok {
 				continue
 			}
@@ -557,7 +558,7 @@ func SetLockPins(orig []byte, pins map[string]string) ([]byte, error) {
 			} else {
 				mapAppend(git, "sha", scalar(sha))
 			}
-			found[p.Value] = true
+			found[path] = true
 		}
 	}
 	for _, p := range slices.Sorted(maps.Keys(pins)) {

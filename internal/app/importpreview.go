@@ -87,8 +87,8 @@ const (
 	EffectNone ImportEffect = "none"
 	// EffectCreate: nothing is there yet.
 	EffectCreate ImportEffect = "create"
-	// EffectTakeOver: equal files are there; install records them as its
-	// own and writes nothing.
+	// EffectTakeOver: equal files, or settings keys with equal values, are
+	// there; install records them as its own and writes nothing.
 	EffectTakeOver ImportEffect = "take-over"
 	// EffectUnchanged: an earlier install placed equal files.
 	EffectUnchanged ImportEffect = "unchanged"
@@ -115,6 +115,7 @@ type ImportTarget struct {
 	Effect        ImportEffect
 	Reason        string
 	Created       []string
+	Taken         []string // equal, so not written, but DotCrate's from then on
 	Replaced      []string // overwritten after a backup
 	// DeadLinks are links that lead to nothing; a file replaces each,
 	// without a backup, so only the preview keeps where it led.
@@ -136,6 +137,9 @@ type ImportSettings struct {
 	Effect        ImportEffect
 	Reason        string
 	Keys          []string // what happens to which key; never a value
+	// Adopted are the pointers of the keys that keep their value and become
+	// DotCrate's, so that an uninstall removes them.
+	Adopted []string
 }
 
 // ImportOther is a file outside the component that the same install
@@ -143,7 +147,8 @@ type ImportSettings struct {
 type ImportOther struct {
 	Path, What string
 	Effect     ImportEffect
-	Already    bool // the install would do so without the import too
+	Adopted    []string // as ImportSettings.Adopted, for a settings file
+	Already    bool     // the install would do so without the import too
 }
 
 // PreviewImport says what importing the component of type typ called name

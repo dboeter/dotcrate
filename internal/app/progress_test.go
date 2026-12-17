@@ -5,33 +5,26 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	goruntime "runtime"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/dboeter/dotcrate/internal/fetch/fetchtest"
 )
 
 // noopVendir puts a vendir first on PATH that changes nothing in
 // upstream/ and writes back the lock the fixture holds.
 func noopVendir(t *testing.T, repo string) {
 	t.Helper()
-	if goruntime.GOOS == "windows" {
-		t.Skip("the fake vendir is a shell script")
-	}
 	lock, err := os.ReadFile(filepath.Join(repo, "dotcrate.lock"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	bin := t.TempDir()
-	saved := filepath.Join(bin, "lock.yml")
+	saved := filepath.Join(t.TempDir(), "lock.yml")
 	write(t, saved, string(lock))
 	// read and printf are shell builtins: the fixture's PATH holds no
 	// tools. The lock's bytes never pass through shell quoting.
-	write(t, filepath.Join(bin, "vendir"), "#!/bin/sh\n{ while IFS= read -r l || [ -n \"$l\" ]; do printf '%s\\n' \"$l\"; done; } <'"+saved+"' >dotcrate.lock\n")
-	if err := os.Chmod(filepath.Join(bin, "vendir"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	fetchtest.Script(t, "{ while IFS= read -r l || [ -n \"$l\" ]; do printf '%s\\n' \"$l\"; done; } <'"+saved+"' >dotcrate.lock")
 }
 
 // RunProgress reports each phase as it starts: install runs fetch (only

@@ -26,10 +26,9 @@ jobs:
         with:
           version: latest
           install-mode: goinstall
-      - run: go test ./...
-      # The runners have no vendir, so the step above skips the tests that
-      # fetch. A newcomer's walkthrough runs with the release it names.
-      - name: the commands of docs/walkthrough.md
+      # The runners have no vendir, and the tests that fetch skip without it.
+      # This is the release that docs/walkthrough.md names.
+      - name: install vendir
         shell: bash
         run: |
           url=https://github.com/carvel-dev/vendir/releases/download/v0.47.0
@@ -39,10 +38,18 @@ jobs:
           curl -fsSL --retry 3 --remote-name-all "$url/$name" "$url/checksums.txt"
           sha256sum --check --ignore-missing checksums.txt
           install -m 755 "$name" "$exe"
-          export PATH="$PWD:$PATH"
-          vendir version
-          cd "$GITHUB_WORKSPACE"
-          go test ./cmd/dotcrate -run TestWalkthrough -count=1 -v
+          ./"$exe" version
+          if [ "$RUNNER_OS" = Windows ]; then cygpath -w "$PWD"; else pwd; fi >>"$GITHUB_PATH"
+      # A test that skips for want of a program would hide a fault. The smoke
+      # report has test data with the same words.
+      - name: go test ./...
+        shell: bash
+        run: |
+          # the tests make thousands of small files; drive C is twice as slow
+          if [ "$RUNNER_OS" = Windows ]; then TMP=$(cygpath -w "$RUNNER_TEMP"); export TMP TEMP="$TMP"; fi
+          go test -v ./... >"$RUNNER_TEMP/test.log" 2>&1 || { grep -v -- '^ *--- \(PASS\|SKIP\)\|^=== ' "$RUNNER_TEMP/test.log"; exit 1; }
+          grep -E '^(ok|FAIL)' "$RUNNER_TEMP/test.log"
+          if grep -E '_test\.go:[0-9]+: (git|vendir|sh) not on PATH' "$RUNNER_TEMP/test.log"; then exit 1; fi
       # dotcrate against a fresh config, into the runner's throwaway HOME. The
       # repo holds no config of its own; personal configs live elsewhere.
       - name: dotcrate check, install, status, uninstall

@@ -238,3 +238,43 @@ func TestImportPreviewNamesALinkToNothing(t *testing.T) {
 		t.Errorf("preview = %v\n%s", err, out)
 	}
 }
+
+// A hook that is registered by hand exactly as planned changes hands
+// without a write. The preview and the dry run both say so, and that an
+// uninstall then removes it, without printing the command.
+// matrix: proceed
+func TestAdoptedRegistrationIsNamed(t *testing.T) {
+	cfg, home := importHome(t)
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    hooks: all\n")
+	hook := filepath.Join(home, ".claude", "hooks", "guard")
+	write(t, filepath.Join(hook, "HOOK.md"), "---\ndescription: d\nclaude:\n  Stop:\n    - hooks:\n        - type: command\n          command: echo SECRET-VALUE\n---\n")
+	settings := filepath.Join(home, ".claude", "settings.json")
+	write(t, settings, `{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "echo SECRET-VALUE"}]}]}}`)
+	out, err := importOutput(t, cfg, home, "hooks/guard")
+	if err != nil || !strings.Contains(out, settings+": taken over (") || !strings.Contains(out, "/hooks/Stop keeps its value, which equals the planned one, and becomes DotCrate's: a later dotcrate uninstall removes it") || strings.Contains(out, "SECRET-VALUE") {
+		t.Errorf("preview = %v\n%s", err, out)
+	}
+	m := applyLine.FindStringSubmatch(out)
+	if m == nil {
+		t.Fatal("no command to apply it")
+	}
+	if _, err := importOutput(t, cfg, home, strings.TrimPrefix(m[1], "import ")); err != nil {
+		t.Fatal(err)
+	}
+	for _, explain := range []bool{false, true} {
+		out, err = stdoutOf(t, func() error { return dryRunCommand(explain)(cfg, home) })
+		if err != nil || !strings.Contains(out, "settings "+settings+"\n  = /hooks/Stop taken over as it is") ||
+			!strings.Contains(out, "uninstall then removes them)\n  = "+filepath.Join(hook, "HOOK.md")+"\n") || strings.Contains(out, "skill-index.txt\n") {
+			t.Errorf("dry run, explain %v = %v\n%s", explain, err, out)
+		}
+	}
+	if err := runInstall(cfg, home); err != nil {
+		t.Fatal(err)
+	}
+	if out, err = stdoutOf(t, func() error { return dryRunCommand(false)(cfg, home) }); err != nil || strings.Contains(out, "  = ") {
+		t.Errorf("after the install nothing changes hands: %v\n%s", err, out)
+	}
+	if err := runUninstall(cfg, home); err != nil || strings.Contains(read(t, settings), "SECRET-VALUE") {
+		t.Errorf("uninstall = %v, settings = %s", err, read(t, settings))
+	}
+}

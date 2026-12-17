@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dboeter/dotcrate/internal/flock"
 	"github.com/dboeter/dotcrate/internal/plan"
@@ -138,6 +139,24 @@ func TestBackupKeepsFiveGenerations(t *testing.T) {
 	}
 	if read(t, b[0]) != "v2" || read(t, b[4]) != "v6" {
 		t.Fatalf("wrong generations kept: oldest=%q newest=%q", read(t, b[0]), read(t, b[4]))
+	}
+}
+
+// Backups made within one step of the clock are all kept, in order.
+func TestBackupsWithinOneClockStep(t *testing.T) {
+	stopped := time.Now()
+	now = func() time.Time { return stopped }
+	defer func() { now = time.Now }()
+	home := t.TempDir()
+	dest := filepath.Join(home, ".rt", "a.md")
+	for _, v := range []string{"v1", "v2", "v3"} {
+		if err := backup(home, dest, []byte(v)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b := backupsFor(t, home, dest)
+	if len(b) != 3 || read(t, b[0]) != "v1" || read(t, b[2]) != "v3" {
+		t.Fatalf("backups = %v", b)
 	}
 }
 

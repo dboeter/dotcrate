@@ -2,14 +2,20 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	goruntime "runtime"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/pelletier/go-toml/v2"
 
 	"github.com/dboeter/dotcrate/internal/core"
 )
@@ -92,8 +98,128 @@ func promised(t *testing.T, home string, p ImportPreview) (changes, stay []strin
 	return changes, stay
 }
 
+// owns lists what the install records prove DotCrate placed, with the
+// value: each file by path, and each settings key as path#pointer.
+func owns(t *testing.T, home string) map[string]string {
+	t.Helper()
+	owned, err := core.ReadOwned(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]string{}
+	for _, p := range owned.Placed(home) {
+		rel, _ := filepath.Rel(home, p)
+		rel = filepath.ToSlash(rel)
+		data, err := os.ReadFile(p)
+		if err != nil || strings.HasPrefix(rel, ".dotcrate/") {
+			continue
+		}
+		sum := sha256.Sum256(data)
+		if o, _ := owned.File(p, hex.EncodeToString(sum[:])); o == core.OwnershipManaged {
+			out[rel] = string(data)
+			continue
+		}
+		format := core.FormatJSON
+		if filepath.Ext(p) == ".toml" {
+			format = core.FormatTOML
+		}
+		keys, _, err := owned.Keys(p, data, format)
+		if err != nil {
+			continue // a file whose record is a whole file's
+		}
+		for _, k := range keys {
+			if k.Ownership == core.OwnershipManaged {
+				v, _ := valueAt(t, data, p, k.Pointer)
+				out[rel+"#"+k.Pointer] = v
+			}
+		}
+	}
+	return out
+}
+
+// valueAt is the value of one key of a settings file, as JSON.
+func valueAt(t *testing.T, data []byte, path, pointer string) (string, bool) {
+	t.Helper()
+	var doc any
+	var err error
+	if filepath.Ext(path) == ".toml" {
+		m := map[string]any{}
+		err = toml.Unmarshal(data, &m)
+		doc = m
+	} else {
+		err = json.Unmarshal(data, &doc)
+	}
+	if err != nil {
+		return "", false
+	}
+	for _, seg := range strings.Split(strings.TrimPrefix(pointer, "/"), "/") {
+		m, ok := doc.(map[string]any)
+		if !ok {
+			return "", false
+		}
+		if doc, ok = m[strings.NewReplacer("~1", "/", "~0", "~").Replace(seg)]; !ok {
+			return "", false
+		}
+	}
+	v, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(v), true
+}
+
+// held is the value that what names, a file or path#pointer, has in files.
+func held(t *testing.T, files map[string]string, what string) (string, bool) {
+	path, pointer, key := strings.Cut(what, "#")
+	if !key {
+		v, ok := files[path]
+		return v, ok
+	}
+	return valueAt(t, []byte(files[path]), path, pointer)
+}
+
+// promisedAdoptions lists, in owns' form, what p says install starts to
+// manage without a write.
+func promisedAdoptions(t *testing.T, home string, p ImportPreview) []string {
+	t.Helper()
+	var out []string
+	add := func(path, key string) {
+		rel, err := filepath.Rel(home, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, filepath.ToSlash(rel)+key)
+	}
+	for _, x := range p.Targets {
+		for _, f := range x.Taken {
+			at := filepath.Join(x.Path, filepath.FromSlash(f))
+			if fi, err := os.Stat(x.Path); err == nil && !fi.IsDir() {
+				at = x.Path
+			}
+			add(at, "")
+		}
+	}
+	for _, x := range p.Settings {
+		for _, k := range x.Adopted {
+			add(x.Path, "#"+k)
+		}
+	}
+	for _, x := range p.Others {
+		if x.Effect == EffectTakeOver && len(x.Adopted) == 0 {
+			add(x.Path, "")
+		}
+		for _, k := range x.Adopted {
+			add(x.Path, "#"+k)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 // agreeWithInstall previews, imports and installs one component, and compares the
-// whole home with the preview after each step. It returns the preview.
+// whole home with the preview after each step: the files, and what install
+// starts to manage although it stays as it is. An uninstall at the end must
+// remove exactly that. It returns the preview.
 func agreeWithInstall(t *testing.T, repo, home string, typ ComponentType, name, from string) ImportPreview {
 	t.Helper()
 	s := load(t, repo, home)
@@ -121,6 +247,7 @@ func agreeWithInstall(t *testing.T, repo, home string, typ ComponentType, name, 
 	}
 
 	want, stay := promised(t, home, p)
+	adoptions, before := promisedAdoptions(t, home, p), owns(t, home)
 	_, ierr := load(t, repo, home).Run("install")
 	installed := contents(t, home)
 	if len(p.Refused) > 0 {
@@ -147,9 +274,33 @@ func agreeWithInstall(t *testing.T, repo, home string, typ ComponentType, name, 
 			continue
 		}
 		gens, err := core.Backups(home, filepath.Join(home, filepath.FromSlash(path)))
-		settings := slices.ContainsFunc(p.Settings, func(x ImportSettings) bool { return strings.HasSuffix(filepath.ToSlash(x.Path), path) })
+		settings := slices.ContainsFunc(p.Settings, func(x ImportSettings) bool { return strings.HasSuffix(filepath.ToSlash(x.Path), path) }) ||
+			slices.ContainsFunc(p.Others, func(x ImportOther) bool {
+				return strings.HasPrefix(x.What, "settings keys change") && strings.HasSuffix(filepath.ToSlash(x.Path), path)
+			}) // a settings file that only gains keys loses nothing
 		if !settings && (err != nil || len(gens) == 0) {
 			t.Errorf("%s was replaced without a backup: %v", path, err)
+		}
+	}
+
+	var adopted []string
+	for what, v := range owns(t, home) {
+		if _, had := before[what]; had {
+			continue
+		}
+		if old, was := held(t, imported, what); was && old == v && !strings.HasPrefix(imported[what], "link to ") {
+			adopted = append(adopted, what)
+		}
+	}
+	slices.Sort(adopted)
+	sameLines(t, adoptions, adopted)
+	if _, err := load(t, repo, home).Run("uninstall"); err != nil {
+		t.Fatalf("uninstall: %v", err)
+	}
+	left := contents(t, home)
+	for _, what := range adopted {
+		if _, still := held(t, left, what); still {
+			t.Errorf("uninstall left %s, which the preview said it removes", what)
 		}
 	}
 	return p
@@ -164,6 +315,65 @@ description: "d"
           command: bash "{dir}/g.sh"
 ---
 `
+
+// registered is a settings file that holds hookFor's registration of the
+// hook installed at dir, written by hand.
+func registered(dir string) string {
+	cmd, _ := json.Marshal(fmt.Sprintf("bash %q", filepath.ToSlash(dir)+"/g.sh"))
+	return `{"hooks": {"Stop": [{"hooks": [{"command": ` + string(cmd) + `, "type": "command"}]}]}}`
+}
+
+// The same for setups drawn at random from what can stand at each path: a
+// seed names a failure. They mix what the cases above hold one by one.
+func TestImportPreviewAgreesWithInstallAtRandom(t *testing.T) {
+	adoptions := 0
+	for seed := range uint64(40) {
+		t.Run(fmt.Sprint("seed ", seed), func(t *testing.T) {
+			r := rand.New(rand.NewPCG(seed, 30))
+			repo, home := emptyConfig(t)
+			at := func(p string) string { return filepath.Join(home, filepath.FromSlash(p)) }
+			maybe := func(p string, texts ...string) { // one of texts, or nothing
+				if i := r.IntN(len(texts) + 1); i < len(texts) {
+					write(t, at(p), texts[i])
+				}
+			}
+			guard := "---\ndescription: d\n"
+			for _, rt := range []string{"claude", "codex"} {
+				guard += strings.TrimSuffix(strings.TrimPrefix(fmt.Sprintf(hookFor, rt), "---\ndescription: \"d\"\n"), "---\n")
+			}
+			guard += "---\n"
+			write(t, filepath.Join(repo, "install.yml"), "runtimes:\n  claude: {hooks: all, instructions: i.md, settings: s.json}\n  codex: {hooks: all, instructions: i.md, settings: s.toml}\n")
+			write(t, filepath.Join(repo, "i.md"), "Be brief.\n")
+			write(t, filepath.Join(repo, "s.json"), `{"verbose": true, "env": {"A": "1"}}`)
+			write(t, filepath.Join(repo, "s.toml"), "model = \"m\"\n\n[tui]\nnotifications = true\n")
+			if r.IntN(3) == 0 { // an earlier install of the config, without the hook
+				if _, err := load(t, repo, home).Run("install"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			write(t, at(".claude/hooks/guard/HOOK.md"), guard)
+			write(t, at(".claude/hooks/guard/g.sh"), "exit 0\n")
+			maybe(".codex/hooks/guard/HOOK.md", guard, guard+"more\n")
+			maybe(".codex/hooks/guard/g.sh", "exit 0\n", "exit 1\n")
+			maybe(".codex/hooks.json", registered(at(".codex/hooks/guard")), `{"hooks": {"Stop": []}}`, `{"hooks": {"SessionStart": []}}`, "{}")
+			mine := strings.TrimSuffix(registered(at(".claude/hooks/guard")), "}") + `, "verbose": true, "env": {"A": "2"}}`
+			maybe(".claude/settings.json", mine, registered(at(".claude/hooks/guard")), `{"verbose": true, "env": {"A": "1"}, "hooks": {"Stop": []}}`, `{"env": {"B": "1"}}`)
+			maybe(".codex/config.toml", "model = \"m\"\n", "model = \"m\"\n\n[tui]\nnotifications = true\n", "model = \"n\"\n")
+			maybe(".claude/CLAUDE.md", "Be brief.\n", "Mine.\n")
+			maybe(".codex/AGENTS.md", "Be brief.\n", "Mine.\n")
+			p := agreeWithInstall(t, repo, home, Hooks, "guard", "claude")
+			for _, x := range p.Settings {
+				adoptions += len(x.Adopted)
+			}
+			for _, x := range p.Others {
+				adoptions += len(x.Adopted)
+			}
+		})
+	}
+	if adoptions < 10 {
+		t.Errorf("only %d settings keys were adopted", adoptions)
+	}
+}
 
 // The preview of an import and the install that follows it agree on every
 // path of the home, whatever an earlier install, another tool or the user
@@ -275,6 +485,52 @@ func TestImportPreviewAgreesWithInstall(t *testing.T) {
 		}, func(t *testing.T, p ImportPreview) {
 			if len(p.Settings) != 1 || len(p.Settings[0].Keys) != 1 || !strings.HasPrefix(p.Settings[0].Keys[0], "/hooks/Stop REPLACES what the user or another tool") {
 				t.Errorf("settings = %+v", p.Settings)
+			}
+		}},
+		{"a hook registered by hand exactly as planned, for two runtimes", Hooks, "guard", "claude", func(t *testing.T, e env) {
+			yml(t, e, "runtimes:\n  claude: {hooks: all}\n  codex: {hooks: all}\n")
+			both := strings.Replace(fmt.Sprintf(hookFor, "claude"), "claude:\n", "claude: &b\n", 1)
+			both = strings.TrimSuffix(both, "---\n") + "codex: *b\n---\n"
+			for runtime, file := range map[string]string{".claude": "settings.json", ".codex": "hooks.json"} {
+				dir := e.at(runtime + "/hooks/guard")
+				write(t, filepath.Join(dir, "HOOK.md"), both)
+				write(t, filepath.Join(dir, "g.sh"), "exit 0\n")
+				write(t, e.at(runtime+"/"+file), registered(dir))
+			}
+		}, func(t *testing.T, p ImportPreview) {
+			if len(p.Settings) != 2 {
+				t.Fatalf("settings = %+v", p.Settings)
+			}
+			for _, x := range p.Settings {
+				if x.Effect != EffectTakeOver || !slices.Equal(x.Adopted, []string{"/hooks/Stop"}) || !strings.Contains(x.Keys[0], "uninstall removes it") {
+					t.Errorf("settings = %+v", x)
+				}
+			}
+		}},
+		{"equal settings keys and instructions beside the component", Skills, "foo", "claude", func(t *testing.T, e env) {
+			yml(t, e, "runtimes:\n  claude: {skills: all, instructions: i.md, settings: s.json}\n  codex: {skills: all, instructions: i.md, settings: s.toml}\n")
+			write(t, filepath.Join(e.repo, "i.md"), "Be brief.\n")
+			write(t, filepath.Join(e.repo, "s.json"), `{"verbose": true, "env": {"A": "1"}}`)
+			write(t, filepath.Join(e.repo, "s.toml"), "model = \"m\"\n\n[tui]\nnotifications = true\n")
+			write(t, e.at(".claude/CLAUDE.md"), "Be brief.\n")
+			write(t, e.at(".claude/settings.json"), `{"verbose": true, "env": {"A": "1", "B": "2"}}`)
+			write(t, e.at(".codex/config.toml"), "model = \"m\"\n\n[tui]\nnotifications = false\n")
+			write(t, e.at(".claude/skills/foo/SKILL.md"), tidy)
+		}, func(t *testing.T, p ImportPreview) {
+			if len(p.Others) != 4 {
+				t.Errorf("others = %+v", p.Others)
+			}
+		}},
+		{"a file edited to what the next install places", Skills, "foo", "pi", func(t *testing.T, e env) {
+			earlier(t, e)
+			remove(t, filepath.Join(e.repo, "skills", "foo"))
+			yml(t, e, "runtimes:\n  claude: {skills: all}\n")
+			changed := tidy + "more\n"
+			write(t, e.at(".pi/agent/skills/foo/SKILL.md"), changed)
+			write(t, e.at(".claude/skills/foo/SKILL.md"), changed)
+		}, func(t *testing.T, p ImportPreview) {
+			if x := targetOf(t, p, "claude"); !slices.Equal(x.Taken, []string{"SKILL.md"}) {
+				t.Errorf("claude = %+v", x)
 			}
 		}},
 		{"a hook that makes the settings file", Hooks, "guard", "", func(t *testing.T, e env) {

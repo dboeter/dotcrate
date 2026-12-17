@@ -128,7 +128,13 @@ dotcrate import skills/<name> --from claude  # a preview; writes nothing
 dotcrate import skills/<name> --from claude --apply <ID from the preview>
 ```
 
-The listing gives equal copies one number. `--from` is needed only when the
+An import looks only at the directories that DotCrate itself installs into
+([Supported today](#supported-today)). Skills that a runtime also reads from
+somewhere else, such as `~/.agents/skills` or `~/.gemini/skills`, are not listed.
+Copy those into your config by hand.
+
+The listing gives equal copies one number, and names files that differ only in
+being executable. `--from` is needed only when the
 copies in your runtimes differ, or when one of them could not be read. The
 preview has four parts:
 
@@ -140,7 +146,9 @@ preview has four parts:
    refuses to run until you replace that link (step 3 above) or leave the
    component out for that runtime. For a hook, the preview also names the
    settings file and each event, and says when the hook of another tool is
-   replaced. This part comes from the same plan and checks as the install, so it
+   replaced. An entry that already equals the planned one is named too: install
+   writes nothing, but the entry becomes DotCrate's, and `dotcrate uninstall`
+   then removes it. This part comes from the same plan and checks as the install, so it
    also lists other changes that already wait for an install.
 3. **What stays as it is.** An import never changes `install.yml`. If no runtime
    selects the component, the preview says what to add.
@@ -208,7 +216,7 @@ On Linux, in the directory with the downloads. `~/.local/bin` is on the `PATH`
 of most distributions; if you had to create it, sign in again:
 
 ```bash
-tag=v0.1.0
+tag=v0.1.1
 mkdir -p ~/.local/bin
 tar -xzf "dotcrate_${tag}_linux_amd64.tar.gz" -C ~/.local/bin dotcrate dotcrate-ui
 install -m 755 vendir-linux-amd64 ~/.local/bin/vendir
@@ -218,7 +226,7 @@ On Windows, in PowerShell. The last two lines add the directory to your `PATH` i
 it is not there yet; open a new window after them:
 
 ```powershell
-$tag = 'v0.1.0'
+$tag = 'v0.1.1'
 $dir = "$env:LOCALAPPDATA\Programs\dotcrate"
 Expand-Archive -Force "dotcrate_${tag}_windows_amd64.zip" $dir
 Copy-Item vendir-windows-amd64.exe "$dir\vendir.exe"
@@ -291,7 +299,7 @@ runtimes:
 | `dotcrate review [<origin>/<name>]` | show each selected vendored component that `dotcrate.vetted` does not approve (its diff since the last approved snapshot, check's findings, its digest) and, on a terminal, approve it one `y` at a time; off a terminal it shows and approves nothing; `install` refuses while a selected vendored component has no approval |
 | `dotcrate check` | all read-only gates; fails loud, mutates nothing (beyond the repo lock file under `~/.dotcrate/`) |
 | `dotcrate install` | fetch when `upstream/` is out of sync with the lock (a declared source has no directory, or its files or `sources.yml` entry changed at the same pin since this machine last synced it), never moving a pin; refuse when a source is declared and `dotcrate.lock` is absent; run the gates over the components `install.yml` selects; refuse an unapproved vendored component; then compose plan → validate whole plan → apply → verify with status |
-| `dotcrate install --dry-run` | print the plan install would apply (`kind\|owner\|source\|destination\|argument`) and change nothing; under it, per settings file, each owned key install would add (`+`), change (`~`, marked when it overwrites a local edit), remove (`-`, also for a parent object dotcrate created that the removal leaves empty), or leave in place because it was edited (`!`); on stderr, say what install would fetch and why it would refuse, and exit 1 when it would (a settings file it cannot merge included), or when the plan names a component that only that fetch brings; `--explain` appends each component's origin, override and the reason it is selected |
+| `dotcrate install --dry-run` | print the plan install would apply (`kind\|owner\|source\|destination\|argument`) and change nothing; under it, per settings file, each owned key install would add (`+`), change (`~`, marked when it overwrites a local edit), remove (`-`, also for a parent object dotcrate created that the removal leaves empty), leave in place because it was edited (`!`), or take over as it is because its value is equal (`=`); then each file that install takes over as it is; `dotcrate uninstall` later removes what install took over; on stderr, say what install would fetch and why it would refuse, and exit 1 when it would (a settings file it cannot merge included), or when the plan names a component that only that fetch brings; `--explain` appends each component's origin, override and the reason it is selected |
 | `dotcrate uninstall` | remove what dotcrate placed, planned or not |
 | `dotcrate status` | report, each under a heading and only when there is something to report: the check errors that block install (an error in a component no runtime selects is left to `dotcrate check`), the vendored components waiting for review, and installed-state drift (`MISSING`, `DRIFTED`, …); prints nothing when all is in place; exits 0 whatever it reports and 1 when it cannot read the config (it does not parse, or another dotcrate holds the repo lock); `dotcrate status --strict` exits 1 in both cases and also whenever it reports anything, for scripts and CI |
 | `dotcrate status --runtimes` | report, per runtime, whether it reads what dotcrate installs: a file can match the plan and still be ignored ([Installed but ignored](#installed-but-ignored)); reads files only, starts no runtime, counts nothing as drift, and exits 0 whatever it reports |
@@ -411,7 +419,7 @@ security: [docs/architecture/gui.md](architecture/gui.md).
   that order into the one instruction file, a blank line between them,
   so text shared by several runtimes lives in one file. Codex reads
   `~/.codex/AGENTS.md` only while `~/.codex/AGENTS.override.md` is
-  absent, and `dotcrate` never writes the override; `dotcrate` refuses a Codex
+  absent or holds only white space, and `dotcrate` never writes the override; `dotcrate` refuses a Codex
   instruction file over 32 KiB, Codex's documented limit. A link
   there (from another installer) is replaced by a regular file after a
   backup. For Antigravity it installs as the always-on rule
@@ -641,6 +649,21 @@ need [vendir](https://github.com/carvel-dev/vendir/releases),
 which fetches with `git`. On Windows vendir is `vendir-windows-amd64.exe` saved as
 `vendir.exe`.
 
+A config works on both systems: `dotcrate.lock` and the borrowed files have
+the same bytes on each. Version 0.1.0 did not do this on Windows. It could not
+update one source by name there, add a source from a nested directory, fetch
+during `dotcrate install`, or check for updates in `dotcrate-ui`, and it wrote
+backslashes into `dotcrate.lock`. Later versions read such a lock and
+repair it the next time they fetch. A borrowed text file that 0.1.0 fetched on
+Windows can have CRLF line ends. The next fetch replaces them, and then
+`dotcrate review` asks for that component again.
+
+`dotcrate` asks for a login only when you run it in a terminal. `dotcrate-ui`,
+the TUI and scripts never ask, and the fetch fails instead. Log in with git
+first, for example with `git ls-remote <url>`. A script can
+set up a git credential helper. `GIT_ASKPASS` has no effect there: an editor's
+terminal sets it too, and it opens a window.
+
 ## Supported today
 
 | Runtime | Skills | Agent definitions | Hooks | Instructions | Settings |
@@ -726,7 +749,7 @@ codex: untested
 | --- | --- |
 | `ignored` | the runtime does not read the installed file |
 | `read` | by the runtime's documented rules, it reads the installed file |
-| `failed` | the check could not finish (a file it cannot read), so the answer is unknown |
+| `failed` | the check could not finish (a file it cannot read), so the answer is unknown; or the file is not UTF-8 text, so the runtime gets damaged instructions |
 | `unavailable` | the runtime's program is not on `PATH`, so dotcrate makes no claim |
 | `untested` | dotcrate has no check for it, or the file is not installed yet |
 

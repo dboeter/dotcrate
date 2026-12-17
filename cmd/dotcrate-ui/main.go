@@ -17,6 +17,7 @@ import (
 
 	"github.com/dboeter/dotcrate/internal/app"
 	"github.com/dboeter/dotcrate/internal/configdir"
+	"github.com/dboeter/dotcrate/internal/fetch"
 	"github.com/dboeter/dotcrate/internal/textfmt"
 	"github.com/dboeter/dotcrate/internal/ui"
 	"github.com/dboeter/dotcrate/internal/version"
@@ -62,6 +63,7 @@ func run(noOpen bool) error {
 	signals := make(chan os.Signal, 4)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
 
+	fetch.NoPrompts()
 	opts := ui.Options{
 		// As dotcrate decides interactivity (cmd/dotcrate/main.go): approval comes
 		// only from a session a person started at a terminal.

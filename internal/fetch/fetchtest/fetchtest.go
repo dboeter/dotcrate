@@ -19,6 +19,9 @@ const (
 	realEnv = "DOTCRATE_TEST_REAL_VENDIR"
 	opEnv   = "DOTCRATE_TEST_VENDIR_OP"
 	fileEnv = "DOTCRATE_TEST_VENDIR_FILE"
+
+	shellEnv  = "DOTCRATE_TEST_VENDIR_SHELL"
+	scriptEnv = "DOTCRATE_TEST_VENDIR_SCRIPT"
 )
 
 // What the stand-in does to the file once the real vendir succeeded.
@@ -28,14 +31,35 @@ const (
 	Unwritable = "unwritable" // puts a directory in its place, which no write survives
 )
 
-// Main is called first in TestMain. In a process that After's vendir
-// started it acts as vendir and exits; otherwise it returns.
+// shell is looked up before a test empties PATH.
+var shell, _ = exec.LookPath("sh")
+
+// Main is called first in TestMain. In a process that stands in for
+// vendir it acts as vendir and exits; otherwise it returns.
 func Main() {
-	real := os.Getenv(realEnv)
-	if real == "" || filepath.Base(os.Args[0]) != vendirName() {
+	// not os.Args[0]: the caller says "vendir" there, without .exe
+	self, err := os.Executable()
+	if err != nil || filepath.Base(self) != vendirName() {
 		return
 	}
-	cmd := exec.Command(real, os.Args[1:]...)
+	if sh := os.Getenv(shellEnv); sh != "" {
+		run(sh, append([]string{"-c", os.Getenv(scriptEnv), "vendir"}, os.Args[1:]...))
+		os.Exit(0)
+	}
+	real := os.Getenv(realEnv)
+	if real == "" {
+		fail(errors.New("no test asked for it")) // never the tests again
+	}
+	run(real, os.Args[1:])
+	if err := change(os.Getenv(opEnv), os.Getenv(fileEnv)); err != nil {
+		fail(err)
+	}
+	os.Exit(0)
+}
+
+// run returns when the program succeeds, and exits as it did otherwise.
+func run(name string, args []string) {
+	cmd := exec.Command(name, args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	if err := cmd.Run(); err != nil {
 		var exit *exec.ExitError
@@ -44,10 +68,6 @@ func Main() {
 		}
 		fail(err)
 	}
-	if err := change(os.Getenv(opEnv), os.Getenv(fileEnv)); err != nil {
-		fail(err)
-	}
-	os.Exit(0)
 }
 
 func fail(err error) {
@@ -97,6 +117,39 @@ func After(t *testing.T, op, file string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Setenv(realEnv, real)
+	t.Setenv(opEnv, op)
+	t.Setenv(fileEnv, file)
+	standIn(t)
+}
+
+// Script puts a vendir first on PATH that runs body, a POSIX shell script,
+// in the config directory. Windows starts no scripts: there the test
+// binary gives it to the shell that Git for Windows brings, and the
+// package's TestMain must call Main first.
+func Script(t *testing.T, body string) {
+	t.Helper()
+	if runtime.GOOS != "windows" {
+		bin := t.TempDir()
+		if err := os.WriteFile(filepath.Join(bin, "vendir"), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		prependPath(t, bin)
+		return
+	}
+	if shell == "" {
+		t.Skip("sh not on PATH")
+	}
+	if os.Getenv(shellEnv) == "" {
+		t.Setenv(shellEnv, shell)
+		standIn(t)
+	}
+	t.Setenv(scriptEnv, body)
+}
+
+// standIn puts this test binary first on PATH as vendir.
+func standIn(t *testing.T) {
+	t.Helper()
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -105,10 +158,11 @@ func After(t *testing.T, op, file string) {
 	if err := copyExecutable(self, filepath.Join(bin, vendirName())); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv(realEnv, real)
-	t.Setenv(opEnv, op)
-	t.Setenv(fileEnv, file)
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	prependPath(t, bin)
+}
+
+func prependPath(t *testing.T, dir string) {
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
 func copyExecutable(from, to string) error {

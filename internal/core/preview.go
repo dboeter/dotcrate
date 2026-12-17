@@ -19,11 +19,14 @@ const (
 	// ChangeParent is a parent object dotcrate created that install removes,
 	// because the delete of its last owned key leaves it empty.
 	ChangeParent = "remove-parent"
+	// ChangeAdopt leaves the value as it is, since it equals the planned
+	// one, and starts to manage it: an uninstall then deletes it.
+	ChangeAdopt = "adopt"
 )
 
 // KeyChange is one owned path install would change at a merge
 // destination. Old and New are the values in the destination's format,
-// on one line; Old is empty for add, New for remove and leave. LocalEdit
+// on one line; Old is empty for add, New for remove, leave and adopt. LocalEdit
 // marks a change that overwrites a value dotcrate did not write (install
 // backs the file up and reports OVERWROTE).
 type KeyChange struct {
@@ -50,8 +53,8 @@ type DestChanges struct {
 
 // MergeChanges previews every merge destination the plan or the install
 // state names, per owned path, from MergePreview: what install would
-// add, change, remove, or leave in place. Destinations install would not
-// change are omitted. It writes nothing and takes no lock.
+// add, change, remove, leave in place, or start to manage as it is.
+// Destinations with none of these are omitted. It writes nothing and takes no lock.
 func MergeChanges(cfg plan.Config, home string, records []plan.Record) ([]DestChanges, error) {
 	if err := Validate(cfg, home, records); err != nil {
 		return nil, err
@@ -129,8 +132,12 @@ func destChanges(cfg plan.Config, st state, dest string, recs []plan.Record) ([]
 		c := KeyChange{Key: p}
 		switch {
 		case had && has && bytes.Equal(canonical(old), canonical(nu)):
-			if wanted[p] {
-				continue // equal: nothing to write
+			if wanted[p] { // equal: nothing to write
+				if ks, ours := stated[p]; ours && ks.Hash == hashOf(canonical(old)) {
+					continue
+				}
+				c.Op, c.Old = ChangeAdopt, show(old)
+				break
 			}
 			// a dropped path whose value install keeps: it was edited, since
 			// prune deletes an unedited one and owned values are scalars or

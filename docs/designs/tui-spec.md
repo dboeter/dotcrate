@@ -884,11 +884,9 @@ All TUI and `exclude` behavior is tested through three seams:
   entry with `newRootPath` and `includePaths` remains a manual edit in
   `sources.yml`. The `sources.yml` writer from decision 3 is the piece a
   later `rig add` (and a TUI action on top of it) would reuse.
-- **Skill-router `preset:<name>` UI controls, and editing `settings:`.**
-  Presets are not yet built in `manifest`; `settings:` is read-only in the
-  TUI (its owned paths show on Status). Once
-  `preset:<name>` lands, `exclude` and the runtime matrix selector will
-  extend naturally to presets.
+- **Preset controls, and editing `settings:`.** Presets were built later:
+  [tui.md](../architecture/tui.md) describes them. `settings:` is read-only in
+  the TUI.
 - **Automatic background file watching or hot-reloading.** In line with
   Downhaul's explicit composition model, the TUI refreshes state on startup,
   after TUI actions, and on explicit refresh via `c`, rather than running a

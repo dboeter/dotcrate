@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/dboeter/dotcrate/internal/core"
+	"github.com/dboeter/dotcrate/internal/fetch/fetchtest"
 )
 
 const presetYML = `# header
@@ -306,10 +307,7 @@ func TestEditThatCannotBeWrittenIsNotStaged(t *testing.T) {
 // cancelled after that still ends its record and removes vendir's clone.
 func TestCancelledInstallWithAPresetRecordsTheFetchAndLeavesNoClone(t *testing.T) {
 	repo, home, _ := presetFixture(t)
-	noopVendir(t, repo) // skips on Windows, where the fake is a shell script
-	script := "#!/bin/sh\n/bin/mkdir -p .vendir-tmp-2/incoming/git\n: >.vendir-tmp-2/started\nexec /bin/sleep 30\n"
-	bin := filepath.SplitList(os.Getenv("PATH"))[0]
-	write(t, filepath.Join(bin, "vendir"), script)
+	fetchtest.Script(t, "/bin/mkdir -p .vendir-tmp-2/incoming/git\n: >.vendir-tmp-2/started\nexec /bin/sleep 30")
 	if err := os.RemoveAll(filepath.Join(repo, "upstream", "src-a")); err != nil {
 		t.Fatal(err)
 	}

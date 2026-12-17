@@ -143,7 +143,7 @@ gates and the content gates over the components `install.yml` selects
 install; then the approval gate, and compose, validate, apply, verify.
 `dotcrate install --dry-run` prints the plan and fetches nothing. Under the
 plan it lists, per `merge` destination, each owned key install would
-add, change, remove or leave in place (`core.MergeChanges`, built on
+add, change, remove, leave in place or take over as it is (`core.MergeChanges`, built on
 `core.MergePreview`), so a settings change is reviewed by value, not by
 file name.
 
@@ -168,7 +168,7 @@ A facade `Restore` writes a backup generation back to its runtime
 destination through core, never into the config.
 
 CI (`.github/workflows/ci.yml`, ubuntu and windows) runs lint and
-`go test`, then `dotcrate check`, `dotcrate install`, `dotcrate status --strict`
+`go test` with a real vendir, so borrowing and updating run on both, then `dotcrate check`, `dotcrate install`, `dotcrate status --strict`
 (which fails unless the install is clean), and `dotcrate uninstall` against a config that `dotcrate init`
 writes, with one own skill. Nothing is vendored, so install fetches
 nothing and needs neither vendir nor the network.
@@ -202,6 +202,7 @@ flowchart TD
   tui --> textfmt
   rigui[cmd/dotcrate-ui] --> app
   rigui --> configdir
+  rigui --> fetch
   rigui --> textfmt
   rigui --> ui
   rigui --> version
@@ -355,6 +356,7 @@ assertion, its marker, and this row together.
 | install, uninstall, status | `state.json` unreadable | block, before any mutation | `TestCorruptStateFailsClosed` |
 | install, uninstall | machine lock held by another dotcrate | block, before any mutation | `TestApplyFailsWhileAnotherRigHoldsTheMachineLock` |
 | install, status, `install --dry-run` | a file that install must compare, back up or remove cannot be read (no read access, a link to itself), or a named pipe or other special file is in a destination's place | block, before any mutation and without waiting, naming it; status reads `INVALID` | `TestInstallRefusesADestinationItCannotRead` |
+| import preview, `install --dry-run` | a file or a settings key that DotCrate did not place equals the planned one | proceed: install writes nothing and starts to manage it; both name it and say that uninstall then removes it | `TestAdoptedRegistrationIsNamed` |
 | import preview | a link that leads to nothing stands where install writes a file | proceed: install replaces it without a backup, and the preview names the link and where it led | `TestImportPreviewNamesALinkToNothing` |
 | install, status | a file stands where a destination needs a directory, or a directory where it needs a file | block, before any mutation, naming it; status reads `INVALID` | `TestInstallRefusesADestinationThatCannotStandThere` |
 | install (prune), uninstall | a directory stands in place of a file an install placed, or a file in place of a directory above it, or a special file | leave: it is not dotcrate's | `TestRemovalLeavesWhatReplacedAFile` |

@@ -247,7 +247,11 @@ func sourceNames(repoRoot, file string) ([]string, error) {
 			// A nested content path (e.g. "<source>/skills", used with
 			// vendir newRootPath to re-root deep upstream layouts) still
 			// belongs to the top-level source dir: its first segment.
-			name, _, _ := strings.Cut(c.Path, "/")
+			path := c.Path
+			if file != "sources.yml" {
+				path = portablePath(path)
+			}
+			name, _, _ := strings.Cut(path, "/")
 			out = append(out, name)
 		}
 	}
@@ -267,7 +271,8 @@ func LoadLockNames(repoRoot string) ([]string, error) {
 }
 
 // LoadLockPins returns the commit each dotcrate.lock content path pins,
-// keyed by that path; a missing file pins nothing.
+// keyed by that path with slashes, also when v0.1.0 wrote the lock on
+// Windows, with backslashes; a missing file pins nothing.
 func LoadLockPins(repoRoot string) (map[string]string, error) {
 	data, err := os.ReadFile(LockPath(repoRoot))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -293,7 +298,7 @@ func parseLockPins(data []byte, pins map[string]string) error {
 	for _, d := range v.Directories {
 		for _, c := range d.Contents {
 			if c.Git != nil {
-				pins[d.Path+"/"+c.Path] = c.Git.SHA
+				pins[portablePath(d.Path+"/"+c.Path)] = c.Git.SHA
 			}
 		}
 	}

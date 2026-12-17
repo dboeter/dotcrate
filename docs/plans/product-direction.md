@@ -73,6 +73,12 @@ what to bring into the config and preview the ownership transfer.
 Rehearse the conflicts recorded during the Dotagents migration. A user should be able to
 import one component and leave everything else in place.
 
+Built as `dotcrate import`. The guide says
+[how to use it](../guide.md#importing-a-component), and
+[ADR 0021](../adr/0021-import-copies-into-the-config-and-needs-its-preview.md)
+why the preview comes first. It covers skills, agent definitions and hook
+components. Instruction files and settings still move by hand.
+
 ### Make the component library searchable
 
 Search descriptions and file contents. Show origin, pinned revision,
@@ -92,6 +98,10 @@ postpone a change, and later understand which revision they accepted
 and why. Let them return to a previously approved revision and preview
 its effects. Distinguish changing a source revision from restoring a
 local [backup generation](../../GLOSSARY.md), which leaves drift.
+
+Built: the guide describes [the history](../guide.md#source-history) and
+[the way back](../guide.md#returning-to-an-earlier-revision), and
+[ADR 0020](../adr/0020-source-history-is-a-machine-local-journal-that-authorizes-nothing.md) says why the history stays on one machine and approves nothing.
 
 ### Reuse selections across runtimes
 

@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 
 	"github.com/charmbracelet/x/term"
@@ -232,6 +233,11 @@ func dryRunCommand(explain bool) command {
 		if err != nil {
 			return err
 		}
+		changes, err := core.Forecast(cfg, home, records)
+		if err != nil {
+			return err
+		}
+		printTakenOver(changes, home)
 		if noLock != nil {
 			return noLock
 		}
@@ -253,10 +259,6 @@ func dryRunCommand(explain bool) command {
 		if unmergeable != nil {
 			return fmt.Errorf("install would refuse: %w", unmergeable)
 		}
-		changes, err := core.Forecast(cfg, home, records)
-		if err != nil {
-			return err
-		}
 		for _, c := range changes {
 			if c.Action == core.ActionRefuse {
 				return fmt.Errorf("install would refuse: %s", c.Reason)
@@ -270,7 +272,7 @@ func dryRunCommand(explain bool) command {
 // install would change, one line each, indented under the destination:
 // "+ path = new", "~ path = old -> new", "- path (was old)", "- path
 // (a parent dotcrate created, left empty)", or "! path left in place
-// (edited)". A destination install cannot merge
+// (edited)", or "= path taken over as it is". A destination install cannot merge
 // gets "! cannot merge: reason"; for a planned one the first such reason
 // comes back, since install refuses it.
 func printKeyChanges(cfg plan.Config, home string, records []plan.Record) (refused, err error) {
@@ -298,6 +300,23 @@ func printKeyChanges(cfg plan.Config, home string, records []plan.Record) (refus
 	return refused, nil
 }
 
+// printTakenOver prints, after the settings, the files that hold the
+// planned content already and that install starts to manage. No line of
+// the plan shows that, and an uninstall then removes them.
+func printTakenOver(changes []core.Change, home string) {
+	head := "files taken over as they are (install writes nothing; uninstall then removes them)"
+	for _, c := range changes {
+		if !c.Adopts || c.Merge || strings.HasPrefix(c.Destination, core.StateDir(home)+string(filepath.Separator)) {
+			continue
+		}
+		if head != "" {
+			fmt.Println(head)
+			head = ""
+		}
+		fmt.Println("  = " + textfmt.EscapeLine(c.Destination))
+	}
+}
+
 func keyChangeLine(c core.KeyChange) string {
 	switch c.Op {
 	case core.ChangeAdd:
@@ -310,6 +329,8 @@ func keyChangeLine(c core.KeyChange) string {
 		return line
 	case core.ChangeRemove:
 		return "- " + c.Key + " (was " + c.Old + ")"
+	case core.ChangeAdopt:
+		return "= " + c.Key + " taken over as it is (install writes nothing; uninstall then removes it)"
 	case core.ChangeParent:
 		return "- " + c.Key + " (a parent dotcrate created, left empty)"
 	default:

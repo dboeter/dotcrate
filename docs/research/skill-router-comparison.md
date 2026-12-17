@@ -34,7 +34,9 @@ privately before its first session:
   skills whose descriptions claim almost every session: nobody looks up a
   skill that always applies. Their descriptions did not change.
 - **Catalogs:** the other 15 skills, in four domains. Listed and catalogued
-  skills together are exactly the 23 of the baseline.
+  skills together are exactly the 23 of the baseline. Unlike the design, the
+  prototype's catalogs led to approved copies outside the config, never to
+  `upstream/`, so an update that nobody reviewed was out of reach.
 - **Router text:** written from the recipe in the
   [design](../plans/skill-router-design.md). It names no skill and was not
   changed afterwards.

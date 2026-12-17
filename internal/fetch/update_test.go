@@ -30,7 +30,7 @@ func twoSources(t *testing.T, urlA, urlB string) string {
 // commit adds a commit that writes files to the repository at url.
 func commit(t *testing.T, url string, files map[string]string, tag string) string {
 	t.Helper()
-	dir := strings.TrimPrefix(url, "file://")
+	dir := repoDir(url)
 	putFiles(t, dir, files)
 	steps := [][]string{{"add", "-A"}, {"-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit", "-qm", "next"}}
 	if tag != "" {
