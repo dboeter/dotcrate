@@ -192,7 +192,9 @@ var (
 )
 
 // SourceName suggests a source name for a git URL: owner-repo, lower
-// case, .git dropped, anything outside [a-z0-9._-] turned into "-".
+// case, .git dropped, anything outside [a-z0-9._-] turned into "-". The
+// result is always a name Contents accepts; "source" stands in for a URL
+// that leaves nothing.
 func SourceName(url string) string {
 	url = strings.TrimSuffix(strings.TrimRight(url, "/"), ".git")
 	segs := strings.FieldsFunc(url, func(r rune) bool { return r == '/' || r == ':' })
@@ -208,7 +210,11 @@ func SourceName(url string) string {
 		}
 		return '-'
 	}, strings.Join(segs, "-"))
-	return strings.Trim(name, "-.")
+	name = strings.TrimRight(strings.TrimLeft(name, "-._"), "-.")
+	if name == "" {
+		return "source"
+	}
+	return name
 }
 
 // group is the picks of one type that share a parent directory.
@@ -243,7 +249,7 @@ func Contents(source, url, ref string, picks []Candidate) ([]manifest.Content, m
 		return nil, nil, errors.New("pick at least one component")
 	}
 	if !validSource.MatchString(source) {
-		return nil, nil, fmt.Errorf("source name %q: want lower case letters, digits, '.', '_' or '-'", source)
+		return nil, nil, fmt.Errorf("source name %q: want lower case letters, digits, '.', '_' or '-', starting with a letter or digit", source)
 	}
 	sourceOf := map[string]string{}
 	seen := map[string]bool{}

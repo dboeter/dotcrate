@@ -205,9 +205,17 @@ func TestSourceNameFromURL(t *testing.T) {
 		"https://github.com/Vercel-Labs/Skills.git": "vercel-labs-skills",
 		"git@github.com:acme/agent_kit.git":         "acme-agent_kit",
 		"file:///tmp/x/solo":                        "x-solo",
+		"file:///D:/a/_temp/ex":                     "temp-ex",
+		"file:///tmp/._-x/solo_":                    "x-solo_",
+		"file:///技能/库":                              "source",
+		"":                                          "source",
 	} {
-		if got := SourceName(url); got != want {
+		got := SourceName(url)
+		if got != want {
 			t.Errorf("SourceName(%q) = %q, want %q", url, got, want)
+		}
+		if !validSource.MatchString(got) {
+			t.Errorf("SourceName(%q) = %q, which Contents refuses", url, got)
 		}
 	}
 }

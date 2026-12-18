@@ -216,7 +216,7 @@ On Linux, in the directory with the downloads. `~/.local/bin` is on the `PATH`
 of most distributions; if you had to create it, sign in again:
 
 ```bash
-tag=v0.1.1
+tag=v0.1.2
 mkdir -p ~/.local/bin
 tar -xzf "dotcrate_${tag}_linux_amd64.tar.gz" -C ~/.local/bin dotcrate dotcrate-ui
 install -m 755 vendir-linux-amd64 ~/.local/bin/vendir
@@ -226,7 +226,7 @@ On Windows, in PowerShell. The last two lines add the directory to your `PATH` i
 it is not there yet; open a new window after them:
 
 ```powershell
-$tag = 'v0.1.1'
+$tag = 'v0.1.2'
 $dir = "$env:LOCALAPPDATA\Programs\dotcrate"
 Expand-Archive -Force "dotcrate_${tag}_windows_amd64.zip" $dir
 Copy-Item vendir-windows-amd64.exe "$dir\vendir.exe"
