@@ -106,13 +106,13 @@ func gateFiles(home string, st state, records []plan.Record) error {
 			return recordErr(r, err)
 		}
 	}
-	planned := plannedDests(records)
+	planned, superseded := plannedDests(records), supersededDirs(records)
 	for _, dest := range slices.Sorted(maps.Keys(st.Entries)) {
 		e := st.Entries[dest]
 		if planned[dest] || e.Seeded || e.keyed() {
 			continue
 		}
-		if _, _, err := removeAction(dest, e); err != nil {
+		if _, _, err := removeAction(dest, e, superseded[filepath.Dir(dest)]); err != nil {
 			return fmt.Errorf("stated destination %s: %w", dest, err)
 		}
 	}

@@ -10,7 +10,7 @@ People want to know which revision of a source they moved from, when, what
 it changed and why. Two records exist, and neither answers that.
 `dotcrate.lock` holds the current pin only. The approval ledger
 `dotcrate.vetted` holds digests a person approved (ADR 0012), and its format
-must stay readable for an old `rig`.
+must stay readable for an older `dotcrate`.
 
 ## Decision
 
@@ -79,18 +79,15 @@ Another machine that pulls the config did not do those runs.
 - A second machine starts with an empty history. So does a config that moves
   to another path, because the key is a hash of the path, as it is for
   snapshots.
-- A pin can move without a record: a `git pull`, an old `rig`, a hand edit,
+- A pin can move without a record: a `git pull`, an older `dotcrate`, a hand edit,
   or a crash between the sync and the record. DotCrate compares the newest
   record with the lock file and says so. It does not invent a record.
 - Deleting the history is safe. Pins, approvals and installed files stay.
-- An old `rig` ignores the directory. The history alone does not make a state
-  directory "in use"
-  ([dotcrate-upgrade.md](../plans/dotcrate-upgrade.md#state-directory)), so it
-  can never cause the conflict between two state directories.
+- An older `dotcrate` ignores the directory.
 
 ## Considered options
 
-- **More fields in `dotcrate.vetted`.** An old `rig` refuses a ledger line it
+- **More fields in `dotcrate.vetted`.** An older `dotcrate` refuses a ledger line it
   cannot parse. It would also tie an explanation to an authorization.
   Rejected.
 - **One file per record.** It needs no rewrite for retention, but a listing

@@ -13,7 +13,6 @@ import (
 
 	"github.com/charmbracelet/x/term"
 	"github.com/dboeter/dotcrate/internal/adapters"
-	"github.com/dboeter/dotcrate/internal/app"
 	"github.com/dboeter/dotcrate/internal/check"
 	"github.com/dboeter/dotcrate/internal/configdir"
 	"github.com/dboeter/dotcrate/internal/core"
@@ -156,9 +155,6 @@ func runResolved(run command, verb, arg string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := app.CheckNames(repo, home); err != nil {
-		return "", err
-	}
 	if err := run(plan.Config{RepoRoot: repo}, home); err != nil {
 		if verb == "init" {
 			return "", err // init refused: the config it would name is not new
@@ -173,7 +169,7 @@ func runResolved(run command, verb, arg string) (string, error) {
 // need not exist; every other verb needs a config that is there.
 func configFor(verb, arg string, getenv func(string) string, cwd, userConfig string) (string, error) {
 	if verb == "init" {
-		return configdir.ForInit(arg, getenv, cwd, userConfig)
+		return configdir.ForInit(arg, getenv, cwd, userConfig), nil
 	}
 	return configdir.Resolve(getenv, cwd, userConfig)
 }
@@ -213,7 +209,7 @@ func dryRunCommand(explain bool) command {
 			}
 		}
 		for _, name := range stale {
-			fmt.Fprintf(os.Stderr, "note: upstream/%s is out of sync with %s; install fetches it first, and this plan reads it as it is now\n", textfmt.EscapeLine(name), manifest.LockName(cfg.RepoRoot))
+			fmt.Fprintf(os.Stderr, "note: upstream/%s is out of sync with %s; install fetches it first, and this plan reads it as it is now\n", textfmt.EscapeLine(name), manifest.LockName)
 		}
 		records, err := validPlan(cfg, home)
 		if err != nil && len(stale) > 0 {

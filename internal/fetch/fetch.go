@@ -104,7 +104,7 @@ func sync(ctx context.Context, repoRoot string, opts syncOpts) (report []Change,
 	if err != nil {
 		return nil, err
 	}
-	args := []string{"sync", "-f", "sources.yml", "--lock-file", manifest.LockName(repoRoot)}
+	args := []string{"sync", "-f", "sources.yml", "--lock-file", manifest.LockName}
 	if locked {
 		args = append(args, "--locked")
 	}
@@ -173,7 +173,7 @@ func sync(ctx context.Context, repoRoot string, opts syncOpts) (report []Change,
 	defer func() {
 		if err != nil {
 			if rerr := putBackLock(lockPath, before, given, setPins != nil); rerr != nil {
-				err = fmt.Errorf("%w; putting back the old %s also failed: %w", err, manifest.LockName(repoRoot), rerr)
+				err = fmt.Errorf("%w; putting back the old %s also failed: %w", err, manifest.LockName, rerr)
 			}
 		}
 	}()

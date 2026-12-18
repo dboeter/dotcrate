@@ -36,6 +36,9 @@ const (
 	// ActionRelease: as ActionDelete, but it was edited since. It is backed
 	// up, stays, and is no longer managed.
 	ActionRelease Action = "release"
+	// ActionRetire: as ActionRelease, but a planned file takes its place
+	// under another name (plan.Record.Supersedes), so after the backup it goes.
+	ActionRetire Action = "retire"
 	// ActionReleaseOther: as ActionRelease, for a link, a directory or a
 	// special file that stands in its place. There is nothing of dotcrate's to back up.
 	ActionReleaseOther Action = "release-other"
@@ -113,8 +116,15 @@ func openInstalled(dest string) (*os.File, error) {
 }
 
 // removeAction decides what happens to a stated destination that must go.
-func removeAction(dest string, e stateEntry) (Action, []byte, error) {
+// superseded: a planned file takes its place, so the runtime must not go
+// on loading it, edited or reached through a link.
+func removeAction(dest string, e stateEntry, superseded bool) (Action, []byte, error) {
 	if isLink(dest) {
+		if superseded {
+			if cur, err := ReadInstalled(dest); err == nil {
+				return ActionRetire, cur, nil
+			}
+		}
 		return ActionReleaseOther, nil, nil
 	}
 	if fi, err := os.Stat(dest); err == nil && !fi.Mode().IsRegular() {
@@ -128,6 +138,9 @@ func removeAction(dest string, e stateEntry) (Action, []byte, error) {
 		return "", nil, err
 	case hashOf(cur) == e.Hash:
 		return ActionDelete, cur, nil
+	}
+	if superseded {
+		return ActionRetire, cur, nil
 	}
 	return ActionRelease, cur, nil
 }
@@ -143,7 +156,7 @@ func Forecast(cfg plan.Config, home string, records []plan.Record) ([]Change, er
 	}
 	var out []Change
 	groups := groupMerges(records)
-	planned := plannedDests(records)
+	planned, superseded := plannedDests(records), supersededDirs(records)
 	for _, r := range records {
 		dest := filepath.Clean(r.Destination)
 		e, stated := st.Entries[dest]
@@ -193,12 +206,14 @@ func Forecast(cfg plan.Config, home string, records []plan.Record) ([]Change, er
 		case e.keyed():
 			c.pruneMerge(cfg, st)
 		default:
-			c.Action, _, err = removeAction(dest, e)
+			c.Action, _, err = removeAction(dest, e, superseded[filepath.Dir(dest)])
 			switch {
 			case err != nil:
 				c.Action, c.Reason = ActionRefuse, err.Error()
 			case c.Action == ActionRelease:
 				c.Reason = "it was edited since an install placed it"
+			case c.Action == ActionRetire:
+				c.Reason = "it was edited since an install placed it, and a file with another name replaces it"
 			case c.Action == ActionReleaseOther:
 				c.Reason = "something that dotcrate did not place is there: a link, a directory or a special file"
 			}

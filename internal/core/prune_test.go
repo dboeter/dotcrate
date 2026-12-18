@@ -3,6 +3,7 @@ package core
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/dboeter/dotcrate/internal/plan"
@@ -131,4 +132,69 @@ func TestUninstallRemovesADroppedRegistrationBeforeAPlannedFile(t *testing.T) {
 		t.Fatalf("%d settings writes, want 1", *calls)
 	}
 	assertGone(t, file.Destination)
+}
+
+// A planned file that supersedes its directory: a file an earlier install
+// placed there goes even when it was edited or replaced by a link, after a
+// backup. What a link leads to stays, and so does an edited file elsewhere.
+// matrix: proceed
+func TestInstallRetiresAnEditedFileThatAPlannedOneSupersedes(t *testing.T) {
+	for name, edit := range map[string]func(t *testing.T, dest, target string){
+		"edited": func(t *testing.T, dest, _ string) { write(t, dest, "edited") },
+		"a link": func(t *testing.T, dest, target string) {
+			if err := os.Remove(dest); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(target, dest); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg, home := testEnv(t)
+			old, next, other := renderRec(cfg, home, "old.md"), renderRec(cfg, home, "next.md"), renderRec(cfg, home, "other.md")
+			other.Destination = filepath.Join(home, ".rt", "elsewhere", "other.md")
+			for _, r := range []plan.Record{old, next, other} {
+				write(t, r.Source, "placed")
+			}
+			if _, err := ApplyInstall(cfg, home, []plan.Record{old, other}); err != nil {
+				t.Fatal(err)
+			}
+			target := filepath.Join(home, "target.md")
+			write(t, target, "edited")
+			edit(t, old.Destination, target)
+			write(t, other.Destination, "edited")
+
+			next.Supersedes = true
+			records := []plan.Record{next}
+			changes, err := Forecast(cfg, home, records)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := map[string]Action{}
+			for _, c := range changes {
+				got[c.Destination] = c.Action
+			}
+			if got[old.Destination] != ActionRetire || got[other.Destination] != ActionRelease {
+				t.Errorf("forecast = %v", got)
+			}
+			reports, err := ApplyInstall(cfg, home, records)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(strings.Join(reports, "\n"), "DRIFTED "+old.Destination+" removed (backed up)") {
+				t.Errorf("reports = %v", reports)
+			}
+			assertGone(t, old.Destination)
+			if b := backupsFor(t, home, old.Destination); len(b) != 1 || read(t, b[0]) != "edited" {
+				t.Errorf("backups = %v", b)
+			}
+			if read(t, target) != "edited" || read(t, other.Destination) != "edited" || read(t, next.Destination) != "placed" {
+				t.Error("install changed a file it must keep")
+			}
+			if inState(t, home, old.Destination) {
+				t.Error("the retired file is still in the state")
+			}
+		})
+	}
 }

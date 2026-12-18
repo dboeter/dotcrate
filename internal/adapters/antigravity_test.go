@@ -1,11 +1,13 @@
 package adapters
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/dboeter/dotcrate/internal/core"
+	"github.com/dboeter/dotcrate/internal/plan"
 )
 
 func TestAntigravityAllExpansion(t *testing.T) {
@@ -41,11 +43,65 @@ func TestAntigravityIgnoresClaudeOnlyManifest(t *testing.T) {
 	}
 }
 
+// An installation that owns the rule under an earlier file name: agy loads
+// every file in rules/, so the next install places the new file and
+// removes the old one, after a backup when it was edited. A rule of the
+// user's own stays, and uninstall then leaves no rule of dotcrate's.
+func TestAntigravityRuleUnderAnEarlierNameIsReplaced(t *testing.T) {
+	for name, edit := range map[string]string{"unchanged": "", "edited": agyAlwaysOn + "# my edit\n"} {
+		t.Run(name, func(t *testing.T) {
+			cfg, home := fixture(t, "runtimes:\n  antigravity:\n    instructions: instructions/AGENTS.md\n")
+			write(t, filepath.Join(cfg.RepoRoot, "instructions", "AGENTS.md"), "# me\n")
+			records, err := AntigravityPlan(cfg, home)
+			if err != nil || len(records) != 1 {
+				t.Fatalf("records = %v, %v; want one", records, err)
+			}
+			rule := records[0].Destination
+			earlier := filepath.Join(filepath.Dir(rule), "earlier.md")
+			mine := filepath.Join(filepath.Dir(rule), "mine.md")
+			old := records[0]
+			old.Destination = earlier
+			if _, err := core.ApplyInstall(cfg, home, []plan.Record{old}); err != nil {
+				t.Fatal(err)
+			}
+			write(t, mine, "# mine\n")
+			if edit != "" {
+				write(t, earlier, edit)
+			}
+			if _, err := core.ApplyInstall(cfg, home, records); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(rule); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Lstat(earlier); !os.IsNotExist(err) {
+				t.Errorf("install left the earlier rule file: %v", err)
+			}
+			backups, err := core.Backups(home, earlier)
+			if err != nil || (len(backups) == 1) != (edit != "") {
+				t.Fatalf("backups = %v, %v", backups, err)
+			}
+			if edit != "" {
+				if got, err := os.ReadFile(backups[0]); err != nil || string(got) != edit {
+					t.Errorf("backup = %q, %v; want the edited rule", got, err)
+				}
+			}
+			if _, err := core.ApplyUninstall(cfg, home, records); err != nil {
+				t.Fatal(err)
+			}
+			left, err := os.ReadDir(filepath.Dir(rule))
+			if err != nil || len(left) != 1 || left[0].Name() != "mine.md" {
+				t.Errorf("rules after uninstall = %v, %v; want only mine.md", left, err)
+			}
+		})
+	}
+}
+
 func TestAntigravityInstructionsBecomeAnAlwaysOnRule(t *testing.T) {
 	cfg, home := fixture(t, "runtimes:\n  antigravity:\n    instructions: instructions/AGENTS.md\n")
 	src := filepath.Join(cfg.RepoRoot, "instructions", "AGENTS.md")
 	write(t, src, "# me\n")
-	want := []string{"render|antigravity|REPO/instructions/AGENTS.md|HOME/.gemini/config/rules/rig.md|managed"}
+	want := []string{"render|antigravity|REPO/instructions/AGENTS.md|HOME/.gemini/config/rules/dotcrate.md|managed"}
 	if got := planLines(t, AntigravityPlan, cfg, home); strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("records:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}

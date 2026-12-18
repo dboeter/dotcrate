@@ -1,4 +1,4 @@
-# Downhaul TUI specification
+# DotCrate TUI specification
 
 Status: built (design 2026-11-02, reconciled
 2026-11-09). The built TUI is described in
@@ -11,14 +11,14 @@ component, adapter, core, plan, managed artifact, seeded file, source.
 
 ## Problem statement
 
-Operating Downhaul across every registered runtime and 80+ own and vendored
+Operating DotCrate across every registered runtime and 80+ own and vendored
 components requires stitching together several command outputs and manual
 YAML edits:
 
-1. **Drift diagnosis is split across tools.** `rig status` prints
+1. **Drift diagnosis is split across tools.** `dotcrate status` prints
    `DRIFTED|claude|/home/u/.claude/skills/tdd/SKILL.md`, but seeing what
    changed requires diffing the installed file against the rendered bytes or
-   locating the timestamped snapshot under `~/.downhaul/backups/`. If an edit
+   locating the timestamped snapshot under `~/.dotcrate/backups/`. If an edit
    made inside a runtime to an `own` skill should stay in the config directory,
    copying it back into `skills/<name>/` by hand is tedious and error-prone.
 2. **Component selection in `install.yml` scales poorly when excluding a few
@@ -26,42 +26,42 @@ YAML edits:
    drop two incompatible skills, so `install.yml` has to list all 85
    remaining names explicitly. Seeing which runtime gets which component, how
    overrides rename colliding components, and what `SKILL.md` contains
-   requires cross-referencing `install.yml`, `sources.yml`, `rig plan
+   requires cross-referencing `install.yml`, `sources.yml`, `dotcrate plan
    --explain`, and the filesystem.
 3. **Manifest edits lack immediate validation feedback.** Editing
    `install.yml` or `sources.yml` in a text editor gives no live view of how
-   the composed plan or `rig check` gates respond until the operator saves the
-   file and runs `rig check` and `rig plan` separately.
+   the composed plan or `dotcrate check` gates respond until the operator saves the
+   file and runs `dotcrate check` and `dotcrate plan` separately.
 
 ## Solution
 
-Add an interactive terminal interface to `rig`, launched when `rig` runs with
-no arguments on a TTY or via `rig tui`. The TUI uses Bubble Tea in a
+Add an interactive terminal interface to `dotcrate`, launched when `dotcrate` runs with
+no arguments on a TTY or via `dotcrate tui`. The TUI uses Bubble Tea in a
 dedicated `internal/tui` package and sits on the facade `internal/app`, which
 fronts the existing `manifest`, `components`, `plan`, `check`, `core`, and
 `fetch` packages without changing
-Downhaul's ownership or mutation invariants:
+DotCrate's ownership or mutation invariants:
 
 - **Status and drift view.** Shows per-runtime and shared verdicts `OK`,
   `MISSING`, `DRIFTED`, and `STALE`, renders unified diffs between installed
   files, desired rendered bytes, and the five backup generations under
-  `~/.downhaul/backups/`, and lets the operator either reinstall from the
+  `~/.dotcrate/backups/`, and lets the operator either reinstall from the
   plan or explicitly adopt a drifted `own` component back into `skills/`.
 - **Component browser and runtime matrix editor.** Lists all discovered own
   and upstream skills with their origin, override rename, `SKILL.md`
   preview, and per-runtime inclusion state. Toggling a component for a
   runtime stages the change in memory and immediately recomputes the composed
-  plan and `rig check` findings.
+  plan and `dotcrate check` findings.
 - **Per-type `exclude` list in `install.yml`.** Uses the include-list form
   `skills: {all: true, exclude: [...]}` (built in `manifest.IncludeList`) so a
   runtime selecting all of a type can drop individual installed names without
   expanding `all` into a literal list.
 - **Plan and check gate inspector.** Displays the live composed plan with
   attribution fields `Origin`, `Component`, `Installed`, and `Renderer`
-  alongside `rig check` errors and warnings grouped by gate.
+  alongside `dotcrate check` errors and warnings grouped by gate.
 - **Overrides and upstream sources editor.** Lets the operator add, edit, or
   delete override mappings in `install.yml`, edit upstream `ref` values in
-  `sources.yml`, view pinned SHAs from `downhaul.lock` and the change
+  `sources.yml`, view pinned SHAs from `dotcrate.lock` and the change
   report of the last `fetch` or `lock`, save staged YAML edits while
   preserving comments, and run
   `fetch`, `lock`, `check`, `install`, `uninstall`, and `up`.
@@ -70,21 +70,21 @@ Downhaul's ownership or mutation invariants:
 
 ### Invocation and locking
 
-1. As an operator running bare `rig` in an interactive terminal, I want the
-   TUI to open automatically, so that I can inspect and manage Downhaul
+1. As an operator running bare `dotcrate` in an interactive terminal, I want the
+   TUI to open automatically, so that I can inspect and manage DotCrate
    without typing a subcommand.
-2. As an operator running `rig tui`, I want the TUI to launch explicitly, so
+2. As an operator running `dotcrate tui`, I want the TUI to launch explicitly, so
    that scripts or aliases can invoke the interactive interface directly.
-3. As an operator running bare `rig` when standard output or standard input
-   is not a TTY, I want `rig` to print usage to standard error and exit with
+3. As an operator running bare `dotcrate` when standard output or standard input
+   is not a TTY, I want `dotcrate` to print usage to standard error and exit with
    code 2, so that non-interactive pipelines never hang waiting for terminal
    input.
-4. As an operator with the TUI open in one terminal, I want `rig status` or
-   `rig check` in another terminal to succeed while the TUI is idle, so that
+4. As an operator with the TUI open in one terminal, I want `dotcrate status` or
+   `dotcrate check` in another terminal to succeed while the TUI is idle, so that
    an open TUI session does not hold the repo lock or machine lock across user
    think time.
 5. As an operator triggering a read or write operation in the TUI while
-   another `rig` process holds a conflicting lock, I want the TUI to display
+   another `dotcrate` process holds a conflicting lock, I want the TUI to display
    the lock error with the holder PID in the status bar without crashing, so
    that I can retry once the other process finishes.
 
@@ -99,14 +99,14 @@ Downhaul's ownership or mutation invariants:
    that I can see what changed in the runtime directory before deciding how
    to resolve it.
 8. As an operator selecting any managed destination that has backups under
-   `~/.downhaul/backups/`, I want to cycle through its up to five backup
+   `~/.dotcrate/backups/`, I want to cycle through its up to five backup
    generations and diff each snapshot against the current disk file or
    desired bytes, so that I can inspect prior versions before restoring or
    overwriting.
 9. As an operator viewing a backup generation for a destination, I want an
    explicit action to restore that backup generation to the destination path,
    so that I can recover an earlier version without manually copying paths
-   from `~/.downhaul/backups/`.
+   from `~/.dotcrate/backups/`.
 10. As an operator selecting a `DRIFTED` destination whose attribution origin
     is `own`, I want an explicit "Adopt drift into repo" action that writes
     the runtime file's changes back into `skills/<component>/`, so that edits
@@ -171,10 +171,10 @@ Downhaul's ownership or mutation invariants:
     renaming a component does not leave dangling references in `install.yml`.
 23. As an operator opening the Sources view, I want to see each upstream
     entry from `sources.yml` alongside its configured `ref`, `includePaths`,
-    and pinned SHA from `downhaul.lock`, so that I can see what version each
+    and pinned SHA from `dotcrate.lock`, so that I can see what version each
     upstream tracks.
 24. As an operator editing an upstream's `ref` in the Sources view, I want to
-    stage the new `ref` in `sources.yml`, save it, and run `rig lock` from
+    stage the new `ref` in `sources.yml`, save it, and run `dotcrate lock` from
     the TUI, so that I can bump an upstream pin without switching tools.
 25. As an operator after running `lock` or `fetch` from the TUI, I want to see
     its change report (moved pins; added, changed and removed files under
@@ -193,7 +193,7 @@ Downhaul's ownership or mutation invariants:
     `shared` or any runtime, by kind `render`, `seed`, or `merge`,
     or by search substring, and see each record's canonical 5-field line
     alongside its `--explain` attribution and current disk verdict, so that I
-    know both what `rig` will do and why.
+    know both what `dotcrate` will do and why.
 28. As an operator in the Check view, I want findings grouped by gate
     `structural`, `junk`, `collision`, `override`, `static`, `injection`,
     `lock`, `vetted`, and `plan` with `error` findings distinguished from `warning`
@@ -224,21 +224,21 @@ Downhaul's ownership or mutation invariants:
 
 ### 1. CLI entrypoint and TTY detection
 
-- `cmd/rig/main.go` adds `"tui"` to the command table and routes bare `rig`
+- `cmd/dotcrate/main.go` adds `"tui"` to the command table and routes bare `dotcrate`
   when `len(os.Args) == 1` to the TUI if both `os.Stdin` and `os.Stdout` are
   character devices via `os.ModeCharDevice` on `Stat()`.
-- On Windows the `NUL` device is a character device too, so `rig < NUL` in
+- On Windows the `NUL` device is a character device too, so `dotcrate < NUL` in
   a console opens the TUI; a redirected stdout still prints usage.
 - When `len(os.Args) == 1` and either `os.Stdin` or `os.Stdout` is not a
-  character device, `rig` preserves its current behavior: print the usage line
+  character device, `dotcrate` preserves its current behavior: print the usage line
   to `os.Stderr` and exit 2.
 - The usage line becomes:
-  `usage: rig [tui|init [dir]|fetch|lock|check|plan [--explain]|install|uninstall|status|up]`.
+  `usage: dotcrate [tui|init [dir]|fetch|lock|check|plan [--explain]|install|uninstall|status|up]`.
 - The TUI runs against the config directory every verb resolves
-  (`$RIG_CONFIG`, else the current directory when it holds a manifest,
-  else `os.UserConfigDir()/rig`; ADR 0005), so bare `rig` opens the same
+  (`$DOTCRATE_CONFIG`, else the current directory when it holds a manifest,
+  else `os.UserConfigDir()/dotcrate`; ADR 0005), so bare `dotcrate` opens the same
   config from any directory. With no config found it prints the
-  `rig init` hint and exits 1 instead of opening.
+  `dotcrate init` hint and exits 1 instead of opening.
 
 ### 2. Per-type `exclude` list in `install.yml`
 
@@ -257,10 +257,10 @@ its own.
   rule:
   - `exclude` with an explicit sequence cannot be written in YAML (the
     mapping form requires `all: true`); a draft built in code that combines
-    them is rejected by `components.Select`, so planning and `rig check`
+    them is rejected by `components.Select`, so planning and `dotcrate check`
     (plan gate) fail: an explicit list excludes by omission.
   - Naming an unknown post-override name of that type in `exclude`, or
-    repeating a name, fails planning and `rig check` (plan gate) with an
+    repeating a name, fails planning and `dotcrate check` (plan gate) with an
     error naming the runtime, the type, and the offending entry.
   - Excluding every discovered component of the type fails as "selects zero
     components", like a non-empty literal list that selects nothing. A bare
@@ -289,7 +289,7 @@ its own.
 
 ### 4. Architecture and package boundaries
 
-- Add `internal/tui`, imported only by `cmd/rig`. It imports
+- Add `internal/tui`, imported only by `cmd/dotcrate`. It imports
   `internal/app` and none of `adapters`, `check`, `core`, `fetch`,
   `flock`, `manifest`, `plan`, or `components` (facade.md). It declares
   the facade methods it calls as its own `tui.Facade` interface.
@@ -300,7 +300,7 @@ its own.
 - Lock discipline is the facade's (facade.md §Locks): shared while it
   reads, exclusive for `Save`, `Adopt`, `fetch`, `lock`, and `up`, the
   machine lock inside core for `install` and `uninstall`. The facade
-  holds no lock between calls, and `cmd/rig` does not wrap `tui` in a
+  holds no lock between calls, and `cmd/dotcrate` does not wrap `tui` in a
   repo lock, so the TUI never holds one while waiting for input.
 
 ### 5. Drift resolution and backup operations
@@ -343,7 +343,7 @@ const (
 	TabComponents            // 2: skill catalog, runtime inclusion matrix, SKILL.md preview
 	TabStatus                // 3: runtime verdicts, unified diff, backups, adopt/reinstall
 	TabPlanCheck             // 4: composed records with attribution + check findings by gate
-	TabSources               // 5: sources.yml refs, downhaul.lock SHAs, overrides, change report
+	TabSources               // 5: sources.yml refs, dotcrate.lock SHAs, overrides, change report
 )
 ```
 
@@ -369,7 +369,7 @@ Tab-specific keys (`a`, `b`, `d`, `e`, `m`, `o`, `r`, `t`, `[`, `]`,
 
 - `Run("fetch")`, `Run("lock")`, and `Run("up")` return the change report
   in `app.Report.Changes`; the TUI keeps the last one in memory for the
-  review pane. Nothing persists a report, so a `rig lock` run from the CLI
+  review pane. Nothing persists a report, so a `dotcrate lock` run from the CLI
   before the TUI opened leaves the pane empty. `Enter` on a source still
   diffs its newest upstream snapshot against `upstream/<source>/`
   (`UpstreamDiff`), which needs no report and no git.
@@ -387,13 +387,13 @@ sample data.
 
 Every screen shares a three-band shell: a two-line top bar for scope and
 navigation, a main workspace, and a one-line footer for contextual keys
-and command feedback. The look follows the GUI (`rig-ui`): panes are flat,
+and command feedback. The look follows the GUI (`dotcrate-ui`): panes are flat,
 a heading and a rule with no frame, and hue goes on data, not chrome.
 
-- **Top bar, line 1.** `rig` and the config directory on the left; on the
+- **Top bar, line 1.** `dotcrate` and the config directory on the left; on the
   right the unsaved badge `● unsaved: install.yml` while a draft differs
   from disk, `✗ plan does not compose` when it does not, and the repo
-  lock state (`free`, `shared`, `exclusive`, or `held by another rig`).
+  lock state (`free`, `shared`, `exclusive`, or `held by another dotcrate`).
 - **Top bar, line 2.** The views with their number keys. The active one is
   bold on a pill one tone step from the ground. A view carries a count
   when something in it needs doing, coloured by the worst of it.
@@ -428,7 +428,7 @@ One model for every view, so keys never change meaning between tabs:
 
 The palette is the GUI's (`web/src/app.css`). On a light terminal it uses the
 GUI's tokens; on a dark one the same hues are lifted to read on a dark
-ground. Bubble Tea reports the terminal's background after start-up and rig
+ground. Bubble Tea reports the terminal's background after start-up and DotCrate
 picks the variant; until then it assumes a dark background. Body text uses
 the terminal's own foreground. Every state pairs a colour with a glyph, and
 focus and cursor rely on the heading underline, `›`, and reverse video, so
@@ -452,7 +452,7 @@ so the two interfaces read as one product.
 - Actions keep one name from key to result: `a Adopt` shows `Adopted
   skills/sprint/SKILL.md`; `b Restore` shows `Restored`; `i Install` shows
   `Installed`; `w Save` shows `Saved install.yml`.
-- Verdict labels on rows and in tables appear in full as `rig status`
+- Verdict labels on rows and in tables appear in full as `dotcrate status`
   prints them: `OK`, `MISSING`, `DRIFTED`, `STALE`, `INVALID`. Counts on group rows and
   in the Overview read as plain words (`2 drifted`, `1 missing`); a tab's
   count is a bare number beside its name.
@@ -491,7 +491,7 @@ narrower, they stack with Needs you first. A terminal too short for the
 stack drops the bars first, then `pgdn` and `pgup` scroll the rest.
 
 ```text
- rig  ~/.config/rig                                                                                     repo lock: free
+ dotcrate  ~/.config/dotcrate                                                                           repo lock: free
   1 Overview   2 Components   3 Status 108   4 Plan & check 44   5 Sources
 
   ✗ 108 of 409 installed files differ from the plan.
@@ -553,7 +553,7 @@ the focused cell:
 the shipped name. The legend stays at the bottom of the matrix.
 
 ```text
- rig  ~/.config/rig                                                                                     repo lock: free
+ dotcrate  ~/.config/dotcrate                                                                           repo lock: free
   1 Overview   2 Components   3 Status 108   4 Plan & check 44   5 Sources
   Skills: 39   / filter                                                    │  api-conventions
   ━━━━━━━━━━━━━━━━━━━━━──────────────────────────────────────────────────  │  ────────────────────────────────────────
@@ -587,7 +587,7 @@ comparison between disk and plan. The diff header always names both sides,
 so the direction of an adopt or install is never a guess.
 
 ```text
- rig  ~/.config/rig                                                                                     repo lock: free
+ dotcrate  ~/.config/dotcrate                                                                           repo lock: free
   1 Overview   2 Components   3 Status 108   4 Plan & check 44   5 Sources
   Needs attention: 108 of 409                                     │  /home/alice/.gemini/config/skills/changelog-writ…
   ──────────────────────────────────────────────────────────────  │  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -635,7 +635,7 @@ plan table follows with owner (`o`) and kind (`t`) filters and live disk
 verdicts. Both panes reflect the staged draft.
 
 ```text
- rig  ~/.config/rig                                                                                     repo lock: free
+ dotcrate  ~/.config/dotcrate                                                                           repo lock: free
   1 Overview   2 Components   3 Status 108   4 Plan & check 44   5 Sources
   Gates  ! static 39  ! injection 5  ✓ structural  ✓ junk  ✓ collision  ✓ override  ✓ lock  ✓ vetted  ✓ plan
   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━──────────
@@ -646,7 +646,7 @@ verdicts. Both panes reflect the staged draft.
   Plan: 400 records   owner: all   kind: all
   ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
     Verdict   Kind    Owner        Destination                              From
-    ✓ OK      render  shared       ~/.downhaul/skill-index.txt              skill-index renderer
+    ✓ OK      render  shared       ~/.dotcrate/skill-index.txt              skill-index renderer
     ✗ MISSING render  antigravity  …/config/skills/changelog-writer/LICENSE own/changelog-writer
     ✗ MISSING render  antigravity  …i/config/skills/changelog-writer/NOTICE own/changelog-writer
     ✗ MISSING render  antigravity  …onfig/skills/changelog-writer/README.md own/changelog-writer
@@ -665,11 +665,11 @@ and the diff; a finding shows the flagged file scrolled to the offending
 line:
 
 ```text
- rig  ~/.config/rig                                                                                     repo lock: free
+ dotcrate  ~/.config/dotcrate                                                                           repo lock: free
   1 Overview   2 Components   3 Status 108   4 Plan & check 44   5 Sources
   /home/alice/.gemini/config/skills/changelog-writer/LICENSE
   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━──────────────────────────────────────────────────────────
-  Record   render|antigravity|/home/alice/.config/rig/skills/changelog-writer/LICENSE|/home/alice/.gemini/config/skil…
+  Record   render|antigravity|/home/alice/.config/dotcrate/skills/changelog-writer/LICENSE|/home/alice/.gemini/config…
   From     own/changelog-writer
   Renderer identity   Verdict ✗ MISSING
 
@@ -681,7 +681,7 @@ line:
 
 ### Tab 5: Sources and overrides editor
 
-Upstream sources with their `downhaul.lock` pins sit above the `overrides`
+Upstream sources with their `dotcrate.lock` pins sit above the `overrides`
 from `install.yml`; `Tab` moves focus between them and the review pane. The
 review pane shows the change report of the last `fetch` or `lock` run from
 the TUI this session (see decision 7);
@@ -690,7 +690,7 @@ snapshot; `Enter` on a source diffs the whole source. `e` edits the focused ref 
 stages the edit and `Esc` abandons it.
 
 ```text
- rig  ~/.config/rig                                                                                     repo lock: free
+ dotcrate  ~/.config/dotcrate                                                                           repo lock: free
   1 Overview   2 Components   3 Status 108   4 Plan & check 44   5 Sources
   Upstream sources                                                │  Review
   ━━━━━━━━━━━━━━━━──────────────────────────────────────────────  │  ─────────────────────────────────────────────────
@@ -759,9 +759,9 @@ them. The confirm label names what happens: `Save install.yml` from `w`,
 Only `y` confirms:
 
 ```text
-╭─ Uninstall everything rig installed? ────────────────────────────────╮
+╭─ Uninstall everything dotcrate installed? ───────────────────────────╮
 │ Removes 1149 files from antigravity, claude, codex and shared.       │
-│ Each file is backed up to ~/.downhaul/backups/ first.                │
+│ Each file is backed up to ~/.dotcrate/backups/ first.                │
 │                                                                      │
 │ y  Uninstall     esc  Cancel     (enter does nothing here)           │
 ╰──────────────────────────────────────────────────────────────────────╯
@@ -789,7 +789,7 @@ keeps the one-line summary until the next action.
 
 **Vet.** `V` on any tab, or from the run log after install refused an
 unapproved vendored component, opens one review per component, full width,
-in `rig vet`'s order. Rows wrap and are never cut; a continuation row starts
+in `dotcrate vet`'s order. Rows wrap and are never cut; a continuation row starts
 with `↪`. `y` approves only after the last row has been on screen since the
 view was shown, never on `Enter`, and does not move on by itself; `n` and `p`
 change view, each starting at its top again. Without a terminal the review
@@ -820,7 +820,7 @@ shows but cannot approve, and the footer says why.
 the action did not run:
 
 ```text
- ✗ Another rig process (pid 4821) holds the repo lock. Nothing changed. Press the key again to retry.
+ ✗ Another dotcrate process (pid 4821) holds the repo lock. Nothing changed. Press the key again to retry.
 ```
 
 ## Testing decisions
@@ -845,12 +845,12 @@ All TUI and `exclude` behavior is tested through three seams:
    `app.Session` over a hermetic config through toggle, save (comments
    survive), and install.
 2. **Existing adapter, check, and hermetic CLI seams.** Extend the existing
-   tests in `internal/adapters/`, `internal/check/`, and `cmd/rig/` to cover:
+   tests in `internal/adapters/`, `internal/check/`, and `cmd/dotcrate/` to cover:
    - `exclude` filtering in adapter plan output and invalid `exclude` usage
-     (unknown, repeated, or excluding everything) in the `rig check`
+     (unknown, repeated, or excluding everything) in the `dotcrate check`
      failure matrix are covered by `TestExcludeDropsFromAll` and
      `TestInvalidExcludeFailsPlanGate`; the TUI adds no new cases;
-   - non-TTY bare `rig` exiting 2 in `cmd/rig`.
+   - non-TTY bare `dotcrate` exiting 2 in `cmd/dotcrate`.
 3. **Manifest writer seam in `internal/manifest`.** Table tests feed original
    YAML bytes plus a draft into the writers and assert the output bytes:
    - header and inline comments survive an edit;
@@ -865,7 +865,7 @@ All TUI and `exclude` behavior is tested through three seams:
 
 ### Prior art in the codebase
 
-- `cmd/rig/hermetic_test.go`: hermetic temporary repo and temporary `HOME`
+- `cmd/dotcrate/hermetic_test.go`: hermetic temporary repo and temporary `HOME`
   end-to-end round trips for `install`, drift, reinstall, and `uninstall`.
 - `internal/check/check_test.go` and `TestFailureMatrixCellsHaveFixtures`:
   bidirectional gate fixtures paired with rows in `docs/architecture/README.md`
@@ -879,16 +879,16 @@ All TUI and `exclude` behavior is tested through three seams:
   adopt drifted `own` files from a runtime back into `skills/`, but it is not
   a text editor for authoring skills from scratch.
 - **Adding new upstream repositories from scratch.** Operators can edit
-  existing upstream `ref` values in `sources.yml`, run `rig lock` and `rig
+  existing upstream `ref` values in `sources.yml`, run `dotcrate lock` and `dotcrate
   fetch`, and inspect the change report, but adding a new vendir directory
   entry with `newRootPath` and `includePaths` remains a manual edit in
   `sources.yml`. The `sources.yml` writer from decision 3 is the piece a
-  later `rig add` (and a TUI action on top of it) would reuse.
+  later `dotcrate add` (and a TUI action on top of it) would reuse.
 - **Preset controls, and editing `settings:`.** Presets were built later:
   [tui.md](../architecture/tui.md) describes them. `settings:` is read-only in
   the TUI.
 - **Automatic background file watching or hot-reloading.** In line with
-  Downhaul's explicit composition model, the TUI refreshes state on startup,
+  DotCrate's explicit composition model, the TUI refreshes state on startup,
   after TUI actions, and on explicit refresh via `c`, rather than running a
   background filesystem watcher daemon.
 

@@ -27,8 +27,8 @@ export class DotCrate {
   private spawn(): void {
     const { home, config, path, remote } = this;
     this.output = "";
-    const bin = process.env.RIG_UI_BIN;
-    if (!bin) throw new Error("RIG_UI_BIN is not set: the global setup did not run");
+    const bin = process.env.DOTCRATE_UI_BIN;
+    if (!bin) throw new Error("DOTCRATE_UI_BIN is not set: the global setup did not run");
     this.proc = spawn("script", ["-qfec", `'${bin}' --no-open`, "/dev/null"], {
       env: { PATH: path, HOME: home, DOTCRATE_CONFIG: config, TERM: "dumb", REMOTE_DIR: remote.replace(/^file:\/\//, "") },
     });
@@ -148,12 +148,12 @@ async function launch(page: Page, dotcrate: DotCrate, violations: string[]): Pro
   // The page hands each violation to the test process at once, so a
   // reload or a page that no longer answers cannot lose one; the binding
   // and the init script come back on every load.
-  await page.exposeFunction("rigCspViolation", (v: string) => violations.push(v));
+  await page.exposeFunction("dotcrateCspViolation", (v: string) => violations.push(v));
   await page.addInitScript(() => {
-    const w = window as unknown as { rigCspViolation: (v: string) => Promise<void>; rigCspPending: Promise<void>[] };
-    w.rigCspPending = [];
+    const w = window as unknown as { dotcrateCspViolation: (v: string) => Promise<void>; dotcrateCspPending: Promise<void>[] };
+    w.dotcrateCspPending = [];
     document.addEventListener("securitypolicyviolation", (e) => {
-      w.rigCspPending.push(w.rigCspViolation(`${e.violatedDirective} ${e.blockedURI}`));
+      w.dotcrateCspPending.push(w.dotcrateCspViolation(`${e.violatedDirective} ${e.blockedURI}`));
     });
   });
   page.on("console", (m) => {
@@ -176,7 +176,7 @@ async function flushViolations(page: Page): Promise<void> {
   if (page.isClosed()) return;
   await page.evaluate(async () => {
     await new Promise((r) => setTimeout(r, 0));
-    await Promise.all((window as unknown as { rigCspPending: Promise<void>[] }).rigCspPending);
+    await Promise.all((window as unknown as { dotcrateCspPending: Promise<void>[] }).dotcrateCspPending);
   });
 }
 

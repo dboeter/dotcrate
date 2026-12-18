@@ -31,6 +31,9 @@ cannot see whether the file holds text.
 Not observed, because no runtime shows it offline: OpenCode's skills and
 `AGENTS.md`, Pi's `AGENTS.md`, and agy's skills, rules and settings.
 
+Freehand was added on 2026-12-18 and checked on Linux that day. Version
+0.1.5: skill, `AGENTS.md`, settings and hooks verified.
+
 ## Codex versions compared
 
 The Codex checks also ran on 2026-12-17 against other versions, installed

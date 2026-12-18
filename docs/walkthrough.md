@@ -24,7 +24,7 @@ On **Linux**, open a new terminal:
 
 ```bash
 mkdir ~/dotcrate-trial && cd ~/dotcrate-trial && mkdir bin
-tag=v0.1.2
+tag=v0.2.0
 curl -fLO "https://github.com/dboeter/dotcrate/releases/download/$tag/dotcrate_${tag}_linux_amd64.tar.gz"
 curl -fLO "https://github.com/dboeter/dotcrate/releases/download/$tag/SHA256SUMS"
 curl -fLO https://github.com/carvel-dev/vendir/releases/download/v0.47.0/vendir-linux-amd64
@@ -36,7 +36,7 @@ On **Windows**, open a new PowerShell window:
 
 ```powershell
 mkdir ~\dotcrate-trial; cd ~\dotcrate-trial; mkdir bin
-$tag = 'v0.1.2'
+$tag = 'v0.2.0'
 curl.exe -fLO "https://github.com/dboeter/dotcrate/releases/download/$tag/dotcrate_${tag}_windows_amd64.zip"
 curl.exe -fLO "https://github.com/dboeter/dotcrate/releases/download/$tag/SHA256SUMS"
 curl.exe -fLO https://github.com/carvel-dev/vendir/releases/download/v0.47.0/vendir-windows-amd64.exe
@@ -63,7 +63,7 @@ install -m 755 vendir-linux-amd64 bin/vendir
 mkdir -p home/.claude home/.codex
 echo "my own file" | tee home/.claude/note.txt > home/.codex/note.txt
 export PATH="$PWD/bin:$PATH" HOME="$PWD/home" XDG_CONFIG_HOME="$PWD/home/.config"
-unset DOTCRATE_CONFIG RIG_CONFIG
+unset DOTCRATE_CONFIG
 ```
 
 On **Windows**:
@@ -74,7 +74,7 @@ Copy-Item vendir-windows-amd64.exe bin\vendir.exe
 mkdir home\.claude, home\.codex
 'my own file' | Set-Content home\.claude\note.txt, home\.codex\note.txt
 $env:PATH = "$PWD\bin;$env:PATH"; $env:USERPROFILE = "$PWD\home"; $env:APPDATA = "$PWD\home\AppData\Roaming"
-$env:DOTCRATE_CONFIG = $env:RIG_CONFIG = $null
+$env:DOTCRATE_CONFIG = $null
 ```
 
 Use this same terminal for the rest of the walkthrough. From here on, the

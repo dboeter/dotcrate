@@ -35,7 +35,7 @@ type runtimeLayout struct {
 var layouts = map[string]runtimeLayout{
 	"antigravity": {
 		marker: ".gemini/antigravity", skills: ".gemini/config/skills", agents: ".gemini/config/agents", hooks: ".gemini/config/hooks",
-		agentEntry: "%s/agent.md", instructions: ".gemini/config/rules/rig.md", settings: ".gemini/antigravity-cli/settings.json",
+		agentEntry: "%s/agent.md", instructions: ".gemini/config/rules/dotcrate.md", settings: ".gemini/antigravity-cli/settings.json",
 		registration: ".gemini/config/hooks.json", unsupported: ".gemini/AGENTS.md", private: ".gemini/oauth_creds.json",
 	},
 	"claude": {
@@ -47,6 +47,11 @@ var layouts = map[string]runtimeLayout{
 		marker: ".codex", skills: ".codex/skills", agents: ".codex/agents", hooks: ".codex/hooks",
 		agentEntry: "%s.toml", instructions: ".codex/AGENTS.md", settings: ".codex/config.toml",
 		registration: ".codex/hooks.json", unsupported: ".codex/AGENTS.override.md", private: ".codex/auth.json",
+	},
+	"freehand": {
+		marker: ".freehand", skills: ".freehand/skills", hooks: ".freehand/hooks",
+		instructions: ".freehand/AGENTS.md", settings: ".freehand/config.json",
+		unsupported: ".freehand/commands", private: ".freehand/auth.json",
 	},
 	"opencode": {
 		marker: ".config/opencode", skills: ".config/opencode/skills", agents: ".config/opencode/agents",
@@ -214,10 +219,14 @@ func installEverything(t *testing.T, name string, lay runtimeLayout) (home strin
 	}
 	if lay.hooks != "" {
 		block := "    - hooks:\n        - type: command\n          command: bash \"{dir}/g.sh\"\n"
-		if name == "antigravity" {
+		event := "Stop"
+		if name == "antigravity" || name == "freehand" {
 			block = "    - type: command\n      command: bash \"{dir}/g.sh\"\n"
 		}
-		write(t, filepath.Join(repo, "hooks", "guard", "HOOK.md"), "---\ndescription: d\n"+name+":\n  Stop:\n"+block+"---\n")
+		if name == "freehand" {
+			event = "post_turn"
+		}
+		write(t, filepath.Join(repo, "hooks", "guard", "HOOK.md"), "---\ndescription: d\n"+name+":\n  "+event+":\n"+block+"---\n")
 		write(t, filepath.Join(repo, "hooks", "guard", "g.sh"), "exit 0\n")
 		yml += "    hooks: [guard]\n"
 	}

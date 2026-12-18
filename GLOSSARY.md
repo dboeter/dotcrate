@@ -7,7 +7,7 @@ never the bare word "agent" where one of them is meant. Naming rationale:
 - **Agent config manager**: the product description of DotCrate. It is
   the one sanctioned use of the word "agent" besides "agent definition".
 - **Runtime**: a tool that consumes installed configuration (Claude Code,
-  Codex, Antigravity, OpenCode, Pi).
+  Codex, Antigravity, OpenCode, Pi, Freehand).
 - **Component**: a unit of distributable configuration. Each has a
   component type: skill, agent definition, or hook.
 - **Skill**: a component type; a directory `skills/<name>/` holding

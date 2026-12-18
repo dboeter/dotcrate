@@ -60,7 +60,6 @@ func TestWalkthrough(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", config)
 	t.Setenv("APPDATA", config)
 	t.Setenv("DOTCRATE_CONFIG", "")
-	t.Setenv("RIG_CONFIG", "")
 	t.Setenv("GIT_CONFIG_COUNT", "1")
 	t.Setenv("GIT_CONFIG_KEY_0", "url."+u.String()+".insteadOf")
 	t.Setenv("GIT_CONFIG_VALUE_0", "https://github.com/dboeter/dotcrate-example")

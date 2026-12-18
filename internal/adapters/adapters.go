@@ -99,6 +99,10 @@ type destinations struct {
 	// instructionsTranslated: that renderer can change the text, not only
 	// check it.
 	instructionsTranslated bool
+	// instructionsSupersede: the runtime loads every file beside the
+	// instruction file too, so one an earlier install placed under another
+	// name must not stay (plan.Record.Supersedes).
+	instructionsSupersede bool
 	// agentFile is an agent definition's path under roots[Agent] for its
 	// installed name, and agentRenderer the renderer that translates it;
 	// empty means <installed>.md, by identity unless an override renamed it.
@@ -246,6 +250,7 @@ func instructionsRecord(cfg plan.Config, owner string, files []string, d destina
 		Destination: d.instructions,
 		Argument:    core.PolicyManaged,
 		Renderer:    "identity",
+		Supersedes:  d.instructionsSupersede,
 	}
 	if d.instructionsRenderer != "" {
 		r.Renderer = d.instructionsRenderer

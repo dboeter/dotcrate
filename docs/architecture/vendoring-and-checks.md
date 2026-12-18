@@ -128,7 +128,7 @@ hand-writing `sources.yml`:
    (`vendir --locked`, keeping the lock vendir writes) brings in exactly
    what was browsed. Lock is not
    used, because it would also move every other source's pin
-   ([ADR 0007](../adr/0007-rig-add-pins-the-browsed-commit-and-fetches-instead-of-locking.md)).
+   ([ADR 0007](../adr/0007-dotcrate-add-pins-the-browsed-commit-and-fetches-instead-of-locking.md)).
    The kept lock moves no existing sha, though vendir may relabel other
    entries' describe text when the add creates a source. A `dotcrate.lock`
    changed on disk since the session loaded (a `dotcrate update` elsewhere) is

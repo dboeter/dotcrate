@@ -488,7 +488,7 @@ func TestCoreHasNoRuntimePathDecisions(t *testing.T) {
 			continue
 		}
 		src := strings.ToLower(read(t, name))
-		for _, banned := range []string{"claude", "codex", "antigravity", "opencode", ".claude", ".codex", ".gemini", `".pi"`, `".pi/`, "/.pi/"} {
+		for _, banned := range []string{"claude", "codex", "antigravity", "opencode", "freehand", ".claude", ".codex", ".gemini", `".pi"`, `".pi/`, "/.pi/"} {
 			if strings.Contains(src, banned) {
 				t.Errorf("%s contains runtime-specific term %q", name, banned)
 			}
@@ -497,7 +497,7 @@ func TestCoreHasNoRuntimePathDecisions(t *testing.T) {
 }
 
 // matrix: block
-func TestApplyFailsWhileAnotherRigHoldsTheMachineLock(t *testing.T) {
+func TestApplyFailsWhileAnotherProcessHoldsTheMachineLock(t *testing.T) {
 	cfg, home := testEnv(t)
 	write(t, filepath.Join(cfg.RepoRoot, "skills", "a"), "a\n")
 	records := []plan.Record{renderRec(cfg, home, "a")}

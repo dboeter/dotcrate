@@ -139,6 +139,7 @@ func TestInstructionsComposeForEveryRuntime(t *testing.T) {
 	}{
 		{"opencode", "A\n\nB\n", OpenCodePlan},
 		{"pi", "A\n\nB\n", PiPlan},
+		{"freehand", "A\n\nB\n", FreehandPlan},
 		{"codex", "A\n\nB\n", CodexPlan},
 		{"claude", "A\n\nB\n", ClaudePlan},
 	} {

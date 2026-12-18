@@ -24,28 +24,6 @@ func config(t *testing.T) string {
 	return dir
 }
 
-// Two generations of state stop dotcrate-ui as they stop dotcrate: before
-// a port is bound.
-// matrix: block
-func TestTwoStateDirectoriesStopTheGUI(t *testing.T) {
-	home, repo := t.TempDir(), t.TempDir()
-	for _, p := range []string{filepath.Join(repo, "install.yml"), filepath.Join(home, ".downhaul", "state.json"), filepath.Join(home, ".dotcrate", "state.json")} {
-		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, []byte("{}"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	listen := func() (net.Listener, error) {
-		t.Error("a port was bound")
-		return listenLoopback()
-	}
-	if _, err := open(noEnv, repo, home, t.TempDir(), listen, ui.Options{}); err == nil || !strings.Contains(err.Error(), "two install records") {
-		t.Errorf("err = %v, want the two records named", err)
-	}
-}
-
 // matrix: block
 func TestNoConfigFoundStopsWithDotcratesMessage(t *testing.T) {
 	listened := false

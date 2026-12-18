@@ -43,14 +43,14 @@ func TestRouteOpensTUIOnlyOnATerminal(t *testing.T) {
 
 // Story 3: bare dotcrate without a terminal prints usage and exits 2 rather
 // than waiting for input. The test binary re-runs itself as dotcrate.
-func TestBareRigWithoutTerminalExits2(t *testing.T) {
-	if os.Getenv("RIG_TEST_MAIN") == "1" {
+func TestBareDotcrateWithoutTerminalExits2(t *testing.T) {
+	if os.Getenv("DOTCRATE_TEST_MAIN") == "1" {
 		os.Args = []string{"dotcrate"}
 		main()
 		return
 	}
-	cmd := exec.Command(os.Args[0], "-test.run=^TestBareRigWithoutTerminalExits2$")
-	cmd.Env = append(os.Environ(), "RIG_TEST_MAIN=1")
+	cmd := exec.Command(os.Args[0], "-test.run=^TestBareDotcrateWithoutTerminalExits2$")
+	cmd.Env = append(os.Environ(), "DOTCRATE_TEST_MAIN=1")
 	out, err := cmd.CombinedOutput()
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) || exit.ExitCode() != 2 {
@@ -63,8 +63,8 @@ func TestBareRigWithoutTerminalExits2(t *testing.T) {
 
 // /dev/null is a character device too; cron and systemd hand it over
 // as stdin and stdout.
-func TestBareRigOnDevNullExits2(t *testing.T) {
-	if os.Getenv("RIG_TEST_MAIN") == "1" {
+func TestBareDotcrateOnDevNullExits2(t *testing.T) {
+	if os.Getenv("DOTCRATE_TEST_MAIN") == "1" {
 		os.Args = []string{"dotcrate"}
 		main()
 		return
@@ -74,8 +74,8 @@ func TestBareRigOnDevNullExits2(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = null.Close() }()
-	cmd := exec.Command(os.Args[0], "-test.run=^TestBareRigOnDevNullExits2$")
-	cmd.Env = append(os.Environ(), "RIG_TEST_MAIN=1")
+	cmd := exec.Command(os.Args[0], "-test.run=^TestBareDotcrateOnDevNullExits2$")
+	cmd.Env = append(os.Environ(), "DOTCRATE_TEST_MAIN=1")
 	cmd.Stdin, cmd.Stdout = null, null
 	done := make(chan error, 1)
 	if err := cmd.Start(); err != nil {
@@ -96,7 +96,7 @@ func TestBareRigOnDevNullExits2(t *testing.T) {
 
 // dotcrate tui can approve vendored components only when dotcrate was started on a
 // terminal, as dotcrate review approves (ADR 0012; docs/architecture/gui.md, Local security).
-func TestRigTUIPassesApprovalOnlyOnATerminal(t *testing.T) {
+func TestTUIPassesApprovalOnlyOnATerminal(t *testing.T) {
 	cfg, home := minimalRepo(t)
 	var got []bool
 	runTUI = func(_ tui.Facade, o tui.Options) error { got = append(got, o.Approval); return nil }

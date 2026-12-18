@@ -269,7 +269,7 @@ install stops halfway.
 The page is Svelte with TypeScript, without SvelteKit or a router. Vite
 builds `web/` into `internal/ui/dist`, which is committed, so
 `go install` builds `dotcrate-ui` without Node
-([ADR 0013](../adr/0013-the-gui-s-built-frontend-is-committed-and-only-rig-ui-needs-node-to-build-it.md)).
+([ADR 0013](../adr/0013-the-gui-s-built-frontend-is-committed-and-only-dotcrate-ui-needs-node-to-build-it.md)).
 `internal/ui/assets.go` embeds it: `GET /` serves `index.html` and
 `GET /assets/` the hashed script and style sheet. Neither needs a
 secret, so a tab without the key loads the page and asks for a fresh

@@ -29,7 +29,7 @@ import (
 
 // LedgerPath is the approval ledger's path in a config.
 func LedgerPath(repoRoot string) string {
-	return filepath.Join(repoRoot, manifest.LedgerName(repoRoot))
+	return filepath.Join(repoRoot, manifest.LedgerName)
 }
 
 // DigestFormat names the digest algorithm and layout an entry uses.
@@ -455,7 +455,7 @@ func Load(repoRoot string) (Ledger, error) {
 		}
 		digest, ok := parseLine(line)
 		if !ok {
-			return nil, fmt.Errorf("%s:%d: want \"%s:<64 hex> <origin>/<name> <pin> <YYYY-MM-DD>\", got %q", manifest.LedgerName(repoRoot), n, DigestFormat, line)
+			return nil, fmt.Errorf("%s:%d: want \"%s:<64 hex> <origin>/<name> <pin> <YYYY-MM-DD>\", got %q", manifest.LedgerName, n, DigestFormat, line)
 		}
 		l[digest] = true
 	}

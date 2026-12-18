@@ -99,41 +99,7 @@ type state struct {
 
 // StateDir holds everything dotcrate keeps per machine: install state,
 // backups, locks, and generated files. Nothing goes in the config dir.
-// A home whose records rig wrote keeps its directory: rig and dotcrate
-// then share one ownership record and one machine lock
-// (docs/plans/dotcrate-upgrade.md).
-func StateDir(home string) string {
-	if legacy := filepath.Join(home, legacyStateDir); stateDirInUse(legacy) {
-		return legacy
-	}
-	return filepath.Join(home, stateDir)
-}
-
-const (
-	stateDir       = ".dotcrate"
-	legacyStateDir = ".downhaul"
-)
-
-// stateDirInUse reports whether dir holds records. Locks alone do not
-// count: a command that only reads creates them.
-func stateDirInUse(dir string) bool {
-	for _, n := range []string{"state.json", "backups", "upstream-snapshots"} {
-		if _, err := os.Lstat(filepath.Join(dir, n)); err == nil || !errors.Is(err, fs.ErrNotExist) {
-			return true
-		}
-	}
-	return false
-}
-
-// CheckStateDir refuses a home where both state directories hold
-// records: each may own files the other does not know.
-func CheckStateDir(home string) error {
-	dir, legacy := filepath.Join(home, stateDir), filepath.Join(home, legacyStateDir)
-	if stateDirInUse(dir) && stateDirInUse(legacy) {
-		return fmt.Errorf("two install records: %s and %s (from rig); move the one you do not want out of the home directory, keep it for its backups, then run dotcrate install", dir, legacy)
-	}
-	return nil
-}
+func StateDir(home string) string { return filepath.Join(home, ".dotcrate") }
 
 // configKey names a config's per-config state under StateDir. Symlinks
 // are resolved so one config has one key however it is reached; init's
@@ -178,9 +144,6 @@ func machineLockPath(home string) string { return filepath.Join(StateDir(home), 
 
 func loadState(home string) (state, error) {
 	st := state{Entries: map[string]stateEntry{}}
-	if err := CheckStateDir(home); err != nil {
-		return st, err
-	}
 	data, err := readState(statePath(home))
 	if errors.Is(err, fs.ErrNotExist) {
 		return st, nil
@@ -558,7 +521,7 @@ func ApplyInstall(cfg plan.Config, home string, records []plan.Record) (reports 
 	}
 	// prune: every stated destination absent from the new plan gets the
 	// uninstall semantics; seeded destinations are never touched.
-	rep, err := prune(cfg, home, st, planned, false)
+	rep, err := prune(cfg, home, st, planned, supersededDirs(records), false)
 	reports = append(reports, rep...)
 	if err != nil {
 		return reports, err
@@ -703,9 +666,10 @@ func Backups(home, dest string) ([]string, error) {
 
 // removeOwned applies uninstall semantics to one stated destination:
 // ownership is proved from the recorded hash, never from the repo.
-// Drifted files are backed up and reported, never silently destroyed.
-func removeOwned(home string, st state, dest string, e stateEntry) ([]string, error) {
-	action, cur, err := removeAction(dest, e)
+// Drifted files are backed up and reported, never silently destroyed;
+// they stay in place unless a planned file superseded them.
+func removeOwned(home string, st state, dest string, e stateEntry, superseded bool) ([]string, error) {
+	action, cur, err := removeAction(dest, e, superseded)
 	if err != nil {
 		return nil, err
 	}
@@ -735,6 +699,13 @@ func removeOwned(home string, st state, dest string, e stateEntry) ([]string, er
 	if err := backup(home, dest, cur); err != nil {
 		return nil, err
 	}
+	if action == ActionRetire {
+		if err := os.Remove(dest); err != nil {
+			return nil, err
+		}
+		delete(st.Entries, dest)
+		return []string{fmt.Sprintf("DRIFTED %s removed (backed up); the installed file that replaces it has another name", dest)}, nil
+	}
 	delete(st.Entries, dest)
 	return []string{fmt.Sprintf("DRIFTED %s left in place (backed up)", dest)}, nil
 }
@@ -758,8 +729,9 @@ func removeEmptyParents(home, dest string) {
 // every merge destination's owned paths, then the files, so no
 // interruption leaves a registration whose script is already gone. A
 // seeded file is never touched; uninstall (dropSeeds) drops its entry,
-// install's prune keeps it.
-func prune(cfg plan.Config, home string, st state, planned map[string]bool, dropSeeds bool) ([]string, error) {
+// install's prune keeps it. An edited file in a superseded directory
+// (supersededDirs) goes after its backup instead of staying.
+func prune(cfg plan.Config, home string, st state, planned, superseded map[string]bool, dropSeeds bool) ([]string, error) {
 	var reports []string
 	dests := slices.Sorted(maps.Keys(st.Entries))
 	for _, keyed := range []bool{true, false} {
@@ -778,7 +750,7 @@ func prune(cfg plan.Config, home string, st state, planned map[string]bool, drop
 			case keyed:
 				rep, err = pruneMerge(cfg, home, st, dest)
 			default:
-				rep, err = removeOwned(home, st, dest, e)
+				rep, err = removeOwned(home, st, dest, e, superseded[filepath.Dir(dest)])
 			}
 			reports = append(reports, rep...)
 			if err != nil {
@@ -831,7 +803,7 @@ func ApplyUninstall(cfg plan.Config, home string, records []plan.Record) (report
 			unplannedMerges[dest] = true // files wait for step 3
 		}
 	}
-	rep, err := prune(cfg, home, st, unplannedMerges, true)
+	rep, err := prune(cfg, home, st, unplannedMerges, nil, true)
 	reports = append(reports, rep...)
 	if err != nil {
 		return reports, err
@@ -852,14 +824,14 @@ func ApplyUninstall(cfg plan.Config, home string, records []plan.Record) (report
 		if !ok {
 			continue // never stated: nothing proves ownership
 		}
-		rep, rerr := removeOwned(home, st, dest, e)
+		rep, rerr := removeOwned(home, st, dest, e, false)
 		reports = append(reports, rep...)
 		if rerr != nil {
 			return reports, recordErr(r, rerr)
 		}
 	}
 	// 3. the stated files the plan no longer names
-	rep, err = prune(cfg, home, st, planned, true)
+	rep, err = prune(cfg, home, st, planned, nil, true)
 	return append(reports, rep...), err
 }
 
@@ -881,6 +853,18 @@ func plannedDests(records []plan.Record) map[string]bool {
 	out := map[string]bool{}
 	for _, r := range records {
 		out[filepath.Clean(r.Destination)] = true
+	}
+	return out
+}
+
+// supersededDirs is the set of directories where a planned file takes the
+// place of every file an earlier install placed (plan.Record.Supersedes).
+func supersededDirs(records []plan.Record) map[string]bool {
+	out := map[string]bool{}
+	for _, r := range records {
+		if r.Supersedes {
+			out[filepath.Dir(filepath.Clean(r.Destination))] = true
+		}
 	}
 	return out
 }

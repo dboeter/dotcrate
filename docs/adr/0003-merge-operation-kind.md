@@ -56,7 +56,7 @@ live in core, not in a renderer.
    to. An empty object in the fragment is rejected.
 3. **Per-key install state.** A `merge` entry records
    `keys: {<pointer>: {owner, hash}}` instead of a file hash. The hash
-   covers the canonical encoding of the value rig last wrote.
+   covers the canonical encoding of the value DotCrate last wrote.
    Comparisons are always semantic, never byte equality of the file.
 4. **Invariants 4 and 7, applied per key.** Prune and uninstall delete
    an owned key only when its recorded hash still matches. A drifted
@@ -77,7 +77,7 @@ live in core, not in a renderer.
    - the destination is not valid JSON or its root is not an object;
    - a segment of an owned path holds something other than an object.
 
-   `rig status` is the exception. It reports a new verdict,
+   `dotcrate status` is the exception. It reports a new verdict,
    `INVALID <dest>`, and goes on reporting the rest, so diagnosis
    still works on a machine that isn't ready.
 7. **Runtime paths stay in adapters** (invariant 9). The Claude adapter
@@ -123,7 +123,7 @@ live in core, not in a renderer.
   install overwrites those entries after a backup.
 - Each machine needs a manual handover first. Where Dotagents is installed,
   `~/.claude/settings.json` is a symlink into it. Until it is
-  replaced by a regular file, `rig install` and `rig uninstall` refuse
+  replaced by a regular file, `dotcrate install` and `dotcrate uninstall` refuse
   the whole plan there, skills included, once the `settings:` field is
   committed. Do the handover on every machine before that commit
   reaches it.

@@ -53,6 +53,6 @@ components have none. This ADR decides where tags live and what they may do.
 
 - A config in Git carries its tags to every machine, and tags change in the
   same history as the components. Anyone who receives the config can read them.
-- An older binary, `rig` included, does not read `tags.yml`.
+- An older `dotcrate` does not read `tags.yml`.
 - An override keeps the tags, because the ID holds the shipped name. Renaming
   a component's directory or its source loses them until a person tags it again.

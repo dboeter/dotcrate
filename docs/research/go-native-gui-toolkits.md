@@ -1,8 +1,8 @@
-# Go-native GUI toolkits for rig-ui
+# Go-native GUI toolkits for dotcrate-ui
 
 > **Status:** Research note, 2026-11-17. Not a plan and not authority.
 > [gui.md](../architecture/gui.md) and the ADRs remain authority
-> for the GUI. Follows [gpui-for-rig-ui.md](gpui-for-rig-ui.md), which
+> for the GUI. Follows [gpui-for-dotcrate-ui.md](gpui-for-dotcrate-ui.md), which
 > named Go-native toolkits as the option to research next.
 >
 > G1–G8 and "the roadmap" name the decisions of the GUI design and the
@@ -28,7 +28,7 @@ server and its security layer, which is a real gain. But it moves a
 cost from the developer to every user: both toolkits need cgo and C
 headers for the window system to build on Linux, so `go install` fails
 on a machine without them. The same headers are needed to run
-`go test ./...` and `golangci-lint run` in this repo, unless `rig-ui`
+`go test ./...` and `golangci-lint run` in this repo, unless `dotcrate-ui`
 is kept out of the root module's build. The Svelte plan needs no system
 libraries anywhere, and only the frontend developer needs Node.
 
@@ -38,7 +38,7 @@ path better (smaller, fewer dependencies, no cgo on Windows).
 
 ## Why a Go toolkit is different from GPUI
 
-A Go toolkit can live in `cmd/rig-ui` in this module and import
+A Go toolkit can live in `cmd/dotcrate-ui` in this module and import
 `internal/app` directly. No second language, no bridge, and no second
 process. That is what makes it worth a look after GPUI.
 
@@ -75,11 +75,11 @@ every contributor's machine.
 
 Two ways to keep the root checks free of it, neither tested:
 
-- **A build tag** on every file in `cmd/rig-ui` (for example
+- **A build tag** on every file in `cmd/dotcrate-ui` (for example
   `//go:build gui`). `go test ./...` skips it, and users run
-  `go install -tags gui …/cmd/rig-ui@latest`. CI needs a separate job
+  `go install -tags gui …/cmd/dotcrate-ui@latest`. CI needs a separate job
   with the headers to build it at all.
-- **A nested module** at `cmd/rig-ui`. The roadmap (Phase 6) records
+- **A nested module** at `cmd/dotcrate-ui`. The roadmap (Phase 6) records
   that a nested module can import `internal/app`. Its `go.mod` must not
   hold a `replace` line, because `go install pkg@version` refuses a
   module with one (documented Go behaviour, not tried here). So it

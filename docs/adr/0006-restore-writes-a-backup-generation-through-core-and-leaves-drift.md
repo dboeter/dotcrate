@@ -23,5 +23,5 @@ into an own component.
   compares the recorded hash with the render). Restore would become a
   second way to install.
 - **Restore any path that has backups.** A destination uninstall left in
-  place because it drifted keeps its backups but is no longer owned; rig
+  place because it drifted keeps its backups but is no longer owned; DotCrate
   writes only destinations its install state proves it placed.

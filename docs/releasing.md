@@ -11,7 +11,7 @@ For maintainers. A release is a GitHub release with three files:
 `.github/workflows/release.yml` makes them in four jobs:
 
 1. **frontend** builds `web/` and fails when the committed
-   `internal/ui/dist` differs ([ADR 0013](adr/0013-the-gui-s-built-frontend-is-committed-and-only-rig-ui-needs-node-to-build-it.md)).
+   `internal/ui/dist` differs ([ADR 0013](adr/0013-the-gui-s-built-frontend-is-committed-and-only-dotcrate-ui-needs-node-to-build-it.md)).
 2. **build** runs `release/build.sh`, which fails when a binary does not
    carry exactly the tag as its version.
 3. **verify** runs on Linux and on Windows. It downloads the archives,

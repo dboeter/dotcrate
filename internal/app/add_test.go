@@ -421,13 +421,13 @@ func TestAddUndoesWhenCancelledAfterFetchWrites(t *testing.T) {
 	// The first invocation signals only after real vendir succeeds.
 	// Later invocations run normally so rollback uses the real fetcher.
 	fetchtest.Script(t, `set -eu
-"$RIG_TEST_VENDIR" "$@"
-if [ ! -e "$RIG_TEST_WRITTEN" ]; then
-    touch "$RIG_TEST_WRITTEN"
+"$DOTCRATE_TEST_VENDIR" "$@"
+if [ ! -e "$DOTCRATE_TEST_WRITTEN" ]; then
+    touch "$DOTCRATE_TEST_WRITTEN"
     exec sleep 30
 fi`)
-	t.Setenv("RIG_TEST_VENDIR", realVendir)
-	t.Setenv("RIG_TEST_WRITTEN", marker)
+	t.Setenv("DOTCRATE_TEST_VENDIR", realVendir)
+	t.Setenv("DOTCRATE_TEST_WRITTEN", marker)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	type result struct {

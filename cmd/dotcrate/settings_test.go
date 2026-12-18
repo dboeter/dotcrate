@@ -27,6 +27,7 @@ func TestSettingsRoundTripPerRuntime(t *testing.T) {
 		"pi":          filepath.Join(".pi", "agent", "settings.json"),
 		"opencode":    filepath.Join(".config", "opencode", "opencode.json"),
 		"antigravity": filepath.Join(".gemini", "antigravity-cli", "settings.json"),
+		"freehand":    filepath.Join(".freehand", "config.json"),
 	} {
 		t.Run(runtime, func(t *testing.T) {
 			home := t.TempDir()

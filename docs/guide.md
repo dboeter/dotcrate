@@ -37,46 +37,12 @@ that directory or set `DOTCRATE_CONFIG=<dir>`.
 Which config a command uses: `$DOTCRATE_CONFIG` if set, else the current
 directory if it holds an `install.yml` or `sources.yml`, else
 `~/.config/dotcrate` (`os.UserConfigDir()`, so `%AppData%\dotcrate` on Windows).
-An installation made by `rig` keeps its old names: see
-[Coming from rig](#coming-from-rig).
 This repo holds only the tool: no `install.yml`, so running `dotcrate`
 inside a clone uses `~/.config/dotcrate`. Personal components never go in
 the repo. The maintainer keeps theirs in a separate, private repository.
 `dotcrate init` gives you an empty config of your own. A machine holds one installed config at a
 time: `dotcrate install` from another config removes what the previous one
 placed.
-
-### Coming from rig
-
-DotCrate was called Downhaul, with the commands `rig` and `rig-ui`. Install
-`dotcrate` and use it in their place; there is nothing to migrate. On a
-machine that `rig` set up, `dotcrate` keeps using the files where they are:
-
-| Item | From `rig` | Fresh installation |
-| --- | --- | --- |
-| Config | `~/.config/rig`, `$RIG_CONFIG` | `~/.config/dotcrate`, `$DOTCRATE_CONFIG` |
-| Pins and approvals | `downhaul.lock`, `downhaul.vetted` | `dotcrate.lock`, `dotcrate.vetted` |
-| State and backups | `~/.downhaul` | `~/.dotcrate` |
-
-Where this guide names the right column, read the left one for such a
-machine. Keep the `rig` binary until you are satisfied: it still works on the
-same installation, and running it again is the whole way back. Do not rename
-the files by hand. You may move the config directory itself.
-
-The repository moved with the name, from `dboeter/downhaul` to
-`dboeter/dotcrate`. `go install github.com/dboeter/downhaul/cmd/rig@latest`
-no longer works, because the Go module changed its path too: install
-`dotcrate` from the path above. The public repository starts with a new history,
-so replace an existing clone of the tool by a fresh one. Your config is not part
-of it.
-
-When both columns exist for one item, every command stops and names them:
-
-- **Two configs:** set `DOTCRATE_CONFIG` to the one to use, or move the other.
-- **Two pairs of pins and approvals:** keep the pair from the last update.
-- **Two state directories:** move the one you do not want out of your home
-  directory, keep it for its backups, then run `dotcrate install`. Files that
-  only the moved one recorded stay and are no longer managed.
 
 ### Coming from another installer
 
@@ -216,7 +182,7 @@ On Linux, in the directory with the downloads. `~/.local/bin` is on the `PATH`
 of most distributions; if you had to create it, sign in again:
 
 ```bash
-tag=v0.1.2
+tag=v0.2.0
 mkdir -p ~/.local/bin
 tar -xzf "dotcrate_${tag}_linux_amd64.tar.gz" -C ~/.local/bin dotcrate dotcrate-ui
 install -m 755 vendir-linux-amd64 ~/.local/bin/vendir
@@ -226,7 +192,7 @@ On Windows, in PowerShell. The last two lines add the directory to your `PATH` i
 it is not there yet; open a new window after them:
 
 ```powershell
-$tag = 'v0.1.2'
+$tag = 'v0.2.0'
 $dir = "$env:LOCALAPPDATA\Programs\dotcrate"
 Expand-Archive -Force "dotcrate_${tag}_windows_amd64.zip" $dir
 Copy-Item vendir-windows-amd64.exe "$dir\vendir.exe"
@@ -400,7 +366,7 @@ security: [docs/architecture/gui.md](architecture/gui.md).
   The settings file must be a regular file, not a symlink.
 - `hooks/<name>/` — own hook components: scripts plus a `HOOK.md` whose
   frontmatter holds one block per runtime (`claude:`, `codex:`,
-  `antigravity:`), exactly what that runtime documents for one hook, with
+  `antigravity:`, `freehand:`), exactly what that runtime documents for one hook, with
   `{dir}` for the installed directory. `dotcrate` copies the scripts to the
   runtime's hooks directory (table below) and writes the blocks of every
   selected hook into its registration file; it translates nothing. agy
@@ -423,9 +389,11 @@ security: [docs/architecture/gui.md](architecture/gui.md).
   instruction file over 32 KiB, Codex's documented limit. A link
   there (from another installer) is replaced by a regular file after a
   backup. For Antigravity it installs as the always-on rule
-  `~/.gemini/config/rules/rig.md`: `dotcrate` adds `trigger: always_on` to
+  `~/.gemini/config/rules/dotcrate.md`: `dotcrate` adds `trigger: always_on` to
   its frontmatter unless the file sets its own trigger, and refuses a rule over agy's
-  24,000-byte limit.
+  24,000-byte limit. A Freehand instruction file installs at any
+  length, but Freehand gives the model only its first 40,000 characters,
+  with the path of the full file.
 - `upstream/<source>/` — vendored components, machine-managed by
   `dotcrate add`, `dotcrate update` and `dotcrate install`'s fetch (never hand-edited); review the files their
   change report lists.
@@ -487,10 +455,6 @@ runtime use another one, choose it there (in the TUI, press `p` in
 Components). You see what is added and removed. Nothing changes in a
 runtime's directory until you install, and the install preview lists every
 removal. To create, rename or delete a preset, edit `install.yml`.
-
-A `rig` binary from before the rename cannot read a config that uses a
-preset. [Upgrading](plans/dotcrate-upgrade.md#presets-and-an-old-rig) says
-how to go back.
 
 A config repo is self-contained once committed (upstream content is
 committed too, with its approvals): `dotcrate install` on a fresh clone
@@ -561,13 +525,15 @@ script unchanged, and it does not check the answers. An answer that stops
 a command in one runtime can let it run in another.
 
 This is what each runtime documents for `PreToolUse`, the event that runs
-before a tool call (read 2026-12-17; `dotcrate`'s tests do not check it):
+before a tool call, and for Freehand's `pre_bash`, which runs before a
+shell command (read 2026-12-17; `dotcrate`'s tests do not check it):
 
 | Runtime | Block the call | Ask the user | If the hook fails |
 | --- | --- | --- | --- |
 | [Claude Code](https://code.claude.com/docs/en/hooks) | exit 2 with the reason on stderr, or `permissionDecision: "deny"` | `permissionDecision: "ask"` | the call goes on |
 | [Codex](https://learn.chatgpt.com/docs/hooks) | exit 2 with the reason on stderr, or `permissionDecision: "deny"` | not supported: Codex reports an error and **runs the call** | not stated for every case; assume the call goes on |
 | [Antigravity](https://antigravity.google/docs/hooks/) | exit 0 and print `{"decision": "deny", "reason": "..."}` | `"decision": "ask"` | the call goes on; every non-zero exit, 2 included, is a failure |
+| [Freehand](https://github.com/microsoft/FreeHand/blob/main/src/freehand/hooks.py) | any non-zero exit, with the reason on stderr (or stdout) | not supported: Freehand ignores what a hook prints when it exits 0, and **runs the command** | the command is blocked; a timeout (15 seconds unless `timeout_s` says otherwise, at most 120) blocks it too |
 
 `permissionDecision` goes inside `hookSpecificOutput`, next to
 `hookEventName: "PreToolUse"`. OpenCode and Pi take no hook components.
@@ -597,6 +563,9 @@ codex:
 - When a runtime cannot ask, block and give the reason. Make the script
   block on an argument it does not know, so a typing error in a block
   cannot disable the rule.
+- Freehand lists handlers directly under an event, with `command` and
+  `timeout_s` only: no `matcher`, no `hooks` list, and no `args`. Its
+  payload has the shell command in the top-level field `command`.
 - Antigravity also needs its own output and input: it sends the tool call
   in other fields than Claude Code and Codex do.
 - Do not rely on environment variables of one runtime, such as Claude
@@ -670,16 +639,26 @@ terminal sets it too, and it opens a window.
 | --- | --- | --- | --- | --- | --- |
 | Claude Code | `~/.claude/skills/` | `~/.claude/agents/` | `~/.claude/hooks/`, registered in `settings.json` | `~/.claude/CLAUDE.md` | `~/.claude/settings.json` |
 | Codex | `~/.codex/skills/` | `~/.codex/agents/<name>.toml`, translated | `~/.codex/hooks/`, registered in `hooks.json` | `~/.codex/AGENTS.md` | `~/.codex/config.toml` (TOML) |
-| Antigravity (agy) | `~/.gemini/config/skills/` | `~/.gemini/config/agents/<name>/agent.md`, translated | `~/.gemini/config/hooks/`, registered in `hooks.json` | `~/.gemini/config/rules/rig.md` | `~/.gemini/antigravity-cli/settings.json` |
+| Antigravity (agy) | `~/.gemini/config/skills/` | `~/.gemini/config/agents/<name>/agent.md`, translated | `~/.gemini/config/hooks/`, registered in `hooks.json` | `~/.gemini/config/rules/dotcrate.md` | `~/.gemini/antigravity-cli/settings.json` |
+| Freehand | `~/.freehand/skills/` | no | `~/.freehand/hooks/`, registered in `config.json` | `~/.freehand/AGENTS.md` | `~/.freehand/config.json` |
 | OpenCode | `~/.config/opencode/skills/` | `~/.config/opencode/agents/<name>.md`, translated | no (JS plugins) | `~/.config/opencode/AGENTS.md` | `~/.config/opencode/opencode.json` |
 | Pi | `~/.pi/agent/skills/` | no | no (extensions) | `~/.pi/agent/AGENTS.md` | `~/.pi/agent/settings.json` |
+
+These are each runtime's default locations, and `dotcrate` always uses
+them. `dotcrate install` does not follow the variables that move a runtime's directory,
+such as `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `PI_CODING_AGENT_DIR` and
+`FREEHAND_HOME`. If you set one, `dotcrate` still installs into the default
+location, without a warning, and the runtime does not see those files.
+For Codex only, `dotcrate status --runtimes` reports it
+([Installed but ignored](#installed-but-ignored)).
 
 A `settings:` fragment owns only the keys it holds; everything else in
 the file stays the runtime's. It is JSON, except for Codex, where it is
 TOML and dotcrate edits only its own lines of `config.toml`, so comments
 and layout stay. A fragment may not own a key the runtime writes per
 machine (Codex's `projects`, `hooks` and `notice` tables, Pi's
-`lastChangelogVersion`, agy's `trustedWorkspaces` and `gcp`). OpenCode also reads `opencode.jsonc`
+`lastChangelogVersion`, agy's `trustedWorkspaces` and `gcp`, Freehand's
+`projects`, `web_projects` and `project_scripts`). OpenCode also reads `opencode.jsonc`
 after `opencode.json`, so a key you set there wins over dotcrate's; dotcrate does
 not merge into `.jsonc`.
 
@@ -730,6 +709,12 @@ OpenCode also reads `~/.claude/skills/`, so a skill selected for both
 set `OPENCODE_DISABLE_CLAUDE_CODE_SKILLS=1`. agy also reads
 `~/.gemini/skills/`; a skill another installer placed there and `dotcrate`
 in `~/.gemini/config/skills/` loads twice.
+
+Freehand has no sandbox and asks for no approval: it runs the model's
+commands with your permissions. A `pre_bash` hook can refuse a command,
+but it is not a sandbox. The skills and the `AGENTS.md` that `dotcrate`
+installs load in every folder, also in one you have not trusted.
+Freehand supports Linux and macOS, not native Windows.
 
 ## Installed but ignored
 
@@ -811,6 +796,7 @@ results of the last recorded run are in
 | OpenCode | `opencode debug agents --standalone`, `opencode debug config --standalone` | agent definition (as a subagent, with its tool denials), `opencode.json` |
 | Pi | RPC `get_commands` and `get_state` (`pi --mode rpc --offline`) | skill, `settings.json` (steering mode) |
 | Antigravity | `agy agents` | the agent definition dotcrate translated, as a main-agent copy: agy lists only main agents, and dotcrate installs subagents |
+| Freehand | `freehand -p` against a model server the test runs on 127.0.0.1 | skill, `AGENTS.md`, `config.json` (model), hooks: `on_session_start` and `pre_bash` fire, and exit 2 from `pre_bash` blocks the command with the hook's stderr as the reason |
 
 Four more Codex checks compare the static answer of `dotcrate status
 --runtimes` with what `codex debug prompt-input` holds, for an
@@ -819,7 +805,7 @@ and unreadable. For an unreadable one dotcrate answers `failed`, and the
 check records what Codex does. Only the answers of `status --runtimes`
 are static. Every check in this section starts the runtime.
 
-The hook tests install a hook component that records each event's
+The other hook tests install a hook component that records each event's
 payload in the temporary `HOME` and blocks a prompt holding `BLOCKME`,
 in each runtime's own way:
 
@@ -827,7 +813,7 @@ in each runtime's own way:
 | --- | --- |
 | Claude Code | `SessionStart`, `InstructionsLoaded` (naming the `CLAUDE.md` dotcrate installed) and `UserPromptSubmit` (with the prompt) fire before the login check; exit 2 blocks the prompt, with the hook's stderr as the reason |
 | Codex | with `--dangerously-bypass-hook-trust`, `SessionStart` and `UserPromptSubmit` fire and exit 2 stops the prompt before any model request; without it no hook runs. In real use that flag is the manual step `/hooks` in Codex, which trusts each new or changed hook (`dotcrate install` prints a `NOTE` when `hooks.json` changes). The runs that reach the model request take about 15 to 40 seconds while Codex retries. Since 0.177.4 `codex exec` stops at a missing login before any hook, so there the outcome is `login unavailable` |
-| Antigravity | agy runs no hook before its OAuth login, so this test runs only when `RIG_SMOKE_AGY_TOKEN` names an agy token file (`~/.gemini/antigravity-cli/antigravity-oauth-token`), which it copies into the temporary `HOME`. `SessionStart` and `PreInvocation` (with the prompt) fire, and `PreInvocation` blocks the prompt before any model call. agy ignores exit codes here: a hook blocks by printing `{"injectSteps":[{"errorMessage":{"userMessage":"..."}}],"terminationBehavior":"terminate"}` |
+| Antigravity | agy runs no hook before its OAuth login, so this test runs only when `DOTCRATE_SMOKE_AGY_TOKEN` names an agy token file (`~/.gemini/antigravity-cli/antigravity-oauth-token`), which it copies into the temporary `HOME`. `SessionStart` and `PreInvocation` (with the prompt) fire, and `PreInvocation` blocks the prompt before any model call. agy ignores exit codes here: a hook blocks by printing `{"injectSteps":[{"errorMessage":{"userMessage":"..."}}],"terminationBehavior":"terminate"}` |
 
 What no runtime shows offline is not checked: OpenCode's skills and
 `AGENTS.md`, Pi's `AGENTS.md`, and agy's skills, rules and settings.
@@ -841,7 +827,7 @@ Run the checks of one runtime before you upgrade it:
 
 ## What is not built
 
-Pi takes no agent definitions, and Cline, Hermes, Cursor and Droid have
+Pi and Freehand take no agent definitions, and Cline, Hermes, Cursor and Droid have
 no adapter. Each architecture document
 ends with its known limitations and deferred work.
 

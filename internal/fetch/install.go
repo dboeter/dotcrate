@@ -13,7 +13,7 @@ import (
 
 // ErrNoLock: sources.yml declares a source and dotcrate.lock is absent.
 // Install never resolves a ref, so it refuses and leaves pinning to update.
-var ErrNoLock = errors.New("sources.yml declares sources but the config has no dotcrate.lock (or downhaul.lock, from rig): run dotcrate update to pin them")
+var ErrNoLock = errors.New("sources.yml declares sources but the config has no dotcrate.lock: run dotcrate update to pin them")
 
 // ForInstall brings upstream/ in line with dotcrate.lock before an
 // install, and reports whether it ran vendir. It fetches only the

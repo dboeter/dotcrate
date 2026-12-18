@@ -34,9 +34,9 @@ func TestSettingsRefusals(t *testing.T) {
 	}
 }
 
-// Pi, OpenCode and Antigravity each merge a settings fragment into their
+// Pi, OpenCode, Antigravity and Freehand each merge a settings fragment into their
 // own strict-JSON settings file, after their other records.
-func TestSettingsForPiOpenCodeAndAntigravity(t *testing.T) {
+func TestSettingsForJSONRuntimes(t *testing.T) {
 	for _, c := range []struct {
 		runtime string
 		fn      plan.PlannerFunc
@@ -45,6 +45,7 @@ func TestSettingsForPiOpenCodeAndAntigravity(t *testing.T) {
 		{"pi", PiPlan, "HOME/.pi/agent/settings.json"},
 		{"opencode", OpenCodePlan, "HOME/.config/opencode/opencode.json"},
 		{"antigravity", AntigravityPlan, "HOME/.gemini/antigravity-cli/settings.json"},
+		{"freehand", FreehandPlan, "HOME/.freehand/config.json"},
 	} {
 		t.Run(c.runtime, func(t *testing.T) {
 			cfg, home := fixture(t, "runtimes:\n  "+c.runtime+":\n    skills: [my-deploy]\n    settings: settings/s.json\n")
@@ -69,6 +70,9 @@ func TestSettingsRefuseMachineKeys(t *testing.T) {
 		{"pi", `{"lastChangelogVersion": "1.0"}`, "/lastChangelogVersion", PiPlan},
 		{"antigravity", `{"trustedWorkspaces": ["/x"]}`, "/trustedWorkspaces", AntigravityPlan},
 		{"antigravity", `{"gcp": {"project": "p"}}`, "/gcp/project", AntigravityPlan},
+		{"freehand", `{"projects": {"/x": "trusted"}}`, "/projects", FreehandPlan},
+		{"freehand", `{"web_projects": {"added": ["/x"]}}`, "/web_projects", FreehandPlan},
+		{"freehand", `{"project_scripts": {"/x": [{"name": "t"}]}}`, "/project_scripts", FreehandPlan},
 	} {
 		cfg, home := fixture(t, "runtimes:\n  "+c.runtime+":\n    settings: settings/s.json\n")
 		write(t, filepath.Join(cfg.RepoRoot, "settings", "s.json"), c.frag)

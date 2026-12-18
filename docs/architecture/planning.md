@@ -12,7 +12,7 @@ flowchart LR
   inst[install.yml] --> comps["components.Discover + Resolve<br/>own + upstream, overrides applied"]
   repo["skills/, agents/, hooks/,<br/>upstream/*/{skills,agents,hooks}/"] --> comps
   comps --> shared["shared plan<br/>skill index"]
-  comps --> adapters["adapters, via components.Select<br/>antigravity, claude, codex, opencode, pi"]
+  comps --> adapters["adapters, via components.Select<br/>antigravity, claude, codex, freehand, opencode, pi"]
   shared --> compose["plan.Compose<br/>shared first, then sorted owners;<br/>each planner run twice"]
   adapters --> compose
   compose --> records["[]plan.Record"]
@@ -162,7 +162,8 @@ runtime's destination directory per supported type under `home`:
 | --- | --- | --- | --- | --- | --- |
 | `claude` | `~/.claude/skills/<installed>/` | `~/.claude/agents/<installed>.md` | `~/.claude/hooks/<name>/` | `~/.claude/CLAUDE.md` | `~/.claude/settings.json` |
 | `codex` | `~/.codex/skills/<installed>/` | `~/.codex/agents/<installed>.toml` | `~/.codex/hooks/<name>/` | `~/.codex/AGENTS.md` | `~/.codex/config.toml` |
-| `antigravity` | `~/.gemini/config/skills/<installed>/` | `~/.gemini/config/agents/<installed>/agent.md` | `~/.gemini/config/hooks/<name>/` | `~/.gemini/config/rules/rig.md` | `~/.gemini/antigravity-cli/settings.json` |
+| `antigravity` | `~/.gemini/config/skills/<installed>/` | `~/.gemini/config/agents/<installed>/agent.md` | `~/.gemini/config/hooks/<name>/` | `~/.gemini/config/rules/dotcrate.md` | `~/.gemini/antigravity-cli/settings.json` |
+| `freehand` | `~/.freehand/skills/<installed>/` | unsupported | `~/.freehand/hooks/<name>/` | `~/.freehand/AGENTS.md` | `~/.freehand/config.json` |
 | `opencode` | `~/.config/opencode/skills/<installed>/` | `~/.config/opencode/agents/<installed>.md` | unsupported | `~/.config/opencode/AGENTS.md` | `~/.config/opencode/opencode.json` |
 | `pi` | `~/.pi/agent/skills/<installed>/` | unsupported | unsupported | `~/.pi/agent/AGENTS.md` | `~/.pi/agent/settings.json` |
 
@@ -170,7 +171,8 @@ Codex's settings file is TOML, merged in place (ADR 0016); every other
 settings file is strict JSON. Keys a runtime writes per machine cannot
 be owned: Codex's `projects` (trust), `hooks` (hook approvals) and
 `notice` tables; Pi's `lastChangelogVersion`; Antigravity's
-`trustedWorkspaces` and `gcp`. Antigravity's other file,
+`trustedWorkspaces` and `gcp`; Freehand's `projects` (trust),
+`web_projects` and `project_scripts`. Antigravity's other file,
 `~/.gemini/config/config.json`, is agy's own (mode 0600, permission
 grants) and never merged into. OpenCode also reads `opencode.jsonc`,
 after `opencode.json`, so a key set in both takes the `.jsonc` value;
@@ -186,7 +188,7 @@ for antigravity, whose `antigravity-rule` renderer adds the
 file sets its own trigger) and fails over
 agy's 24,000-byte rule limit. An adapter with a settings file also
 emits one `merge` record from its `settings` fragment to that file.
-When a selected hook has a `claude:` block,
+When a selected hook has a `claude:` (or `freehand:`) block,
 a second `merge` record into the same file follows, last: the hook
 registration (below). Every `render` record comes before both, because
 core applies every `merge` record of one file at the first of them, so
@@ -237,7 +239,11 @@ events (`PreToolUse`, `PostToolUse`) take matcher groups as Claude's do;
 the others take handlers directly, and an entry of the wrong shape for
 its event fails the plan. A handler without `type` is a command
 handler. Uninstall removes the group, since core created it and the
-delete leaves it empty (ADR 0015). Codex stores each hook's
+delete leaves it empty (ADR 0015). Freehand's `freehand-hooks` renderer
+builds Claude's outer shape, `{"hooks": {<event>: [...]}}`, and the
+record merges into its settings file, `~/.freehand/config.json`; every
+event takes handlers directly, without a matcher or a `type`
+(`freehand.go`, from microsoft/FreeHand 0.1.5). Codex stores each hook's
 approval in `config.toml`, keyed by the entry's position in its event's
 list and a hash of that entry. dotcrate never writes those approvals: a
 `settings:` fragment may own keys of `config.toml`, but not its
@@ -260,7 +266,7 @@ before any mutation, naming the hook:
   or a handler other than `type: command`;
 - a `command` that starts with `{dir}`, after any whitespace or quotes
   (core writes no executable bit, so a command names its interpreter;
-  [ADR 0017](../adr/0017-hooks-run-through-an-interpreter-rig-writes-no-executable-bit.md),
+  [ADR 0017](../adr/0017-hooks-run-through-an-interpreter-dotcrate-writes-no-executable-bit.md),
   and `dotcrate check` blocks a native executable in a hook component);
 - a `{dir}/<path>` in a `command` or `args` element that is not a file
   the component places, or a `{dir}/../<library>/<path>` whose library
@@ -300,7 +306,7 @@ destination for fails the plan, naming the runtime and the type. For
 codex an agent definition installs as `<installed>.toml` through the
 `codex-agent` renderer, and for opencode as `<installed>.md` through
 `opencode-agent` (`agents_more.go`); `docs/guide.md` lists what each
-maps, drops and refuses. Pi has no agent definition files. The **shared plan** is not an adapter, but it follows
+maps, drops and refuses. Pi and Freehand have no agent definition files. The **shared plan** is not an adapter, but it follows
 the same contract. It renders `~/.dotcrate/skill-index.txt`: one
 line per skill, giving its installed name and `origin/name`.
 
@@ -336,6 +342,7 @@ sees a staged draft exactly as the planners did.
 | `codex-hooks` | adapters (codex) | the same for Codex, merged into `~/.codex/hooks.json` |
 | `codex-agents-md` | adapters (codex) | the instruction file, refused over 32 KiB |
 | `codex-agent` | adapters (codex) | an agent definition translated to a Codex agent role file (TOML) |
+| `freehand-hooks` | adapters (freehand) | the fragment of the Freehand hook registration, merged into `~/.freehand/config.json` |
 | `opencode-agent` | adapters (opencode) | an agent definition translated to an OpenCode subagent |
 | `<runtime>-instructions` | adapters (each runtime with an instruction file) | the runtime's instruction files composed in `install.yml` order |
 
@@ -360,8 +367,8 @@ not by planning.
 ## Known limitations and deferred work
 
 - Component types are skills, agent definitions and hooks, plus each
-  runtime's settings fragment and instruction file. On Claude Code and
-  Codex a hook registration owns each event's list whole, so an entry
+  runtime's settings fragment and instruction file. On Claude Code,
+  Codex and Freehand a hook registration owns each event's list whole, so an entry
   added by hand to an event a hook uses is overwritten after a backup and
   reported `OVERWROTE`; on Antigravity it owns only its own hook's
   groups. OpenCode and Pi take no hooks. Include lists (with `exclude`) are the only selection
@@ -372,7 +379,7 @@ not by planning.
   scripts read that variable and load files from the whole plugin,
   which a block cannot set and the plan cannot see. To be decided when
   a source vendors a plugin's hooks.
-- Pi takes no agent definitions. Codex, OpenCode and Antigravity take
+- Pi and Freehand take no agent definitions. Codex, OpenCode and Antigravity take
   them through a translation from Claude Code's format, which refuses
   what it cannot express. A reference to a skill or
   another agent definition by name inside one is not rewritten when an

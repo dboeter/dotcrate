@@ -11,10 +11,10 @@ describes the complete desired filesystem state. Install, uninstall, and
 status all derive from that same plan. Runtimes never know own from
 vendored: adapters shape components per runtime at install time.
 
-Component types are skills, agent definitions and hooks, and there are five
-adapters: Claude Code, Codex, Antigravity, OpenCode and Pi. Skills install
-into all five; agent definitions into all but Pi; hooks
-into Claude Code, Codex and Antigravity. DotCrate distributes configuration
+Component types are skills, agent definitions and hooks, and there are six
+adapters: Claude Code, Codex, Antigravity, OpenCode, Pi and Freehand. Skills
+install into all six; agent definitions into all but Pi and Freehand; hooks
+into Claude Code, Codex, Antigravity and Freehand. DotCrate distributes configuration
 and nothing more: it does not run runtimes, dispatch work, or benchmark
 anything.
 
@@ -49,7 +49,6 @@ default, written by `dotcrate init`) holds the components and manifests:
 ├── install.yml        per-runtime include lists, collision overrides
 ├── dotcrate.lock      vendir lock: SHA per source, machine-written
 └── dotcrate.vetted    approval ledger: digests dotcrate review approved, append-only
-                       (a config from rig keeps downhaul.lock and downhaul.vetted)
 
 dotcrate/  (this repository)
 ├── cmd/dotcrate/           CLI: command table, locks, output; bare dotcrate on a terminal opens the TUI
@@ -87,12 +86,6 @@ flowchart LR
 Every verb runs against one config directory: `$DOTCRATE_CONFIG`, else the
 current directory when it holds `install.yml` or `sources.yml`, else
 `os.UserConfigDir()/dotcrate`; a verb fails when none of those is a config.
-An installation from `rig` keeps its names: `$RIG_CONFIG`,
-`os.UserConfigDir()/rig`, `downhaul.lock`, `downhaul.vetted` and `~/.downhaul`
-are used where they exist, so either binary can work on it under one lock.
-Nothing is migrated, and finding both generations of one item is an error
-(`app.CheckNames`, [dotcrate-upgrade.md](../plans/dotcrate-upgrade.md)).
-Below, `~/.dotcrate` stands for whichever state directory is in use.
 `internal/configdir` holds that resolution, so that `dotcrate` and `dotcrate-ui`
 find the same directory (another binary cannot import `cmd/dotcrate`'s
 `package main`). `cmd/dotcrate` calls it once and passes the result
@@ -342,19 +335,20 @@ assertion, its marker, and this row together.
 | check, install, uninstall, status | `install.yml` selects a component type the runtime has no destination for | block, naming runtime and type | `TestUnsupportedTypeFailsNamingRuntimeAndType` |
 | check, install, uninstall, status | a selected hook has no block for the runtime; `HOOK.md` has an unknown key or `name`; a block names an unknown event or handler type, a handler other than `command`, a `command` starting with `{dir}`, or a `{dir}` path to a file not placed or to a library `requires` does not list; a required library is not selected; an override renames a hook | block, before any mutation, naming the hook | `TestHooksRefusals` |
 | check, install, uninstall, status | an `antigravity:` hook block puts a matcher group under a session event, a bare handler under a tool event, or names an event or handler type agy lacks | block, before any mutation, naming the hook | `TestAntigravityHooksRefusals` |
+| check, install, uninstall, status | a `freehand:` hook block gives an entry a matcher or a `hooks` list, or names an event or handler type Freehand lacks | block, before any mutation, naming the hook | `TestFreehandHooksRefusals` |
 | check, install, uninstall, status | an agent definition selected for antigravity has a frontmatter key with no agy equivalent (`skills` included), a scoped or unmapped tool grant, no `description`, or an agy built-in name | block, before any mutation, naming the key or grant | `TestAntigravityAgentRefusals` |
 | check, install, uninstall, status | an agent definition selected for codex has a key Codex cannot express, a tool grant beyond `Read`, `Glob` and `Grep`, a scoped grant, an `effort` Codex lacks, no description or an empty body; one selected for opencode has an unmapped key or grant, a scoped grant, only one of `Edit` and `Write`, or no description | block, before any mutation, naming the key or grant | `TestCodexAndOpenCodeAgentRefusals` |
 | check, install, uninstall, status | the antigravity instruction rule exceeds agy's 24,000-byte limit | block, before any mutation | `TestAntigravityRefusesARuleOverTheLimit` |
 | check, install, uninstall, status | the codex instruction file, one or composed, exceeds Codex's documented 32 KiB limit | block, before any mutation | `TestCodexInstructionsInstallAsAgentsMDWithinTheLimit` |
 | install, uninstall, status | record fails validation | block, before any mutation | `TestValidationFailsClosedBeforeMutation` |
-| check, install, uninstall, status | a `settings:` fragment owns a key its runtime writes per machine (Codex `projects`, `hooks`, `notice`; Pi `lastChangelogVersion`; agy `trustedWorkspaces`, `gcp`) | block, before any mutation, naming the key | `TestSettingsRefuseMachineKeys` |
+| check, install, uninstall, status | a `settings:` fragment owns a key its runtime writes per machine (Codex `projects`, `hooks`, `notice`; Pi `lastChangelogVersion`; agy `trustedWorkspaces`, `gcp`; Freehand `projects`, `web_projects`, `project_scripts`) | block, before any mutation, naming the key | `TestSettingsRefuseMachineKeys` |
 | check, install, uninstall, status | two `merge` records of one destination name different formats | block, before any mutation | `TestValidateRefusesMixedMergeFormatsAtOneDestination` |
 | check, install, uninstall, status | an `instructions:` list names a missing file, a file twice, or a vendored file | block, before any mutation, naming the file | `TestInstructionsListRefusals` |
 | `install --dry-run` | a planned settings file cannot be merged (malformed, a symlink, an uneditable TOML shape) | block, after the plan and the reason are printed, as install would refuse | `TestDryRunRefusesAnUnmergeableSettingsFile` |
 | `status --strict` | status reports anything: a check error that blocks install, a vendored component waiting for review, or a file that differs from the plan | block, after the report; plain `dotcrate status` exits zero | `TestStatusStrictFailsOnDrift` |
 | check, install, `install --dry-run`, restore | a destination is secret-shaped: under a secret store in `$HOME` (`.ssh`, `.cache`, ...), in or at a path named for credentials, auth, caches, sessions or history, or a credential, session-database or history file name | block, before any mutation, naming the path and the way out (an override, or excluding the component); uninstall and status still take the plan (`TestUninstallAndStatusTakeASecretShapedPlan`) | `TestValidateRefusesSecretShapedDestinations` |
 | install, uninstall, status | `state.json` unreadable | block, before any mutation | `TestCorruptStateFailsClosed` |
-| install, uninstall | machine lock held by another dotcrate | block, before any mutation | `TestApplyFailsWhileAnotherRigHoldsTheMachineLock` |
+| install, uninstall | machine lock held by another dotcrate | block, before any mutation | `TestApplyFailsWhileAnotherProcessHoldsTheMachineLock` |
 | install, status, `install --dry-run` | a file that install must compare, back up or remove cannot be read (no read access, a link to itself), or a named pipe or other special file is in a destination's place | block, before any mutation and without waiting, naming it; status reads `INVALID` | `TestInstallRefusesADestinationItCannotRead` |
 | import preview, `install --dry-run` | a file or a settings key that DotCrate did not place equals the planned one | proceed: install writes nothing and starts to manage it; both name it and say that uninstall then removes it | `TestAdoptedRegistrationIsNamed` |
 | import preview | a link that leads to nothing stands where install writes a file | proceed: install replaces it without a backup, and the preview names the link and where it led | `TestImportPreviewNamesALinkToNothing` |
@@ -400,6 +394,7 @@ assertion, its marker, and this row together.
 | status | a planned destination, or a stated one the plan dropped, lies under a symlinked directory | warn, `INVALID` with the reason; other verdicts still reported | `TestStatusReportsADestinationUnderASymlinkedDirectoryInvalid` |
 | uninstall | an event a hook registration owns was edited by hand | leave, reported `DRIFTED ... left in place` and dropped from the state; the hook's scripts are removed, so its entries then call missing scripts (ADR 0015) | `TestHookLifecycle` |
 | install (prune), uninstall | a symlink dotcrate did not place now sits at a stated destination | leave, reported `DRIFTED ... left in place`; the entry is dropped | `TestRemovalLeavesALinkAtAStatedDestination` |
+| install (prune) | a file an earlier install placed was edited, and a planned file takes its place under another name in a directory the runtime loads whole (the Antigravity rule) | proceed: backed up, removed and reported | `TestInstallRetiresAnEditedFileThatAPlannedOneSupersedes` |
 | uninstall | owned destination drifted | leave, backed up and reported | `TestUninstallDriftedIsBackedUpNotDestroyed` |
 | status | any non-`OK` verdict | warn | `TestStatusVerdicts` |
 | every locking command | lock held by a process that was killed | proceed | `TestLockLeftByDeadProcessIsTakenOver` |
@@ -445,9 +440,6 @@ assertion, its marker, and this row together.
 | import --apply | the destination exists, lies in `upstream/` or below a link, or a file is secret-shaped, unreadable or not the one previewed | block, the config stays as it was | `TestApplyImportRefusesAndLeavesNothing` |
 | every verb that reads `install.yml` | a preset reference names no preset, a preset refers to another, or a preset stands under `agents` or `hooks` | block, before any fetch or write; the message names the runtime or the preset | `TestAnInvalidPresetReferenceStopsEveryVerbBeforeAWrite` |
 | dotcrate-ui | no config is found | block, with `dotcrate`'s message; no port is bound | `TestNoConfigFoundStopsWithDotcratesMessage` |
-| dotcrate-ui | both state directories, `~/.dotcrate` and `~/.downhaul`, hold records | block, naming both; no port is bound | `TestTwoStateDirectoriesStopTheGUI` |
-| every verb | a config, pins or approvals, or install records exist under both the names DotCrate uses and those of `rig`, or both variables name different configs | block, before any write, naming both | `TestConflictsBetweenOldAndNewStopEveryVerb` |
-| every verb | the config and state are those of a `rig` installation | proceed, under their old names; nothing is moved or renamed | `TestLegacyInstallIsFoundWhereItIs` |
 | dotcrate-ui | the port cannot be bound | block, nothing is served | `TestPortThatCannotBeBoundStopsWithTheError` |
 | dotcrate-ui API | a wrong, used or expired launch token; a missing cookie or key; a wrong `Host`, `Origin` or `Content-Type` | block: a bare `403`, nothing in the session changes | `TestSecurityRefusalIsABare403AndChangesNothing` |
 | dotcrate-ui API | a short call or a job start while a job runs | block: `409 busy` naming the job, nothing changes; the job table routes still answer | `TestCallsWhileAJobRunsAreRefusedAsBusy` |
@@ -466,13 +458,13 @@ assertion, its marker, and this row together.
 ## Known limitations and deferred work
 
 - **Skills everywhere; other component types on some runtimes.** Agent
-  definitions install into every runtime but Pi; hooks into Claude
-  Code, Codex and Antigravity; `instructions:` into every runtime; `settings:` into every runtime (TOML for Codex). Commands and rules are not
+  definitions install into every runtime but Pi and Freehand; hooks into Claude
+  Code, Codex, Antigravity and Freehand; `instructions:` into every runtime; `settings:` into every runtime (TOML for Codex). Commands and rules are not
   supported as component types. Each new component type is a new
   renderer behind the existing `render` kind, not a new operation kind.
   `merge` owns arrays whole
   ([core.md](core.md#known-limitations-and-deferred-work), ADR 0015), so on Claude
-  Code and Codex a hook registration owns each event's list whole; on
+  Code, Codex and Freehand a hook registration owns each event's list whole; on
   Antigravity it owns one group per hook and event.
 - **No skill router.** A prototype with generated catalogs was
   [measured](../research/skill-router-comparison.md) and dropped

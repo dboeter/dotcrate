@@ -1,4 +1,4 @@
-# Configuration setups of popular agentic coding tools: research report for Downhaul adapter development
+# Configuration setups of popular agentic coding tools: research report for DotCrate adapter development
 
 Snapshot date: 2026-11-15. Tools covered: Claude Code, OpenAI Codex CLI, Cline, OpenCode, Pi, Google Antigravity, Hermes Agent, and DeepSeek Harness. I read "DSH" as DeepSeek Harness (`dsh`).
 
@@ -13,7 +13,7 @@ Snapshot date: 2026-11-15. Tools covered: Claude Code, OpenAI Codex CLI, Cline, 
 - **SQ1.** Which config primitives are shared across the runtimes, and are they portable?
 - **SQ2.** What does each tool need (files, locations, formats, precedence)?
 - **SQ3.** How do their capabilities compare?
-- **SQ4.** What does this mean for Downhaul adapters?
+- **SQ4.** What does this mean for DotCrate adapters?
 
 ---
 
@@ -341,7 +341,7 @@ Each cell carries its reference. "n/v" means I could not verify it from any sour
 
 ---
 
-## SQ4. Implications for Downhaul adapters
+## SQ4. Implications for DotCrate adapters
 
 Each point follows from the cited SQ2 facts.
 

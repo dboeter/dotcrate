@@ -261,7 +261,7 @@ func (s *Session) fillTarget(ctx context.Context, x *ImportTarget, l InventoryLo
 			}
 		case core.ActionReplaceLink:
 			x.DeadLinks = append(x.DeadLinks, ImportLink{Path: c.Destination, Target: c.Target})
-		case core.ActionDelete:
+		case core.ActionDelete, core.ActionRetire:
 			x.Deleted = append(x.Deleted, rel)
 		case core.ActionRelease, core.ActionReleaseOther:
 			x.Released = append(x.Released, rel)
@@ -393,7 +393,7 @@ func adopted(c core.Change) []string {
 
 var effectOf = map[core.Action]ImportEffect{
 	core.ActionNone:   EffectTakeOver, // listed only when it adopts
-	core.ActionCreate: EffectCreate, core.ActionReplace: EffectReplace, core.ActionReplaceLink: EffectReplace, core.ActionDelete: EffectDelete,
+	core.ActionCreate: EffectCreate, core.ActionReplace: EffectReplace, core.ActionReplaceLink: EffectReplace, core.ActionDelete: EffectDelete, core.ActionRetire: EffectDelete,
 	core.ActionRelease: EffectNone, core.ActionReleaseOther: EffectNone,
 }
 
@@ -419,6 +419,8 @@ func whatOf(c core.Change) string {
 		return "a link to " + c.Target + ", which does not exist now, is replaced WITHOUT A BACKUP"
 	case core.ActionDelete:
 		return "deleted; an earlier install placed it"
+	case core.ActionRetire:
+		return "deleted after a backup: " + c.Reason
 	}
 	return "stays, and is no longer managed: " + c.Reason
 }

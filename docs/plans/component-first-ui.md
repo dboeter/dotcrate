@@ -1,4 +1,4 @@
-# Component-first review, update and install in rig-ui
+# Component-first review, update and install in dotcrate-ui
 
 Proposed design, 2026-12-12. This covers the browser interface and the
 facade changes needed to review an update before applying it. The CLI

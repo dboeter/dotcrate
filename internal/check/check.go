@@ -536,7 +536,7 @@ func lockCoherence(repoRoot string) []Finding {
 	}
 	locks, err := manifest.LoadLockNames(repoRoot)
 	if err != nil {
-		return []Finding{errorf(GateLock, manifest.LockName(repoRoot), "%v", err)}
+		return []Finding{errorf(GateLock, manifest.LockName, "%v", err)}
 	}
 	present := map[string][3]bool{}
 	for i, names := range [][]string{vend, srcs, locks} {
@@ -547,7 +547,7 @@ func lockCoherence(repoRoot string) []Finding {
 		}
 	}
 	var out []Finding
-	labels := [3]string{"upstream/", "sources.yml", manifest.LockName(repoRoot)}
+	labels := [3]string{"upstream/", "sources.yml", manifest.LockName}
 	for _, name := range slices.Sorted(maps.Keys(present)) {
 		p := present[name]
 		var have, missing []string

@@ -12,7 +12,7 @@ format, `toml`, with the same ownership semantics as `json`. Core
 decodes the file to compute the merge, and then edits only the lines of
 the keys it owns, so every other byte stays as it was. We do not add a
 JSONC format: OpenCode reads a strict `opencode.json` as well as
-`opencode.jsonc`, so rig merges into the strict file.
+`opencode.jsonc`, so DotCrate merges into the strict file.
 
 ## Contract
 
@@ -26,8 +26,8 @@ JSONC format: OpenCode reads a strict `opencode.json` as well as
   are the same for both formats. Core holds no runtime path or key name.
 - **Merge semantics.** These are unchanged: write when absent, adopt
   when equal, overwrite after a backup when the value differs and is not
-  what rig wrote (`OVERWROTE`), prune only unedited values, and remove
-  the parents rig created once they are empty (ADR 0015). Core runs one
+  what DotCrate wrote (`OVERWROTE`), prune only unedited values, and remove
+  the parents DotCrate created once they are empty (ADR 0015). Core runs one
   implementation over the decoded document for both formats.
 - **Value comparison.** Two values are equal when their decoded values
   encode to the same canonical JSON. The exception is a value that holds
@@ -47,7 +47,7 @@ JSONC format: OpenCode reads a strict `opencode.json` as well as
     dotted key relative to that table. When no such table exists, it
     goes under a new `[table]` header at the end of the file, or before
     the first header for a root key.
-  - A deleted key loses its whole line. A table header rig created goes
+  - A deleted key loses its whole line. A table header DotCrate created goes
     once its table is empty.
   - Values are written inline: basic strings, integers, floats, bools,
     dates, arrays, and inline tables for an array of tables.
@@ -72,15 +72,15 @@ JSONC format: OpenCode reads a strict `opencode.json` as well as
 - **A JSONC format for OpenCode.** Rejected for now. Keeping comments
   in JSONC needs its own in-place editor, and OpenCode also reads strict
   JSON from `opencode.json`. A user who keeps comments in
-  `opencode.jsonc` keeps that file. rig owns keys in `opencode.json`,
+  `opencode.jsonc` keeps that file. DotCrate owns keys in `opencode.json`,
   and a key that both files set takes the value of `opencode.jsonc`,
   which OpenCode loads last.
 
 ## Consequences
 
 - A TOML install changes only owned lines, so `git diff` of a tracked
-  `config.toml` shows only rig's keys.
-- New key lines follow rig's layout (`key = value`, inline values), not
+  `config.toml` shows only DotCrate's keys.
+- New key lines follow DotCrate's layout (`key = value`, inline values), not
   the user's alignment.
 - An `opencode.json` that holds comments is malformed JSON and is
   refused, as for any JSON destination.

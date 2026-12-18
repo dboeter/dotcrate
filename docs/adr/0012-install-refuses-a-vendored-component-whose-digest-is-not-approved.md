@@ -8,24 +8,24 @@ Human review of what changed in `upstream/` is the only security gate
 ([trust boundary](../architecture/vendoring-and-checks.md#trust-boundary)),
 and nothing records that the review happened or makes install wait
 for it. Today unreviewed upstream content reaches the runtimes on
-three paths: `rig lock` after a ref bump, or a `git pull` that moves
-the lock, followed by `rig install` or `rig up`; `rig add` followed by
-`rig install`; and `rig up` on a config without `downhaul.lock`, which
+three paths: `dotcrate lock` after a ref bump, or a `git pull` that moves
+the lock, followed by `dotcrate install` or `dotcrate up`; `dotcrate add` followed by
+`dotcrate install`; and `dotcrate up` on a config without `dotcrate.lock`, which
 runs lock, check and install in one command. Check is no review: its
 gates are structural, and install does not run them at all. A config
 that is not in git (ADR 0005) has no record of a review. And
-`downhaul.lock` pins one commit per source, while install reads the
+`dotcrate.lock` pins one commit per source, while install reads the
 files under `upstream/`, so a hand edit there still matches the pin.
 The content hash that
 [vendoring-and-checks.md](../architecture/vendoring-and-checks.md#known-limitations-and-deferred-work)
 defers "until such an edit slips through" is built now, because the
 paths above let unreviewed content through without any hand edit.
 
-So rig keeps an approval ledger, `downhaul.vetted`, in the config
+So DotCrate keeps an approval ledger, `dotcrate.vetted`, in the config
 directory beside the lock. Each entry approves one digest: a hash over
 the files of one vendored component as they are in `upstream/`.
-`rig vet [<origin>/<name>]` shows the operator what changed, the
-operator approves, and rig writes the entry. Install refuses a
+`dotcrate vet [<origin>/<name>]` shows the operator what changed, the
+operator approves, and DotCrate writes the entry. Install refuses a
 selected vendored component whose digest has no entry.
 
 - **The digest is the key.** It is SHA-256 over the component's files,
@@ -37,7 +37,7 @@ selected vendored component whose digest has no entry.
   Executable bits are not in it: install writes every file as 0644,
   and the bit does not survive on every platform or in an upstream
   snapshot. The entry also holds the origin, the name, the pin and the
-  date as a record; rig checks none of them. An approval therefore
+  date as a record; DotCrate checks none of them. An approval therefore
   survives a pin move that leaves the files alone, a component
   vendored from two sources is approved once, and an override rename
   changes nothing.
@@ -52,29 +52,29 @@ selected vendored component whose digest has no entry.
   source can ship its `skills/` as a link), or that holds a symlink or
   any other non-regular file, checked without following links. This
   holds approved or not, and computing the digest fails the same way,
-  so `rig vet` cannot approve such a component either. Install does
-  not run the junk gate, and rig reads some files by following links
+  so `dotcrate vet` cannot approve such a component either. Install does
+  not run the junk gate, and DotCrate reads some files by following links
   (`HOOK.md`, which becomes the hook's registration), so without this
   a link could change what installs while the digest stays the same.
-- **The ledger is a config file, like the lock, and append-only.** rig
+- **The ledger is a config file, like the lock, and append-only.** DotCrate
   writes it, and it records a decision of the operator. One line per
-  approval; rig appends and never removes or reorders. When it reads
+  approval; DotCrate appends and never removes or reorders. When it reads
   the ledger it accepts lines in any order and duplicate digests, so a
   git conflict between two machines resolves by keeping both sides. A
   missing ledger reads as empty. A line that does not parse fails the
-  read, and `check`, `vet`, `install` and `up` all refuse. rig itself
+  read, and `check`, `vet`, `install` and `up` all refuse. DotCrate itself
   needs no git for it (ADR 0005).
 - **One gate function, called on every install path.** The ledger
   reader, the digest and the gate live in a package below both
   `internal/app` and `internal/check`, so check can warn with it.
-  The CLI's install and `up` (`cmd/rig`) and the facade's run (the
+  The CLI's install and `up` (`cmd/dotcrate`) and the facade's run (the
   TUI) each call it before `core.ApplyInstall`, and a test proves all
   three refuse. Core stays free of component knowledge. If one has no
   entry, the run fails before any runtime mutation and names each such
-  component. For `rig up` the fetch before it may already have changed
+  component. For `dotcrate up` the fetch before it may already have changed
   the lock and `upstream/`; the refusal comes after that and before
   install. Plan, status, check and uninstall need no approval.
-- **`rig vet` is a config writer, in two steps**, as browse and add
+- **`dotcrate vet` is a config writer, in two steps**, as browse and add
   are in the facade. Showing a component takes the shared repo lock
   and returns its diff, findings and digest. Approving takes the
   exclusive repo lock, computes the digest again, refuses if it differs
@@ -84,7 +84,7 @@ selected vendored component whose digest has no entry.
   that component, computed fresh each time. With no argument it walks
   every selected vendored component that has no approval, one at a
   time. No flag approves a component without showing it.
-- **The diff needs an approved base.** `rig vet` finds the component
+- **The diff needs an approved base.** `dotcrate vet` finds the component
   in each kept upstream snapshot by its resolved path under
   `upstream/<source>/`, and diffs against the newest snapshot whose
   digest for that component is in the ledger. If none is, it shows the
@@ -95,13 +95,13 @@ selected vendored component whose digest has no entry.
   exist only on the machine that ran fetch
   or lock, so after a `git pull` or on a second machine the first vet
   usually shows the whole component.
-- **`rig check` warns** about each selected vendored component that has
+- **`dotcrate check` warns** about each selected vendored component that has
   no approval, so the operator learns of it before install refuses.
 
 | Store | Place | Holds | Travels with the config |
 | --- | --- | --- | --- |
-| `downhaul.lock` | config directory | the commit each source is pinned at | yes |
-| `downhaul.vetted` | config directory | the digests the operator approved | yes |
+| `dotcrate.lock` | config directory | the commit each source is pinned at | yes |
+| `dotcrate.vetted` | config directory | the digests the operator approved | yes |
 
 ## Consequences
 
@@ -120,13 +120,13 @@ selected vendored component whose digest has no entry.
   changes or is pruned while a new pin waits for review.
 - **The ledger does not stop a process on the same machine.** A
   process that can write the config directory can add a line. It can
-  also write the runtime's directories directly, so rig does not try
+  also write the runtime's directories directly, so DotCrate does not try
   to prevent this. In a synced config such a line reaches every
   machine, so read the ledger's diff before a commit.
 - **The ledger only grows.** An approval for content no longer
   vendored stays as a line. That costs bytes, not safety: a digest
   approves exact content and nothing else.
-- **`rig lock` still moves pins without an approval.** The lock says
+- **`dotcrate lock` still moves pins without an approval.** The lock says
   which commit the config tracks. The ledger says which content the
   operator accepted.
 - **`settings:` and `instructions:` are not covered.** `install.yml`
@@ -135,11 +135,11 @@ selected vendored component whose digest has no entry.
   Review it as part of the upstream diff.
 - **An existing config starts with nothing approved.** The first
   install after this ships refuses every selected vendored component
-  until `rig vet` has walked them. With many components the operator
-  is tempted to approve without reading. rig cannot prevent that; it
+  until `dotcrate vet` has walked them. With many components the operator
+  is tempted to approve without reading. DotCrate cannot prevent that; it
   only refuses to make it a single keystroke. Vetting after every
   sync keeps later diffs small.
-- **Docs to change when this is built.** `rig vet` joins the commands
+- **Docs to change when this is built.** `dotcrate vet` joins the commands
   that write config files and take the repo lock (GLOSSARY,
   architecture README, the CLI usage text). The failure matrix gains
   the install refusal, the non-regular-file refusal, the
@@ -154,9 +154,9 @@ selected vendored component whose digest has no entry.
   Every upstream commit moves the pin, so every component of a large
   repository needs a new approval on each bump, also when its files
   did not change. Rejected.
-- **Keep the ledger under `~/.downhaul/`.** Each machine then vets
+- **Keep the ledger under `~/.dotcrate/`.** Each machine then vets
   everything again, and the user cannot choose to sync it. Rejected.
-- **A sorted ledger that rig rewrites, or one file per approval.** A
+- **A sorted ledger that DotCrate rewrites, or one file per approval.** A
   sorted file still conflicts when two machines add lines at the same
   place, and rewriting it loses lines on a bad merge. One file per
   approval never conflicts, but scatters a decision record over many
@@ -169,7 +169,7 @@ selected vendored component whose digest has no entry.
   describes the complete desired state, so a skipped component is
   pruned, or core needs a new state for a destination it neither
   writes nor removes. Rejected for now.
-- **Make it a `rig check` gate only.** `rig install` does not run the
+- **Make it a `dotcrate check` gate only.** `dotcrate install` does not run the
   check gates, so the refusal belongs in install's own gate. Check
   only warns.
 - **`--allow-unvetted <name>`.** It is a second way past the review,
@@ -198,14 +198,14 @@ Deferred, not rejected:
   bidirectional controls and Unicode tag characters; long encoded
   strings; wiring facts such as a hook's event and command or an agent
   definition's tools and permission mode). They belong in the check
-  gates, where `rig check` and `rig vet` both show them, and need no
+  gates, where `dotcrate check` and `dotcrate vet` both show them, and need no
   ADR.
 - **A findings cache and rule versions.** The check gates are fast and
-  deterministic, so `rig vet` computes findings each time. A cache
+  deterministic, so `dotcrate vet` computes findings each time. A cache
   earns its place only with slow external scanners.
 - **External scanners** such as Cisco `skill-scanner` and Semgrep, run
   when on the `PATH`, offline, read as SARIF. They make findings
-  differ between machines, and rules that ship with rig need upkeep,
+  differ between machines, and rules that ship with DotCrate need upkeep,
   while findings decide nothing. Add one when the check gates miss
   something it catches.
 - A waiting period for young commits, an alert when a pinned commit is

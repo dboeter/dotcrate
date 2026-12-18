@@ -267,7 +267,7 @@ func LoadSourceNames(repoRoot string) ([]string, error) {
 // LoadLockNames returns the source names dotcrate.lock pins; a missing
 // file pins nothing.
 func LoadLockNames(repoRoot string) ([]string, error) {
-	return sourceNames(repoRoot, LockName(repoRoot))
+	return sourceNames(repoRoot, LockName)
 }
 
 // LoadLockPins returns the commit each dotcrate.lock content path pins,

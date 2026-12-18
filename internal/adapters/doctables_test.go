@@ -15,6 +15,7 @@ var guideNames = map[string]string{
 	"antigravity": "Antigravity (agy)",
 	"claude":      "Claude Code",
 	"codex":       "Codex",
+	"freehand":    "Freehand",
 	"opencode":    "OpenCode",
 	"pi":          "Pi",
 }

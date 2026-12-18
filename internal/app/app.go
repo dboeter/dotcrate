@@ -276,20 +276,7 @@ func (s *Session) BackupDir() string { return core.BackupRoot(s.home) }
 // Home is the home directory destinations live under.
 func (s *Session) Home() string { return s.home }
 
-// CheckNames refuses a config or a home that holds what the tool writes
-// under both its names, DotCrate's and rig's: using one would ignore pins,
-// approvals or ownership recorded in the other. Nothing is written first.
-func CheckNames(repoRoot, home string) error {
-	if err := manifest.CheckNames(repoRoot); err != nil {
-		return err
-	}
-	return core.CheckStateDir(home)
-}
-
 func (s *Session) withLock(acquire func(string) (func(), error), fn func() error) error {
-	if err := CheckNames(s.repo, s.home); err != nil {
-		return err
-	}
 	release, err := acquire(core.RepoLockPath(s.home, s.repo))
 	if err != nil {
 		return err

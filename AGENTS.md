@@ -22,7 +22,7 @@ instruction file, hooks, and (Claude Code) selected settings keys.
   decision.
 - `docs/releasing.md` — how a maintainer rehearses and makes a release, and how
   to update `THIRD_PARTY_NOTICES` after a dependency change.
-- `docs/adr/` — decisions. 0019 = names (DotCrate, `dotcrate`), 0001 = the older naming family (flavour on
+- `docs/adr/` — decisions. 0019 = names (DotCrate, `dotcrate`), 0001 = the naming rule (flavour on
   nouns, plain verbs on commands).
 - `docs/plans/` — designs for work not yet built.
 
@@ -30,8 +30,8 @@ instruction file, hooks, and (Claude Code) selected settings keys.
 
 - The repo holds the tool only. Personal components and manifests
   (`install.yml`, `sources.yml`, `skills/`, `hooks/`, `upstream/`) live in
-  the config directory, by default `~/.config/dotcrate`. A config that `rig` made
-  keeps its old file names (`docs/plans/dotcrate-upgrade.md`). Never add them here.
+  the config directory, by default `~/.config/dotcrate`. Never add
+  them here.
 - A config's `upstream/` is machine-managed (vendir) — never hand-edit it.
   Every transform happens at install time, never in `upstream/`.
 - Adapters plan; only `internal/core` mutates, through validated plan

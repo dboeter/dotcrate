@@ -54,7 +54,7 @@ and measure the trade.
 
 ## What this is not
 
-- Not a new command. No `rig catalog`, no `rig use`. Catalog
+- Not a new command. No `dotcrate catalog`, no `dotcrate use`. Catalog
   generation is a registered renderer behind the existing `render`
   kind; presets expand at manifest load.
 - Not a stateful mode. Nothing in the pipeline gains state; presets
@@ -97,7 +97,7 @@ description, **absolute path of the SKILL.md**:
 
 ```markdown
 - diagnosing-bugs: Diagnosis loop for hard bugs and performance
-  regressions. (/home/you/.config/rig/upstream/mattpocock-engineering/skills/diagnosing-bugs/SKILL.md)
+  regressions. (/home/you/.config/dotcrate/upstream/mattpocock-engineering/skills/diagnosing-bugs/SKILL.md)
 ```
 
 Absolute paths are why the catalogs must be generated, not
@@ -137,7 +137,7 @@ runtimes:
 ```
 
 Rules: `preset:<name>` is the only new scalar; unknown preset names
-fail `rig check`; presets expand to a literal list before planning, so
+fail `dotcrate check`; presets expand to a literal list before planning, so
 plan output, collision detection, and override semantics are
 unchanged; no preset composition (a preset may not reference another
 preset).
@@ -149,7 +149,7 @@ files are backed up and reported, never silently destroyed).
 
 ### Gates
 
-One new `rig check` gate — **catalog coherence**:
+One new `dotcrate check` gate — **catalog coherence**:
 
 - a `catalog.yml` name that does not resolve to a discovered,
   post-override installed skill **fails** (stale taxonomy entry);
@@ -215,7 +215,7 @@ Post-v1 increment, ordered:
 3. **Preset expansion** in manifest load + unknown-preset check test.
 4. **Flip claude to a preset** in `install.yml` (the behavioral
    change; separate commit, reviewed as a diff — prune output
-   inspected via `rig install --dry-run` first).
+   inspected via `dotcrate install --dry-run` first).
 
 No step touches core policy; steps 1–3 reuse `render`, the registry,
 and manifest load.
@@ -223,16 +223,16 @@ and manifest load.
 ## Rejected alternatives
 
 - **Profile presets (`runtimes.claude.profile: minimal | standard |
-  all`) + stateful `rig use <profile>`** — a second selection axis
+  all`) + stateful `dotcrate use <profile>`** — a second selection axis
   (what does `profile: standard` plus a skills list mean?) and the
   pipeline's first stateful verb. Presets are include lists with
   names; expansion is visible in plan output.
-- **`rig catalog` command** — duplicates the existing shared
+- **`dotcrate catalog` command** — duplicates the existing shared
   skill-index render; generation is a renderer, not a stage.
 - **Router-only installation as the default** — measured above; it
   taxes every request, including the frequent ones, and the dispatch
   reads accumulate past the flat baseline within a working session.
-- **Catalog in `~/.downhaul/`** — a new machine-local artifact
+- **Catalog in `~/.dotcrate/`** — a new machine-local artifact
   outside the install-state contract. Catalogs are rendered
   destinations like any other, owned by adapters, tracked in install
   state, pruned by the normal path.

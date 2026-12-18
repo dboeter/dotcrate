@@ -120,7 +120,7 @@ type ImportTarget struct {
 	// DeadLinks are links that lead to nothing; a file replaces each,
 	// without a backup, so only the preview keeps where it led.
 	DeadLinks []ImportLink
-	Deleted   []string // placed by an earlier install; deleted without a backup
+	Deleted   []string // placed by an earlier install; backed up first only when edited since
 	Released  []string // placed by one and edited since: backed up, kept, no longer managed
 	Kept      []string // not DotCrate's, before and after
 }

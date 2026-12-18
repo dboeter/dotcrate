@@ -1,4 +1,4 @@
-# GPUI as an alternative frontend for rig-ui
+# GPUI as an alternative frontend for dotcrate-ui
 
 > **Status:** Research note, 2026-11-17. Not a plan and not authority.
 > [gui.md](../architecture/gui.md) and the ADRs remain authority
@@ -14,14 +14,14 @@
 > **Verification:** The crates.io version and the state of Zed issue
 > #66275 were checked directly (crates.io API, `gh issue view`). Other
 > GPUI claims come from third-party pages and are marked unverified.
-> Downhaul claims were checked against this repo. No GPUI code was
+> DotCrate claims were checked against this repo. No GPUI code was
 > built or run.
 
 ## Conclusion
 
-GPUI does not fit `rig-ui` now. The reason is not speed or looks. It
+GPUI does not fit `dotcrate-ui` now. The reason is not speed or looks. It
 conflicts with three things the repo has already decided: the facade is
-a Go package that no other language can call in-process, `rig-ui`
+a Go package that no other language can call in-process, `dotcrate-ui`
 installs with `go install` only (ADR 0013), and a desktop wrapper is
 out of scope for the GUI. GPUI's release state adds a fourth, smaller
 cost. If the goal is a native window without Node, a Go-native toolkit
@@ -37,7 +37,7 @@ a Go process that holds the session. Three bridges are possible:
 | Bridge | Kept from gui.md | Removed |
 | --- | --- | --- |
 | The planned HTTP API on 127.0.0.1, with GPUI as the client | G3 (jobs, admission), G6, G7 (API types and golden test) | Almost nothing. G4 (launch token, two secrets, `Host` and `Origin` checks) stays, because any browser on the machine can still reach the port. |
-| `rig-ui` speaks JSON over stdin and stdout, started by the GPUI app as a child process | G3, G6, G7 | Most of G4: no port, no token, no browser threat model. |
+| `dotcrate-ui` speaks JSON over stdin and stdout, started by the GPUI app as a child process | G3, G6, G7 | Most of G4: no port, no token, no browser threat model. |
 | Go built as a C shared library (cgo `c-shared`) and linked into the Rust binary | Little | Every facade call becomes hand-written FFI, and two runtimes share one process. Not worth it. |
 
 Each bridge keeps a Go server and adds a complete Rust program on top.
@@ -47,7 +47,7 @@ language.
 ## Conflicts with accepted decisions
 
 - **ADR 0013.** The built frontend is committed so that
-  `go install github.com/dboeter/downhaul/cmd/rig-ui@latest` works, and
+  `go install github.com/dboeter/dotcrate/cmd/dotcrate-ui@latest` works, and
   the ADR rejects prebuilt binaries because the repository has no
   release infrastructure. `go install` cannot build a Rust binary. A
   GPUI frontend means either asking users to install cargo and the
@@ -97,7 +97,7 @@ in WSL2.
 ## Option to research next
 
 A Go-native toolkit (for example Gio or Fyne) could import
-`internal/app` directly from `cmd/rig-ui`. That removes the HTTP API,
+`internal/app` directly from `cmd/dotcrate-ui`. That removes the HTTP API,
 the job protocol over the network, G4 and G7. It does not keep
 `go install` free: both toolkits need cgo and window-system headers
 on Linux. See [go-native-gui-toolkits.md](go-native-gui-toolkits.md).

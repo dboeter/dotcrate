@@ -87,7 +87,7 @@ func (s *Session) BrowseSource(ctx context.Context, source string) (BrowseView, 
 		p, ok := s.pins["upstream/"+e.ContentPath]
 		switch {
 		case !ok || p == "":
-			return BrowseView{}, fmt.Errorf("upstream/%s has no pin in %s; run dotcrate update first", e.ContentPath, manifest.LockName(s.repo))
+			return BrowseView{}, fmt.Errorf("upstream/%s has no pin in %s; run dotcrate update first", e.ContentPath, manifest.LockName)
 		case pin != "" && p != pin:
 			return BrowseView{}, fmt.Errorf("the entries of %s are pinned at different commits; run dotcrate update first", source)
 		}
@@ -331,7 +331,7 @@ func (s *Session) add(ctx context.Context, commit string, p addPlan, rep *Report
 	if disk, err := manifest.LoadLockPins(s.repo); err != nil {
 		return err
 	} else if !maps.Equal(disk, s.pins) {
-		return fmt.Errorf("%s: %w", manifest.LockName(s.repo), ErrChangedOnDisk)
+		return fmt.Errorf("%s: %w", manifest.LockName, ErrChangedOnDisk)
 	}
 	origins := map[string]bool{}
 	for cp := range p.hosted {
@@ -350,7 +350,7 @@ func (s *Session) add(ctx context.Context, commit string, p addPlan, rep *Report
 	// fetch is vendir --locked: every source already declared needs a pin
 	for _, src := range s.sources {
 		if _, ok := s.pins["upstream/"+src.ContentPath]; !ok {
-			return fmt.Errorf("source %s has no pin in %s; run dotcrate update first", src.Name, manifest.LockName(s.repo))
+			return fmt.Errorf("source %s has no pin in %s; run dotcrate update first", src.Name, manifest.LockName)
 		}
 	}
 	nextSrc, nextLock := origSrc, origLock

@@ -13,7 +13,7 @@
 
 **Your agent config in one place, installed into the runtimes you use.**
 
-Coding runtimes like Claude Code, Codex, Antigravity, OpenCode and Pi get better with
+Coding runtimes like Claude Code, Codex, Antigravity, OpenCode, Pi and Freehand get better with
 good skills, agent definitions, instructions and hooks. Over time those
 pile up: some you wrote, some you copied from other people, each tool
 with its own folder. DotCrate gives that setup a home. You keep it in
@@ -77,10 +77,6 @@ Prefer a screen to commands? Run `dotcrate` on its own for the
 terminal interface, or `dotcrate-ui` for one in your browser. A release
 holds both programs; with Go, install
 `github.com/dboeter/dotcrate/cmd/dotcrate-ui@latest` as well.
-
-Did you use this tool as Downhaul, with the command `rig`? Install
-`dotcrate` and carry on: it uses your existing setup where it is
-([Coming from rig](docs/guide.md#coming-from-rig)).
 
 The [user guide](docs/guide.md) covers every command, the layout of the
 config directory, the security model, and which runtimes take which

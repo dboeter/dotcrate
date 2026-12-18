@@ -1,8 +1,8 @@
-# Comprehensive Research Study: AI Coding Agent Adapters for Downhaul
+# Comprehensive Research Study: AI Coding Agent Adapters for DotCrate
 
 > **Document Status:** Survey — partially verified. See §0.  
-> **Target System:** Downhaul (`rig` CLI in Go)  
-> **Author:** Primary Research Subagent for Downhaul  
+> **Target System:** DotCrate (`dotcrate` CLI in Go)  
+> **Author:** Primary Research Subagent for DotCrate  
 > **Date:** September 2026 (reviewed 2026-09-06)  
 
 ## 0. Verification Status
@@ -44,9 +44,9 @@ claims above. It does not by itself substantiate any individual assertion.
    - [3.9 Continue.dev](#39-continuedev)
    - [3.10 OpenHands (formerly OpenDevin)](#310-openhands-formerly-opendevin)
    - [3.11 Aider](#311-aider)
-4. [Cross-Agent Synthesis & Architectural Implications for Downhaul](#4-cross-agent-synthesis--architectural-implications-for-downhaul)
+4. [Cross-Agent Synthesis & Architectural Implications for DotCrate](#4-cross-agent-synthesis--architectural-implications-for-dotcrate)
    - [4.1 Component Distribution Patterns](#41-component-distribution-patterns)
-   - [4.2 Downhaul Renderer Taxonomy](#42-downhaul-renderer-taxonomy)
+   - [4.2 DotCrate Renderer Taxonomy](#42-dotcrate-renderer-taxonomy)
    - [4.3 Planned Target Paths Directory](#43-planned-target-paths-directory)
    - [4.4 Phased Adapter Implementation Roadmap](#44-phased-adapter-implementation-roadmap)
 5. [Primary Source Citations & References](#5-primary-source-citations--references)
@@ -55,9 +55,9 @@ claims above. It does not by itself substantiate any individual assertion.
 
 ## 1. Executive Summary & Cross-Agent Matrix
 
-Downhaul is a personal agent-configuration monorepo (implemented in Go) where the `rig` CLI compiles declarative plans of filesystem operations and installs configuration—skills, rules, MCP servers, subagents, and hooks—into multiple AI coding agent runtimes. Downhaul v1 implemented adapters for **Anthropic Claude Code** and **OpenAI Codex CLI** for skills using an identity-copy install model.
+DotCrate is a personal agent-configuration monorepo (implemented in Go) where the `dotcrate` CLI compiles declarative plans of filesystem operations and installs configuration—skills, rules, MCP servers, subagents, and hooks—into multiple AI coding agent runtimes. DotCrate v1 implemented adapters for **Anthropic Claude Code** and **OpenAI Codex CLI** for skills using an identity-copy install model.
 
-To expand Downhaul into a universal agent configuration hub, this research study conducts an exhaustive, primary-source-backed investigation across eleven major coding agent runtimes.
+To expand DotCrate into a universal agent configuration hub, this research study conducts an exhaustive, primary-source-backed investigation across eleven major coding agent runtimes.
 
 ### Comparative Runtime Capabilities Matrix
 
@@ -232,8 +232,8 @@ allowed-tools: Read Grep Bash
   - Contract: Shell script receives JSON payload on `stdin` (`stepIdx`, `toolCall`, `args`) and exits with `0` (allow), `2` (block/deny), or returns JSON decision.
 - **Custom Slash Commands:** Stored in `.claude/commands/<command>.md` or `~/.claude/commands/<command>.md`. Arguments captured via `$ARGUMENTS`. (Anthropic officially marks commands as legacy in favor of Skills).
 
-#### G. Downhaul Adapter Architecture Implications
-- **Downhaul Adapter Name:** `claude` (exists in v1 for skills).
+#### G. DotCrate Adapter Architecture Implications
+- **DotCrate Adapter Name:** `claude` (exists in v1 for skills).
 - **Target Paths:**
   - Skills: `~/.claude/skills/<installed-name>/` (Managed via `identity` renderer).
   - Instructions: `.claude/CLAUDE.md` or root `CLAUDE.md` containing `@AGENTS.md`.
@@ -322,7 +322,7 @@ metadata:
   (`codex features list`), and the hook schema carries `SubagentStart` / `SubagentStop`
   events, so delegation is real. `codex agents` is *not* a profile-management command —
   it browses live agent sessions on the local app-server daemon.
-- **Adapter consequence:** Downhaul needs **no separate subagent component** for `codex`.
+- **Adapter consequence:** DotCrate needs **no separate subagent component** for `codex`.
   Installing a skill directory carries its agent definition along with it. The existing
   `identity` renderer already covers it.
 - **Note:** the literal `.codex/agents` does appear in the binary's path-string table
@@ -397,13 +397,13 @@ metadata:
   handler. So an unchanged handler that moves to another index needs approval again,
   and a changed one shows as modified.
   **Adapter consequence:** writing `hooks.json` is not sufficient — an installed hook stays
-  inert until the user approves it interactively, or until Downhaul also computes the hash
-  and writes `[hooks.state]` into `config.toml`. The latter is Downhaul forging a security
-  approval on the user's behalf and should not be done silently. Plan for `rig install` to
+  inert until the user approves it interactively, or until DotCrate also computes the hash
+  and writes `[hooks.state]` into `config.toml`. The latter is DotCrate forging a security
+  approval on the user's behalf and should not be done silently. Plan for `dotcrate install` to
   place `hooks.json` and then *tell the user* to approve on next `codex` launch.
 
-#### G. Downhaul Adapter Architecture Implications
-- **Downhaul Adapter Name:** `codex` (exists in v1 for skills).
+#### G. DotCrate Adapter Architecture Implications
+- **DotCrate Adapter Name:** `codex` (exists in v1 for skills).
 - **Target Paths:**
   - Skills: `~/.codex/skills/<installed-name>/` — **verified**, this is what v1 already does.
     `.agents/skills/<installed-name>/` (workspace) is *plausible* — the literal `.agents/skills`
@@ -421,13 +421,13 @@ metadata:
 #### H. Mechanisms This Document Originally Missed
 Found during the 2026-09-06 verification pass. All are live in 0.153.4 and all bear on adapter design.
 
-| Mechanism | Location | Why it matters to Downhaul |
+| Mechanism | Location | Why it matters to DotCrate |
 | :--- | :--- | :--- |
 | **Feature flags** | `[features]` in `config.toml`; `codex features list\|enable\|disable` | `hooks`, `memories`, `plugins`, `multi_agent` are all gated. Installing a component whose feature is off is a silent no-op. |
-| **Plugins** | `~/.codex/plugins/`, `[plugins."<name>@<marketplace>"] enabled` in `config.toml`; `codex plugin add\|list\|marketplace\|remove` | A rival distribution channel bundling skills + agents. Downhaul-installed and plugin-installed skills can collide by name. |
+| **Plugins** | `~/.codex/plugins/`, `[plugins."<name>@<marketplace>"] enabled` in `config.toml`; `codex plugin add\|list\|marketplace\|remove` | A rival distribution channel bundling skills + agents. DotCrate-installed and plugin-installed skills can collide by name. |
 | **Prefix rules** | `~/.codex/rules/*.rules` | A permission DSL, **not** markdown prose rules: `prefix_rule(pattern=["rtk","git","worktree"], decision="allow")`. Distinct from `AGENTS.md`; would need its own renderer if ever managed. |
 | **Project trust** | `[projects."<abs path>"] trust_level = "trusted"` in `config.toml` | Workspace-scoped config is gated on a trust grant that only the user can give. |
-| **Host skill discovery** | `ext/skills/src/host_roots.rs`; feature `skip_host_skill_discovery` | Codex reads *other* runtimes' skill roots. Exact roots unconfirmed, but if it reads `~/.claude/skills/`, a Downhaul install into both targets double-registers the same skill. Confirm before adding a second destination. |
+| **Host skill discovery** | `ext/skills/src/host_roots.rs`; feature `skip_host_skill_discovery` | Codex reads *other* runtimes' skill roots. Exact roots unconfirmed, but if it reads `~/.claude/skills/`, a DotCrate install into both targets double-registers the same skill. Confirm before adding a second destination. |
 
 ---
 
@@ -535,8 +535,8 @@ description: Validates internal gRPC and REST endpoints against API governance g
     - `Stop`: `{"decision": "continue", "reason": "..."}`.
 - **Plugins:** Packaged in `.agents/plugins/<name>/plugin.json`, bundling skills, rules, hooks, and MCP servers.
 
-#### G. Downhaul Adapter Architecture Implications
-- **Downhaul Adapter Name:** `antigravity` (or `gemini`).
+#### G. DotCrate Adapter Architecture Implications
+- **DotCrate Adapter Name:** `antigravity` (or `gemini`).
 - **Target Paths:**
   - Skills: `.agents/skills/<installed-name>/` (workspace) or `~/.gemini/config/skills/<installed-name>/` (global).
   - Rules: `AGENTS.md` / `GEMINI.md` placed in the directory the rule should scope to. No global rules directory exists; global scope is only reachable via a plugin's `rules/AGENTS.md`.
@@ -620,8 +620,8 @@ alwaysApply: false
 - **Legacy Commands:** `.cursor/commands/` (deprecated; replaced by Skills and `/migrate-to-skills`).
 - **Hooks:** Cursor does not provide arbitrary shell hook execution files; tool execution boundaries are enforced via permission dialogs and rule constraints.
 
-#### G. Downhaul Adapter Architecture Implications
-- **Downhaul Adapter Name:** `cursor`.
+#### G. DotCrate Adapter Architecture Implications
+- **DotCrate Adapter Name:** `cursor`.
 - **Target Paths:**
   - Skills: `.cursor/skills/<installed-name>/` (or leverage cross-tool compatibility via `.claude/skills/`).
   - Rules: `.cursor/rules/<name>.mdc`. Requires an **MDC template renderer** to generate YAML frontmatter with `alwaysApply: true` or appropriate `globs`.
@@ -675,8 +675,8 @@ Windsurf is an AI-native IDE built by Codeium (now part of Cognition / Devin eco
 - Slash commands are created directly from `.windsurf/workflows/`.
 - Execution governance: Configurable auto-execution modes (Disabled, Allowlist Only, Auto, Turbo).
 
-#### G. Downhaul Adapter Architecture Implications
-- **Downhaul Adapter Name:** `windsurf`.
+#### G. DotCrate Adapter Architecture Implications
+- **DotCrate Adapter Name:** `windsurf`.
 - **Target Paths:**
   - Rules: `.windsurfrules` (root) or `.windsurf/rules/<name>.md`.
   - Skills $\to$ Workflows: `.windsurf/workflows/<name>.md` (workspace) or `~/.codeium/windsurf/workflows/<name>.md` (global). Requires a **Workflow template renderer** converting `SKILL.md` procedures into Cascade workflow format.
@@ -751,8 +751,8 @@ Audit the current project for OWASP Top 10 vulnerabilities...
 - Custom slash commands defined via `.github/prompts/*.prompt.md`.
 - Scaffolding: `/init` command scans the repository and drafts initial instruction configurations.
 
-#### G. Downhaul Adapter Architecture Implications
-- **Downhaul Adapter Name:** `copilot`.
+#### G. DotCrate Adapter Architecture Implications
+- **DotCrate Adapter Name:** `copilot`.
 - **Target Paths:**
   - Instructions: `.github/copilot-instructions.md` or `.github/instructions/<name>.instructions.md`.
   - Prompts: `.github/prompts/<name>.prompt.md`. Requires a **Prompt markdown renderer**.
@@ -819,8 +819,8 @@ Cline (formerly Claude-Dev) and its community forks (notably Roo Code, prior to 
 #### F. Hooks & Custom Commands
 - Governed via interactive UI permission dialogs; no raw shell hook files.
 
-#### G. Downhaul Adapter Architecture Implications
-- **Downhaul Adapter Name:** `cline`.
+#### G. DotCrate Adapter Architecture Implications
+- **DotCrate Adapter Name:** `cline`.
 - **Target Paths:**
   - Rules / Skills: `.clinerules/<installed-name>.md` (workspace) or `~/Cline/Rules/<installed-name>.md` (global). Managed via `identity` renderer.
   - MCP: `~/.cline/data/settings/cline_mcp_settings.json`. Requires **JSON merge renderer**.
@@ -884,8 +884,8 @@ parameters:
 #### F. Hooks & Custom Commands
 - Tool permissions managed via `~/.config/goose/permission.yaml`.
 
-#### G. Downhaul Adapter Architecture Implications
-- **Downhaul Adapter Name:** `goose`.
+#### G. DotCrate Adapter Architecture Implications
+- **DotCrate Adapter Name:** `goose`.
 - **Target Paths:**
   - Instructions: `.goosehints` or `AGENTS.md`. Identity renderer.
   - Skills $\to$ Recipes: `~/.config/goose/recipes/<name>.yaml`. Requires a **Recipe YAML template renderer** mapping `SKILL.md` markdown steps into a Goose recipe.
@@ -935,8 +935,8 @@ Refactor the selected code according to these principles:
 #### F. Hooks & Custom Commands
 - Slash commands registered via `.prompt` files.
 
-#### G. Downhaul Adapter Architecture Implications
-- **Downhaul Adapter Name:** `continue`.
+#### G. DotCrate Adapter Architecture Implications
+- **DotCrate Adapter Name:** `continue`.
 - **Target Paths:**
   - Rules: `.continue/rules/<name>.md`. Identity renderer.
   - Skills $\to$ Prompts: `.prompts/<name>.prompt`. Requires a **Prompt frontmatter renderer** (`invokable: true`).
@@ -985,8 +985,8 @@ type: repo_knowledge
 #### F. Hooks & Custom Commands
 - Sandboxed bash executions.
 
-#### G. Downhaul Adapter Architecture Implications
-- **Downhaul Adapter Name:** `openhands`.
+#### G. DotCrate Adapter Architecture Implications
+- **DotCrate Adapter Name:** `openhands`.
 - **Target Paths:**
   - Instructions: `AGENTS.md` (repository root). Identity renderer.
   - Skills: `.agents/skills/<name>/` (direct pass-through, identical to Antigravity and Codex!).
@@ -1024,15 +1024,15 @@ Aider is a popular, terminal-based AI pair programming tool created by Paul Gaut
 - **Test Hook:** `--test-cmd <command>` (automatically runs test suite after changes).
 - **In-Session Command:** `/run <command>`.
 
-#### G. Downhaul Adapter Architecture Implications
-- **Downhaul Adapter Name:** `aider`.
+#### G. DotCrate Adapter Architecture Implications
+- **DotCrate Adapter Name:** `aider`.
 - **Target Paths:**
   - Conventions / Rules: `CONVENTIONS.md` or `AGENTS.md` at project root. Managed via `identity` renderer.
   - Configuration: `.aider.conf.yml`. Managed via **YAML merge or seed renderer** (configuring `read: [AGENTS.md]`, `--architect: true`, and test/lint commands).
 
 ---
 
-## 4. Cross-Agent Synthesis & Architectural Implications for Downhaul
+## 4. Cross-Agent Synthesis & Architectural Implications for DotCrate
 
 ### 4.1 Component Distribution Patterns
 
@@ -1040,11 +1040,11 @@ Analyzing all eleven runtimes reveals clear architectural convergence alongside 
 
 ```mermaid
 graph TD
-    Downhaul[Downhaul Monorepo / rig CLI] --> Skills[Skills & Runbooks]
-    Downhaul --> Rules[Rules & Context]
-    Downhaul --> MCP[MCP Server Configs]
-    Downhaul --> Subagents[Subagent Profiles]
-    Downhaul --> Hooks[Lifecycle Hooks]
+    dotcrate[dotcrate Monorepo / dotcrate CLI] --> Skills[Skills & Runbooks]
+    dotcrate --> Rules[Rules & Context]
+    dotcrate --> MCP[MCP Server Configs]
+    dotcrate --> Subagents[Subagent Profiles]
+    dotcrate --> Hooks[Lifecycle Hooks]
 
     Skills -->|Identity Pass-Through| NativeSkills[Antigravity, Claude Code, Codex, Cursor, OpenHands]
     Skills -->|Template Render| AltSkills[Windsurf Workflows, Continue Prompts, Goose Recipes]
@@ -1059,19 +1059,19 @@ graph TD
 ```
 
 1. **The Convergence on `agentskills.io`:**
-   Five major runtimes (**Claude Code, Codex, Antigravity, Cursor, OpenHands**) share or read the standard directory structure: `skills/<name>/SKILL.md` with `name` and `description` YAML frontmatter. This allows Downhaul to use the **`identity` renderer** across all five runtimes without modifying skill bytes!
+   Five major runtimes (**Claude Code, Codex, Antigravity, Cursor, OpenHands**) share or read the standard directory structure: `skills/<name>/SKILL.md` with `name` and `description` YAML frontmatter. This allows DotCrate to use the **`identity` renderer** across all five runtimes without modifying skill bytes!
 2. **The `AGENTS.md` Baseline:**
    **Codex, Antigravity, OpenHands, GitHub Copilot, Cline, and Goose** natively parse `AGENTS.md`. For **Claude Code**, an `@AGENTS.md` import or symlink bridges compatibility. For **Cursor**, an `.mdc` rule wrapping or symlink achieves parity. For **Aider**, `.aider.conf.yml` specifying `read: [AGENTS.md]` achieves parity.
 3. **The MCP Configuration Fragmentation:**
-   While the schema `{"mcpServers": { ... }}` is nearly universal, configuration locations vary across eleven separate files. Downhaul must implement structured JSON, YAML, and TOML merger renderers to maintain user state alongside managed MCP server definitions.
+   While the schema `{"mcpServers": { ... }}` is nearly universal, configuration locations vary across eleven separate files. DotCrate must implement structured JSON, YAML, and TOML merger renderers to maintain user state alongside managed MCP server definitions.
 4. **Lifecycle Hooks Homology:**
    Claude Code, OpenAI Codex, and Google Antigravity share identical conceptual hook structures: `PreToolUse`, `PostToolUse`, `SessionStart`, and `Stop`, with tool regex matchers and stdin/stdout JSON payloads.
 
 ---
 
-### 4.2 Downhaul Renderer Taxonomy
+### 4.2 DotCrate Renderer Taxonomy
 
-In Downhaul's architecture, an adapter **never mutates the filesystem**; it solely returns
+In DotCrate's architecture, an adapter **never mutates the filesystem**; it solely returns
 declarative plan records. `plan.Record` (`internal/plan/plan.go:20`) has **six** fields:
 
 ```go
@@ -1089,7 +1089,7 @@ type Record struct {
 for error messages and diffing; `Renderer` is a real field and is the field this whole
 section is about. An earlier draft quoted `Line()` as if it were the record.
 
-To support all eleven runtimes, Downhaul needs the following registered renderers:
+To support all eleven runtimes, DotCrate needs the following registered renderers:
 
 | Renderer ID | Purpose | Target Files |
 | :--- | :--- | :--- |
@@ -1126,9 +1126,9 @@ What remains is drift detection. `internal/core/core.go:460` re-renders the reco
 byte-compares the result against the destination to classify `OK` / `Drifted` /
 `Missing`. Rendering a merge reads the destination, so any hand-edit to the user's own
 `mcp.json` changes the expected bytes along with the actual ones: status can no longer
-tell a user edit from a clobbered Downhaul key, and `install` would overwrite whatever
+tell a user edit from a clobbered DotCrate key, and `install` would overwrite whatever
 the merge decides. A merge needs its own drift rule — e.g. a third `Kind` alongside
-`render` / `seed` that subset-matches Downhaul-owned keys rather than whole files.
+`render` / `seed` that subset-matches DotCrate-owned keys rather than whole files.
 Decide that rule before scheduling.
 
 **Blocker B — five adapters claim the same `AGENTS.md` destination.**
@@ -1148,7 +1148,7 @@ already exists in `plan.Record` and is the obvious home for it.
 
 ### 4.3 Planned Target Paths Directory
 
-For each agent, the table below lists the canonical filesystem targets for Downhaul
+For each agent, the table below lists the canonical filesystem targets for DotCrate
 configuration placement.
 
 **Scope caveat:** v1 plans **global scope only**. `internal/adapters/claude.go` and
@@ -1231,7 +1231,7 @@ confirms is correct and complete: skill directories are discovered by placement 
 a skill's subagent (`agents/openai.yaml`) is copied along with it by `identity`. No further
 work is needed for Codex skills. Codex hooks, MCP, and skill toggles are all Phase 3 and
 all sit behind Blocker A; Codex hooks additionally require a user-side hash approval that
-Downhaul should not forge (§3.2 F).
+DotCrate should not forge (§3.2 F).
 
 #### Phase 2: Instruction Files & Rule Synthesizers
 - **Runtimes:** `claude` (`CLAUDE.md`), `cursor` (`.mdc`), `copilot` (`copilot-instructions.md`, `.prompt.md`), `cline` (`.clinerules`), `aider` (`CONVENTIONS.md`).
@@ -1240,11 +1240,11 @@ Downhaul should not forge (§3.2 F).
 #### Phase 3: Structured Configuration & MCP Mergers
 - **Blocked on a core change. Not schedulable as written — see Blocker A in §4.2.**
 - **Prerequisite:** decide the merge drift rule (e.g. a third `Kind` with subset-match
-  on Downhaul-owned keys); `Renderer` already takes the destination. Then re-estimate.
+  on DotCrate-owned keys); `Renderer` already takes the destination. Then re-estimate.
 - **Runtimes:** all runtimes configuring MCP and settings (`~/.claude.json`, `.cursor/mcp.json`, `mcp_config.json`, `config.toml`, `config.yaml`, `cline_mcp_settings.json`).
 - **Renderers Added:** `json-merge`, `toml-merge`, `yaml-merge`.
-- **Policy:** preserve user-declared keys and secrets while tracking Downhaul-managed
-  server keys. Note that `~/.downhaul/state.json` does not exist in v1; introducing
+- **Policy:** preserve user-declared keys and secrets while tracking DotCrate-managed
+  server keys. Note that `~/.dotcrate/state.json` does not exist in v1; introducing
   out-of-band hash state is itself a design decision, not an implementation detail.
 
 #### Phase 4: Workflow & Recipe Translators — deferred

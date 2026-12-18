@@ -74,8 +74,8 @@ func TestRepoLocksAreSeparatePerConfig(t *testing.T) {
 	})
 }
 
-// A config reached through a symlink is the same config: two rigs on it
-// must contend for one lock.
+// A config reached through a symlink is the same config: two dotcrate
+// processes on it must contend for one lock.
 func TestRepoLockFollowsSymlinks(t *testing.T) {
 	cfg, home := minimalRepo(t)
 	link := filepath.Join(t.TempDir(), "link")

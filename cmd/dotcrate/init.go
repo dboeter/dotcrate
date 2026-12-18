@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/dboeter/dotcrate/internal/adapters"
@@ -17,15 +16,15 @@ import (
 //go:embed scaffold/sources.yml
 var sourcesYML string
 
-// configPaths and manifest.MachineFiles mark a directory that already holds a config; init
+// configPaths mark a directory that already holds a config; init
 // refuses to write into one.
-var configPaths = []string{"skills", "agents", "hooks", "upstream", "sources.yml", "install.yml"}
+var configPaths = []string{"skills", "agents", "hooks", "upstream", "sources.yml", "install.yml", manifest.LockName, manifest.LedgerName}
 
 // initRepo scaffolds the smallest config `dotcrate install` accepts in dir: it
 // installs nothing until the user adds a component or a source.
 func initRepo(dir, home string) error {
 	var present []string
-	for _, p := range slices.Concat(configPaths, manifest.MachineFiles) {
+	for _, p := range configPaths {
 		if _, err := os.Lstat(filepath.Join(dir, p)); err == nil {
 			present = append(present, p)
 		} else if !errors.Is(err, os.ErrNotExist) {

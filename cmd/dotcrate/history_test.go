@@ -18,12 +18,14 @@ import (
 )
 
 // dotcrate update records its outcome with the reason, and dotcrate
-// history shows it. On a rig installation the record goes beside rig's
-// own and changes no file an old rig reads.
-func TestCLIUpdateIsRecordedBesideALegacyInstallation(t *testing.T) {
-	cfg, home := legacyInstall(t)
+// history shows it. A failed update changes no other file.
+func TestCLIUpdateIsRecorded(t *testing.T) {
+	home := t.TempDir()
+	repo := filepath.Join(home, "cfg")
 	run := asUser(t, home) // no vendir on PATH: the sync fails
-	t.Setenv("DOTCRATE_CONFIG", cfg.RepoRoot)
+	t.Setenv("DOTCRATE_CONFIG", repo)
+	write(t, filepath.Join(repo, "sources.yml"), "apiVersion: vendir.k14s.io/v1alpha1\nkind: Config\ndirectories:\n  - path: upstream\n    contents:\n      - path: acme\n        git: {url: \"https://example.com/acme.git\", ref: main}\n")
+	write(t, filepath.Join(repo, "dotcrate.lock"), "apiVersion: vendir.k14s.io/v1alpha1\nkind: LockConfig\ndirectories:\n  - path: upstream\n    contents:\n      - path: acme\n        git: {sha: "+strings.Repeat("a", 40)+"}\n")
 	before := homeFiles(t, home)
 	if _, err := run("update", "--note", "newer\nskills"); err == nil {
 		t.Fatal("update without vendir succeeded")
@@ -31,16 +33,13 @@ func TestCLIUpdateIsRecordedBesideALegacyInstallation(t *testing.T) {
 	after := homeFiles(t, home)
 	added := 0
 	for rel := range after {
-		if strings.HasPrefix(rel, ".downhaul/source-history/") {
+		if strings.HasPrefix(rel, ".dotcrate/source-history/") {
 			added++
 			delete(after, rel)
 		}
 	}
 	if added != 1 || !maps.Equal(before, after) {
-		t.Errorf("%d history files; the files rig reads are unchanged: %v", added, maps.Equal(before, after))
-	}
-	if exists(filepath.Join(home, ".dotcrate")) {
-		t.Error("the history made a second state directory")
+		t.Errorf("%d history files; the other files are unchanged: %v", added, maps.Equal(before, after))
 	}
 	out, err := run("history")
 	if err != nil || !strings.Contains(out, "update failed") || !strings.Contains(out, `reason: newer\nskills`) || !strings.Contains(out, "pin unchanged") || !strings.Contains(out, "vendir") {

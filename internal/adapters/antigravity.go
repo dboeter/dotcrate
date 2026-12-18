@@ -59,8 +59,8 @@ const agyRuleLimit = 24000
 // reads ~/.gemini/skills (shared with the deprecated Gemini CLI) and
 // ~/.gemini/antigravity-cli/skills (CLI only); this root also serves
 // the Antigravity app. The instructions file installs as the always-on
-// rule ~/.gemini/config/rules/rig.md, a file dotcrate owns whole, never the
-// user's ~/.gemini/AGENTS.md. Hook components install into
+// rule ~/.gemini/config/rules/dotcrate.md, a file dotcrate owns whole, never
+// the user's ~/.gemini/AGENTS.md. Hook components install into
 // ~/.gemini/config/hooks/<name>/ and register in hooks.json, one named
 // group per hook, so groups other tools wrote stay untouched. An agent
 // definition installs as ~/.gemini/config/agents/<installed name>/agent.md,
@@ -87,12 +87,12 @@ func antigravityDestinations(home string) destinations {
 		agentTranslate:       translateAntigravityAgent,
 		hooks:                &agyHooks,
 		hooksFile:            filepath.Join(root, "hooks.json"),
-		instructions:         filepath.Join(root, "rules", "rig.md"),
-		instructionsRenderer: "antigravity-rule", instructionsTranslated: true,
+		instructions:         filepath.Join(root, "rules", "dotcrate.md"),
+		instructionsRenderer: "antigravity-rule", instructionsTranslated: true, instructionsSupersede: true,
 		settings:    filepath.Join(home, ".gemini", "antigravity-cli", "settings.json"),
 		machineKeys: []string{"trustedWorkspaces", "gcp"},
 		unsupported: []unsupportedFile{{LocationInstructions, filepath.Join(home, ".gemini", "AGENTS.md"),
-			"DotCrate installs instructions as the rule config/rules/rig.md, never in this file"}},
+			"DotCrate installs instructions as the rule config/rules/dotcrate.md, never in this file"}},
 	}
 }
 

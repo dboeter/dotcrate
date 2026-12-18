@@ -86,7 +86,7 @@ func TestImportListsAndPreviewsWithoutWriting(t *testing.T) {
 		"copy " + filepath.Join(source, "ref", "form.md") + " -> " + filepath.Join(dest, "ref", "form.md"),
 		source + ": taken over",
 		filepath.Join(home, ".codex", "skills", "tidy") + ": created",
-		"antigravity, opencode, pi: install.yml does not select it there",
+		"antigravity, freehand, opencode, pi: install.yml does not select it there",
 		"before an install: delete " + dest,
 	} {
 		if !strings.Contains(out, want) {

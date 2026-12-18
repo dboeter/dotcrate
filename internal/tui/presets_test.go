@@ -108,7 +108,7 @@ func TestPresetQuestionsChangeNothingUntilAnswered(t *testing.T) {
 		t.Fatalf("staged %v", h.m.dirty)
 	}
 	// an edit of another runtime keeps the references
-	h.press("l", "l", "l") // antigravity, claude, codex, opencode, pi
+	h.press("l", "l", "l", "l") // antigravity, claude, codex, freehand, opencode, pi
 	h.press("space")
 	h.contains("Deselected alpha on pi (staged).")
 	h.press("w")

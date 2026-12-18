@@ -117,9 +117,14 @@ follows these rules:
 | seeded | survives; only the state entry goes |
 
 Prune during install applies the same rules to stated destinations the
-new plan no longer names, also `merge` destinations before files. One
-difference: install's prune keeps a seeded file's entry, uninstall drops
-it. A `merge` destination is never removed: its owned paths are, per
+new plan no longer names, also `merge` destinations before files. There
+are two differences. Install's prune keeps a seeded file's entry,
+uninstall drops it. And a planned record can be marked `Supersedes`: the
+runtime loads every file in that directory, so a file an earlier install
+placed there under another name goes even when it was edited, after a
+backup and with a report. Otherwise the runtime would load both. The
+Antigravity rule is the one such record; files dotcrate never placed
+stay. A `merge` destination is never removed: its owned paths are, per
 [Merge](#merge). After `dotcrate uninstall`, nothing dotcrate placed remains
 except edited files, which are reported, and seeded files, which are
 the user's.
@@ -299,9 +304,7 @@ reads an installed file is not core's question: `dotcrate status
 
 ### Machine-local state
 
-`core.StateDir` is `~/.dotcrate`, or `~/.downhaul` on a machine where `rig`
-kept its records there ([dotcrate-upgrade.md](../plans/dotcrate-upgrade.md)).
-Use that directory in the recovery commands below too.
+`core.StateDir` is `~/.dotcrate`.
 
 | Path | Holds |
 | --- | --- |
@@ -363,7 +366,8 @@ covered by these locks.
 - **Verify disagrees**: blocks and lists the discrepancies. Placed files
   stay.
 - **Drift on uninstall or prune**: the file is backed up and left in
-  place. The command reports it and still succeeds.
+  place, or removed when a planned file supersedes it. The command
+  reports it and still succeeds.
 
 The full table is the [failure matrix](README.md#failure-behaviour).
 

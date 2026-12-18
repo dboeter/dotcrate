@@ -1,8 +1,8 @@
-# Lessons from DeepSeek Harness (DSH) for Downhaul
+# Lessons from DeepSeek Harness (DSH) for DotCrate
 
 > **Status:** Research note, 2026-11-01. Not a plan and not authority:
 > `docs/architecture/` and the ADRs remain authority for what
-> Downhaul does. This records what a different configuration-composition
+> DotCrate does. This records what a different configuration-composition
 > system got right, where it paid for it, and which parts transfer.
 >
 > **Subject:** `@deepseek-ai/dsh` 0.2.0-rc.2 (installed, developer
@@ -10,14 +10,14 @@
 >
 > **Verification:** DSH claims come from docs shipped in the installed
 > package (`node_modules/@deepseek-ai/dsh-*/README.md`) and from
-> `github.com/deepseek-ai/deepseek-harness` at `HEAD`. Downhaul claims
+> `github.com/deepseek-ai/deepseek-harness` at `HEAD`. DotCrate claims
 > were checked against this repo's code and plan. No DSH runtime
 > behaviour was exercised, so mechanism descriptions are as documented,
 > not as observed.
 
 ## Why DSH is comparable at all
 
-DSH is a coding-agent harness; Downhaul distributes configuration into
+DSH is a coding-agent harness; DotCrate distributes configuration into
 other harnesses. They are different products solving the same shape of
 problem: **compose declared layers from several owners into a concrete
 runtime state, validate before mutating, and keep ownership provable so
@@ -28,22 +28,22 @@ DSH's version: a profile is a directory with a `package.json` whose
 a patch layer; the profile's own `cordis.patch.yml`, a home-level
 `$DSH_HOME/cordis.patch.yml`, and `--patch` overlays apply after them.
 Later layers win per row. A patch replaces a row's entire `config`; it
-does not deep-merge keys. Downhaul's version: `sources.yml` pins
+does not deep-merge keys. DotCrate's version: `sources.yml` pins
 upstreams, `install.yml` selects per runtime with overrides and presets,
-adapters emit records, core validates and applies, `~/.downhaul/state.json`
+adapters emit records, core validates and applies, `~/.dotcrate/state.json`
 records what was placed.
 
 Differences that matter when reading the lessons:
 
-| | DSH | Downhaul |
+| | DSH | DotCrate |
 | --- | --- | --- |
 | Owns the runtime? | Yes — it boots the plugins | No — installs into Claude Code, Codex, Antigravity |
-| Composition moment | Every boot / hot reload | Explicit `rig install` |
+| Composition moment | Every boot / hot reload | Explicit `dotcrate install` |
 | Mutation scope | Profile dir, `node_modules`, pnpm lockfile | Runtime config dirs under `$HOME` |
 | Undo layer | Snapshot/restore of two package files | Git for repo, backups + hash state for `$HOME` |
 | Extensibility | Everything is a plugin (288 packages installed) | Two operation kinds, three adapters |
 
-## Lessons, ordered by payoff for Downhaul
+## Lessons, ordered by payoff for DotCrate
 
 ### L1. The preview artifact carries layer attribution
 
@@ -57,17 +57,17 @@ One wart to not copy: DSH's dump "initializes missing profile files" —
 the preview writes. A preview that mutates cannot be run casually on a
 machine you are diagnosing.
 
-**Downhaul today:** `rig plan` prints `kind|owner|source|destination|argument`.
+**DotCrate today:** `dotcrate plan` prints `kind|owner|source|destination|argument`.
 That answers *what* will happen, not *who decided it* or *what was
 overridden*. After a rename, a preset expansion, or `all`, the record is
-the only thing a reviewer sees. `rig plan` is pure (planners run twice to
+the only thing a reviewer sees. `dotcrate plan` is pure (planners run twice to
 prove determinism), and should stay that way.
 
 **Do:** keep the five-field canonical line for golden tests, add
 attribution beside it (`--explain`, or trailing fields in a
 non-canonical mode): origin (`own` / source name), the `install.yml` key
 that selected it, the override applied, the preset that expanded. Collision
-detection already knows the origin; surfacing it in `rig plan` is
+detection already knows the origin; surfacing it in `dotcrate plan` is
 bookkeeping, not new machinery. This is the cheapest single improvement
 available from DSH, and it strengthens the review artifact the whole
 pipeline is built around.
@@ -81,7 +81,7 @@ change one key you restate the block. There is also no unset/tombstone:
 removal is expressed as `disabled: true`, so DSH never has to track what
 it previously wrote. Its granularity is chosen to avoid that bookkeeping.
 
-**Downhaul today:** `install.yml` overrides rename a whole component;
+**DotCrate today:** `install.yml` overrides rename a whole component;
 ADR 0003's `merge` kind owns JSON Pointers and deliberately owns whole
 arrays, never appends. That is the same discipline one level down.
 
@@ -92,7 +92,7 @@ otherwise grow without bound. Whole-array ownership (already chosen) is
 the correct stopping point; per-entry array identity stays deferred until
 a runtime forces it. One cheap gate to copy: DSH deletes overrides that
 merely restate the bundle default instead of recording them, so a no-op
-override never survives in the file. `rig check` should reject an
+override never survives in the file. `dotcrate check` should reject an
 override that renames a component to its existing installed name, and a
 preset entry that changes nothing — the same "the file records
 departures, not restatements" rule.
@@ -107,10 +107,10 @@ the settings service answers a stale write with `settings-conflict`.
 Where DSH cannot control a writer it says so — HMR reloads deliberately
 do not take the package-manager lock, and that gap is documented.
 
-**Downhaul today:** no locking anywhere (`grep -rn flock` finds nothing).
-`~/.downhaul/state.json` is load–modify–save across a whole apply, so two
-`rig install` runs rotate. `rig lock` shells out to vendir, which rewrites
-`upstream/` and `downhaul.lock` in place; an interrupted or concurrent run
+**DotCrate today:** no locking anywhere (`grep -rn flock` finds nothing).
+`~/.dotcrate/state.json` is load–modify–save across a whole apply, so two
+`dotcrate install` runs rotate. `dotcrate lock` shells out to vendir, which rewrites
+`upstream/` and `dotcrate.lock` in place; an interrupted or concurrent run
 leaves them half-written. ADR 0003 accepts a lost update in
 `~/.claude/settings.json` as a documented limit ("run install with no
 session open") — the same class of problem DSH turns into a
@@ -124,11 +124,11 @@ session open") — the same class of problem DSH turns into a
    runtime's write. This narrows the race to the gap between re-read and
    rename; it does not close it. `selected-key-settings.md` already lists
    this guard as optional; the change is making it required.
-2. A lock for cooperating `rig` processes — one machine-local lock for
+2. A lock for cooperating `dotcrate` processes — one machine-local lock for
    apply/uninstall/state writes; a repo lock for `lock`/`fetch`.
-3. `rig lock` failure recovery: snapshot `downhaul.lock`+`upstream/` and
+3. `dotcrate lock` failure recovery: snapshot `dotcrate.lock`+`upstream/` and
    restore on failure, or state plainly that git is the restore mechanism
-   (`git stash push --include-untracked -- upstream downhaul.lock`) because upstream content
+   (`git stash push --include-untracked -- upstream dotcrate.lock`) because upstream content
    is committed (374 tracked files today). The second is cheaper and
    honest; DSH snapshots because pnpm state has no git.
 
@@ -140,7 +140,7 @@ stop-startup, or omit. Expected-outcome matrices are checked in as e2e
 fixtures (`web-failure-matrix.expected.e2e.ts`). "Optional" and
 "required" are explicit properties, not per-site judgement calls.
 
-**Downhaul today:** severity is split inside `internal/check`
+**DotCrate today:** severity is split inside `internal/check`
 (`error` for structure/junk/collision/lock coherence/plan validation;
 `warning` for static analysis and injection heuristics) and documented as
 a paragraph. Apply semantics are documented as a sequence.
@@ -149,17 +149,17 @@ a paragraph. Apply semantics are documented as a sequence.
 the check gates, with one fixture per cell — the existing bidirectional
 gate tests are the right home. It pays off exactly when the second
 severity model appears: capability rejections in future component types,
-`rig status --strict`, and non-blocking adapter warnings. A matrix makes
+`dotcrate status --strict`, and non-blocking adapter warnings. A matrix makes
 "which failures are fatal" a reviewable decision instead of an emergent
 one.
 
 Also copy DSH's separation of *delegated success* from *published
 state*: "pnpm's zero exit code does not mean publication succeeded", so
 it re-reads and reports `application: failed` after a successful install.
-For `rig`, the honest success criterion is verified installed state, not
+For `dotcrate`, the honest success criterion is verified installed state, not
 surviving `writeAtomic` calls. Cheapest form: after apply, re-run status
 internally and fail the command unless it is silent for the planned
-destinations (absent verdicts are how `rig status` reports agreement;
+destinations (absent verdicts are how `dotcrate status` reports agreement;
 there is no `PRESENT` code to add). The hermetic suite already asserts
 this end to end; asserting it in the command makes the exit code
 meaningful.
@@ -177,7 +177,7 @@ startup — accepted records apply, rejected ones are reported, and the
 file is made read-only so a grant refuses rather than overwriting the
 user's content.
 
-**Downhaul today:** component formats are defined by upstream skills; no
+**DotCrate today:** component formats are defined by upstream skills; no
 compatibility concept exists, correctly, because there is nothing to
 check yet.
 
@@ -201,12 +201,12 @@ it renames the patch to a timestamped `.bak` sibling, restores the bundle
 list, preserves installed packages. Normal boot never calls it. Recovery
 is not a mode of the happy path.
 
-**Downhaul today:** corrupt `state.json` fails closed (good), but there is
+**DotCrate today:** corrupt `state.json` fails closed (good), but there is
 no documented recovery: the operator deletes files and guesses. A
 half-applied install leaves state that is internally consistent
 (state is saved even after a record fails) but has no guided repair.
 
-**Do:** one documented recovery command or recipe (`rig doctor` or a docs
+**Do:** one documented recovery command or recipe (`dotcrate doctor` or a docs
 runbook) that renames the unreadable file to a timestamped `.bak`, prints
 what it found, and takes no other action unless asked. Repo-side repair is
 already a git restore; runtime-side repair is the backups directory. Write
@@ -223,18 +223,18 @@ to execute the package's code on your machine at install time"; plugin
 indexes are third-party content DSH "checks the file format but not those
 claims".
 
-**Downhaul today:** the plan already says human diff review of `upstream/`
+**DotCrate today:** the plan already says human diff review of `upstream/`
 is the actual security gate and scanners are advisory. That is the same
 posture and it is the strongest paragraph in the plan.
 
 **Do:** mirror DSH's explicitness in the README, one non-negotiable
-sentence per direction: `rig check` green does not make a skill safe; a
+sentence per direction: `dotcrate check` green does not make a skill safe; a
 vendored skill's instructions execute in the runtime with the runtime's
-permissions; `rig` never runs upstream code, and that is why review works.
+permissions; `dotcrate` never runs upstream code, and that is why review works.
 Also copy the documentation template for the packages that carry it:
 summary, failure behaviour, known limitations and deferred work, further
 exploration, implementation notes folded away. DSH's docs are heavy, but
-the *skeleton* is good; Downhaul's `docs/architecture/` entries will need
+the *skeleton* is good; DotCrate's `docs/architecture/` entries will need
 "failure behaviour" and "known limitations" sections before they are
 trustworthy.
 
@@ -246,7 +246,7 @@ plugin manager with install/inspect/registry fallbacks, and exact-version
 exemption tooling — all to make plugin composition survivable. The README
 warns compatibility will break. The user docs still have 404s.
 
-**Downhaul today:** two operation kinds, three adapters, one binary,
+**DotCrate today:** two operation kinds, three adapters, one binary,
 offline, git-native. Its growth discipline section exists precisely to
 stay there.
 
@@ -256,7 +256,7 @@ tooling, capability gating, compatibility exemptions, and a UI to toggle
 and repair the freedom it granted. When a later component type is
 proposed, price its management surface (status, prune, handover, repair)
 in the same ADR, not just the renderer. And note the inverse: DSH needed a
-`plugin_manager` because hand-toggling composition was untenable — Downhaul
+`plugin_manager` because hand-toggling composition was untenable — DotCrate
 should keep its config small enough that hand-editing `install.yml` stays
 the whole interface.
 
@@ -269,17 +269,17 @@ does not roll back, and reports the partial state instead; a `dsh plugin`
 escape hatch forwards raw pnpm arguments; `inspect` answers what a spec is
 before anything downloads.
 
-**Downhaul today:** vendir owns fetch/lock, rig only carries the file
+**DotCrate today:** vendir owns fetch/lock, DotCrate only carries the file
 names. Correct. Missing: pre-flight beyond source-name parsing, and
 failure recovery.
 
 **Do:** add the two boundary behaviours that cost little: validate what
 must hold before delegating (`sources.yml` parses, every upstream dir
-matches a lock entry — `rig check` already gates this, so run coherence
+matches a lock entry — `dotcrate check` already gates this, so run coherence
 before sync too), and define the failure story in the plan (git restore,
 L3.3). A raw-argument passthrough only if a vendir flag becomes necessary;
 do not build an escape hatch preemptively. DSH's `inspect`-before-install
-is worth copying only if `rig` ever gains an `add` command.
+is worth copying only if `dotcrate` ever gains an `add` command.
 
 ### L10. One config truth; machine-local state is not a config layer
 
@@ -287,12 +287,12 @@ is worth copying only if `rig` ever gains an `add` command.
 `$DSH_HOME/cordis.patch.yml` deliberately outranks the per-profile layer.
 That is a designed footgun for tooling: anything that writes only the
 profile patch can be silently beaten by a home file. DSH documents it;
-Downhaul should not build it.
+DotCrate should not build it.
 
-**Downhaul today:** config resolution is entirely in the repo
-(`sources.yml`, `install.yml`, `downhaul.lock`); `state.json` records what
+**DotCrate today:** config resolution is entirely in the repo
+(`sources.yml`, `install.yml`, `dotcrate.lock`); `state.json` records what
 was placed, not what should be. That separation is cleaner than DSH's
-layer stack and is the premise Downhaul is selling.
+layer stack and is the premise DotCrate is selling.
 
 **Do:** keep machine-local files out of composition. If a per-machine
 override is ever demanded, express it as a checked-in `install.yml` preset
@@ -303,14 +303,14 @@ failure mode (a writer that does not know it lost).
 ## What not to import
 
 - **A layer stack with home-level precedence.** See L10.
-- **Hot reload, app surfaces, GUI, plugin inventory.** Downhaul's
+- **Hot reload, app surfaces, GUI, plugin inventory.** DotCrate's
   composition moment is an explicit command; live recomposition is what
   forced DSH's HMR serialization and reload failure policy.
 - **The 288-package decomposition, i18n, telemetry, desktop packaging.**
-  Not the problem Downhaul has.
+  Not the problem DotCrate has.
 - **`engines`-style compatibility gating as a v1 feature.** DSH needed it
   because third-party plugins load arbitrary code into its own process.
-  Downhaul places bytes; the trust gate is human review (L7), and
+  DotCrate places bytes; the trust gate is human review (L7), and
   compatibility only becomes real when component formats are versioned.
 - **Deep-merge patch semantics.** See L2.
 
@@ -321,21 +321,21 @@ failure mode (a writer that does not know it lost).
    `docs/plans/selected-key-settings.md` to make the guard required.
    ADR 0003 is accepted and immutable, so if its concurrency bullet has
    to change, a new ADR supersedes it.
-2. Verify after apply: `rig install` re-runs status internally and fails
+2. Verify after apply: `dotcrate install` re-runs status internally and fails
    unless the planned destinations are silent (L4).
-3. `rig check` rejects no-op overrides (a rename to the existing
+3. `dotcrate check` rejects no-op overrides (a rename to the existing
    installed name) and preset entries that change nothing (L2).
-4. `rig plan --explain`: attribution beside the canonical line (L1).
+4. `dotcrate plan --explain`: attribution beside the canonical line (L1).
    Origin and override are already on `components.Component`; preset and
    `install.yml` selection key need new plumbing.
-5. Process lock for `rig`: one machine-local lock for
+5. Process lock for `dotcrate`: one machine-local lock for
    apply/uninstall/state writes, one repo lock for `lock`/`fetch` (L3.2).
 6. A failure/severity matrix (gate × failure → block / warn / leave)
    beside the check gates, with one fixture per cell (L4).
 7. Recovery runbook in the plan's safety invariants: timestamped `.bak`
    for unreadable state, backups directory for runtime files, and
-   `git stash push --include-untracked -- upstream downhaul.lock` for an interrupted
-   `rig lock` (L3.3, L6, L9).
+   `git stash push --include-untracked -- upstream dotcrate.lock` for an interrupted
+   `dotcrate lock` (L3.3, L6, L9).
 8. README trust-boundary paragraph and a docs skeleton for
    `docs/architecture/` (L7).
 
@@ -355,7 +355,7 @@ independent.
   `docs/user/develop/*`, `packages/boot/{app-boot,plugin-manager,hmr}/README.md`,
   `apps/cli/composition.md`, `apps/cli/reference/README.md`,
   `vendor/include/README.md`.
-- Downhaul: `docs/architecture/`,
+- DotCrate: `docs/architecture/`,
   `docs/adr/0003-merge-operation-kind.md`, `internal/{plan,core,check,fetch}`,
   and two plans that are no longer in the repository, for selected settings
   keys and for central configuration.

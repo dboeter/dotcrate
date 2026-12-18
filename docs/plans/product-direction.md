@@ -1,7 +1,6 @@
 # DotCrate product direction
 
-[ADR 0019](../adr/0019-dotcrate-and-dotagents.md) records the rename from
-Downhaul to DotCrate.
+[ADR 0019](../adr/0019-dotcrate-and-dotagents.md) records the names.
 
 Planned 2026-12-12. The time ranges below are estimates.
 The migration and browser work can proceed independently. Release

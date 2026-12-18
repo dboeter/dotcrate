@@ -71,6 +71,11 @@ type Record struct {
 	Argument    string // render: "managed"; seed: empty; merge: "json"
 	Renderer    string // render: registered renderer name; merge: optional, builds the fragment (ADR 0009)
 	From        Attribution
+	// Supersedes: the runtime loads every file in the destination's
+	// directory, so this one takes the place of any other that an earlier
+	// install placed there and the plan no longer names, edited or not.
+	// Not part of the canonical serialization.
+	Supersedes bool
 }
 
 // Line returns the canonical serialization:

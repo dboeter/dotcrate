@@ -2,18 +2,18 @@
 status: accepted
 ---
 
-# The GUI's built frontend is committed, and only rig-ui needs Node to build it
+# The GUI's built frontend is committed, and only dotcrate-ui needs Node to build it
 
-The GUI (`rig-ui`, [gui.md](../architecture/gui.md)) is a Svelte
-and TypeScript page that Vite builds into static files, which `rig-ui`
+The GUI (`dotcrate-ui`, [gui.md](../architecture/gui.md)) is a Svelte
+and TypeScript page that Vite builds into static files, which `dotcrate-ui`
 embeds with `go:embed` and serves. `go:embed` needs those files when Go
-compiles, and `go install github.com/dboeter/downhaul/cmd/rig-ui@latest`
+compiles, and `go install github.com/dboeter/dotcrate/cmd/dotcrate-ui@latest`
 compiles the module source without running Vite. The README installs
-rig only with `go install`. So the Vite output is committed in
+DotCrate only with `go install`. So the Vite output is committed in
 `internal/ui/dist/`, and the frontend source lives in `web/`.
 
 - **Node builds the frontend and nothing else.** Building and testing
-  `rig`, building `rig-ui` from the committed files, and running either
+  `dotcrate`, building `dotcrate-ui` from the committed files, and running either
   need no Node. The Go CI job does not change. `go.mod` has
   `ignore ./web/node_modules`, so `go test ./...` and `golangci-lint
   run` never read Go files that npm packages ship.
@@ -30,10 +30,10 @@ rig only with `go install`. So the Vite output is committed in
 
 ## Considered options
 
-- **Publish prebuilt `rig-ui` binaries** and drop `go install` for it.
+- **Publish prebuilt `dotcrate-ui` binaries** and drop `go install` for it.
   This needs release infrastructure (builds per platform, signing,
-  hosting) that the repository does not have, and gives `rig-ui` an
-  install path that differs from `rig`.
+  hosting) that the repository does not have, and gives `dotcrate-ui` an
+  install path that differs from `dotcrate`.
 - **Build in `go generate` or in the Go build.** `go install` runs
   neither, so it would still fail, and every Go build would need Node.
 - **A page without a build step** (plain JavaScript and HTML). This

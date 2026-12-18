@@ -3,7 +3,7 @@
 // Runtime smoke tests: dotcrate installs a config into a temporary HOME, and
 // each runtime binary on PATH is asked what it loaded from there, with
 // no credentials, except the opt-in agy hook test, which logs in with
-// the token file RIG_SMOKE_AGY_TOKEN names. Of the default tests, only
+// the token file DOTCRATE_SMOKE_AGY_TOKEN names. Of the default tests, only
 // the Codex hook test reaches the network, where codex exec retries its
 // model request before it fails. The tests are opt-in, behind the smoke
 // build tag, so go test ./... stays hermetic:
@@ -25,6 +25,10 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -45,20 +49,22 @@ var smoke smokeReport
 // Markers the installed files carry, so a runtime's output shows which
 // one it read.
 const (
-	smokeSkill        = "dotcrate-smoke-skill"
-	smokeAgent        = "dotcrate-smoke-agent"
-	smokeInstructions = "RIG-SMOKE-INSTRUCTIONS"
-	smokeCodexSetting = "RIG-SMOKE-SETTINGS"
-	smokeOpenCodeUser = "dotcrate-smoke-user"
-	smokeOverride     = "DOTCRATE-SMOKE-OVERRIDE"
-	smokeHook         = "dotcrate-smoke-hook"
-	smokeBlock        = "blocked by the dotcrate smoke hook"
+	smokeSkill         = "dotcrate-smoke-skill"
+	smokeAgent         = "dotcrate-smoke-agent"
+	smokeInstructions  = "DOTCRATE-SMOKE-INSTRUCTIONS"
+	smokeCodexSetting  = "DOTCRATE-SMOKE-SETTINGS"
+	smokeOpenCodeUser  = "dotcrate-smoke-user"
+	smokeOverride      = "DOTCRATE-SMOKE-OVERRIDE"
+	smokeFreehandModel = "dotcrate-smoke-model"
+	smokeHook          = "dotcrate-smoke-hook"
+	smokeBlock         = "blocked by the dotcrate smoke hook"
 )
 
 // smokeHookScript records the event's JSON payload as
 // $HOME/dotcrate-hook-log/<runtime>-<event>.json and blocks a prompt holding
 // BLOCKME in each runtime's own way: at UserPromptSubmit, exit 2 with the
-// reason on stderr (Claude Code, Codex); at PreInvocation, an errorMessage
+// reason on stderr (Claude Code, Codex); at pre_bash, the same exit for a
+// command holding it (Freehand); at PreInvocation, an errorMessage
 // step with terminationBehavior terminate on stdout (agy 1.5.20 built-in
 // docs, "Lifecycle Hooks", PreInvocation contract).
 const smokeHookScript = `log="$HOME/dotcrate-hook-log"
@@ -66,7 +72,7 @@ mkdir -p "$log"
 cat > "$log/$1-$2.json"
 grep -q BLOCKME "$log/$1-$2.json" || exit 0
 case "$2" in
-UserPromptSubmit)
+UserPromptSubmit | pre_bash)
   echo "` + smokeBlock + `" >&2
   exit 2 ;;
 PreInvocation)
@@ -106,6 +112,11 @@ antigravity:
     - command: sh "{dir}/log.sh" antigravity SessionStart
   PreInvocation:
     - command: sh "{dir}/log.sh" antigravity PreInvocation
+freehand:
+  on_session_start:
+    - command: sh "{dir}/log.sh" freehand on_session_start
+  pre_bash:
+    - command: sh "{dir}/log.sh" freehand pre_bash
 ---
 `
 
@@ -141,6 +152,7 @@ func smokeInstall(t *testing.T) string {
 	write(t, filepath.Join(repo, "settings", "codex.toml"), "developer_instructions = \""+smokeCodexSetting+"\"\n")
 	write(t, filepath.Join(repo, "settings", "opencode.json"), `{"username": "`+smokeOpenCodeUser+`"}`)
 	write(t, filepath.Join(repo, "settings", "pi.json"), `{"steeringMode": "all"}`)
+	write(t, filepath.Join(repo, "settings", "freehand.json"), `{"provider": "openai-chat", "auth": "none", "model": "`+smokeFreehandModel+`"}`)
 	// a hook that records each event's payload under $HOME/dotcrate-hook-log,
 	// and blocks a prompt holding BLOCKME in each runtime's own way
 	write(t, filepath.Join(repo, "hooks", smokeHook, "log.sh"), smokeHookScript)
@@ -172,6 +184,11 @@ func smokeInstall(t *testing.T) string {
     agents: all
     hooks: all
     instructions: instructions/shared.md
+  freehand:
+    skills: all
+    hooks: all
+    instructions: instructions/shared.md
+    settings: settings/freehand.json
 `)
 	if err := commands["install"](cfg, home); err != nil {
 		t.Fatalf("dotcrate install: %v", err)
@@ -492,13 +509,13 @@ func smokeCodexHooks(t *testing.T) {
 
 // agy runs no hook before its OAuth login (agy 1.5.20: neither -p nor its
 // ACP server fires SessionStart without one). The test runs only when
-// RIG_SMOKE_AGY_TOKEN names an agy OAuth token file, which it copies into
+// DOTCRATE_SMOKE_AGY_TOKEN names an agy OAuth token file, which it copies into
 // the temporary HOME. Its prompt holds BLOCKME, so the PreInvocation hook
 // terminates the turn before the model call.
 func smokeAntigravityHooks(t *testing.T) {
-	token := os.Getenv("RIG_SMOKE_AGY_TOKEN")
+	token := os.Getenv("DOTCRATE_SMOKE_AGY_TOKEN")
 	if token == "" {
-		smoke.skip(t, smokeNoLogin, "agy runs no hook before login; set RIG_SMOKE_AGY_TOKEN to an agy OAuth token file (~/.gemini/antigravity-cli/antigravity-oauth-token) to run this test with that account")
+		smoke.skip(t, smokeNoLogin, "agy runs no hook before login; set DOTCRATE_SMOKE_AGY_TOKEN to an agy OAuth token file (~/.gemini/antigravity-cli/antigravity-oauth-token) to run this test with that account")
 	}
 	home := smokeInstall(t)
 	data, err := os.ReadFile(token)
@@ -522,6 +539,59 @@ func smokeAntigravityHooks(t *testing.T) {
 	}
 	if !strings.Contains(out, smokeBlock) {
 		t.Errorf("PreInvocation's terminate did not block the prompt with the hook's reason:\n%s", out)
+	}
+}
+
+// Freehand talks to a model server this test runs on 127.0.0.1, so it
+// needs no login and no network. Its first request holds the model
+// config.json sets, the installed AGENTS.md and the skill's description.
+// The server answers with a bash call holding BLOCKME, which the pre_bash
+// hook refuses: the second request carries the hook's reason in place of
+// the command's output.
+func smokeFreehand(t *testing.T) {
+	home := smokeInstall(t)
+	requests := make(chan string, 16)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.NotFound(w, r) // the model list
+			return
+		}
+		body, _ := io.ReadAll(r.Body)
+		select {
+		case requests <- string(body):
+		default:
+		}
+		delta, finish := `{"content":"done"}`, "stop"
+		if !strings.Contains(string(body), `"tool_call_id"`) {
+			delta = `{"tool_calls":[{"index":0,"id":"c1","type":"function","function":{"name":"bash","arguments":"{\"command\":\"echo BLOCKME\"}"}}]}`
+			finish = "tool_calls"
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = fmt.Fprintf(w, "data: {\"choices\":[{\"index\":0,\"delta\":%s,\"finish_reason\":%q}]}\n\ndata: [DONE]\n\n", delta, finish)
+	}))
+	defer srv.Close()
+	out, err := runRuntimeAll(t, home, nil, "freehand", "-p", "hi from dotcrate", "--api-base", srv.URL)
+	if err != nil || len(requests) < 2 {
+		t.Fatalf("freehand -p: %v, %d model requests, want 2:\n%s", err, len(requests), out)
+	}
+	first, second := <-requests, <-requests
+	for what, marker := range map[string]string{
+		"settings (config.json model)":     smokeFreehandModel,
+		"the instruction file (AGENTS.md)": smokeInstructions,
+		"the skill":                        smokeSkill,
+	} {
+		if !strings.Contains(first, marker) {
+			t.Errorf("freehand did not load %s: %q missing from its model request:\n%s", what, marker, first)
+		}
+	}
+	if _, ok := hookPayload(t, home, "freehand", "on_session_start"); !ok {
+		t.Errorf("freehand did not run the on_session_start hook")
+	}
+	if p, ok := hookPayload(t, home, "freehand", "pre_bash"); !ok || p["command"] != "echo BLOCKME" {
+		t.Errorf("pre_bash: fired %v, payload %v", ok, p)
+	}
+	if !strings.Contains(second, "blocked by hook: "+smokeBlock) {
+		t.Errorf("exit 2 from pre_bash did not block the command with the hook's reason:\n%s", second)
 	}
 }
 
@@ -551,6 +621,7 @@ func TestSmoke(t *testing.T) {
 	run("OpenCode", "opencode", smokeOpenCode)
 	run("Pi", "pi", smokePi)
 	run("Antigravity", "agy", smokeAntigravity)
+	run("Freehand", "freehand", smokeFreehand)
 	run("ClaudeCodeHooks", "claude", smokeClaudeHooks)
 	run("CodexHooks", "codex", smokeCodexHooks)
 	run("AntigravityHooks", "agy", smokeAntigravityHooks)
@@ -606,7 +677,7 @@ func realHomeConfig(real string) map[string]time.Time {
 		out[filepath.Join(real, ".claude.json")] = fi.ModTime()
 	}
 	components := []string{"skills", "agents", "hooks", "rules"}
-	for _, d := range []string{".claude", ".codex", filepath.Join(".config", "opencode"), filepath.Join(".pi", "agent"), filepath.Join(".gemini", "config"), filepath.Join(".gemini", "antigravity-cli"), ".dotcrate"} {
+	for _, d := range []string{".claude", ".codex", filepath.Join(".config", "opencode"), filepath.Join(".pi", "agent"), filepath.Join(".gemini", "config"), filepath.Join(".gemini", "antigravity-cli"), ".freehand", ".dotcrate"} {
 		root := filepath.Join(real, d)
 		entries, err := os.ReadDir(root)
 		if err != nil {

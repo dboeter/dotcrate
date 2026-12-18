@@ -1,6 +1,6 @@
 # Go build artifacts & test outputs
-/rig
-/rig.exe
+/dotcrate
+/dotcrate.exe
 *.test
 *.out
 *.prof

@@ -12,6 +12,6 @@ export default function globalSetup(): void {
     execFileSync("go", ["build", "-o", bin, `./cmd/${name}`], { cwd: resolve(import.meta.dirname, "../.."), stdio: "inherit" });
     return bin;
   };
-  process.env.RIG_UI_BIN = build("dotcrate-ui");
+  process.env.DOTCRATE_UI_BIN = build("dotcrate-ui");
   process.env.DOTCRATE_BIN = build("dotcrate");
 }

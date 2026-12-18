@@ -110,10 +110,9 @@ config directory.
 
 ## Consequences
 
-- An older binary, `rig` included, ignores the `presets:` key and refuses
+- An older `dotcrate` ignores the `presets:` key and refuses
   `skills: preset:<name>` as an unknown value before it changes anything.
-  A config without a reference stays readable for it
-  ([upgrade](../plans/dotcrate-upgrade.md#presets-and-an-old-rig)).
+  A config without a reference stays readable for it.
 - Changing a preset can remove skills from several runtimes at once. The
   dry run and the install preview show every removal before install.
 - The small resident set that the skill router needed

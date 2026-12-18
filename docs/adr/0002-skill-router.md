@@ -28,8 +28,8 @@ tokens occupying every session from turn 0, across heavily overlapping
 descriptions (`tdd`/`pstack-tdd`, `code-review`/`interrogate`, 21
 `principle-*`). An earlier draft of the router plan proposed solving
 this with pipeline features: profile presets per runtime
-(`profile: minimal | standard | all`), a stateful `rig use <profile>`
-command, and a `rig catalog` command.
+(`profile: minimal | standard | all`), a stateful `dotcrate use <profile>`
+command, and a `dotcrate catalog` command.
 
 Measured against the v1 plan's cost model, that draft had two errors:
 it counted the flat baseline as a per-turn cost (it is one-time
@@ -78,11 +78,11 @@ shared layer, and no core policy changes.
 
 ## Considered options
 
-- **Profile presets + `rig use`** — a second selection axis (what
+- **Profile presets + `dotcrate use`** — a second selection axis (what
   does `profile: standard` plus a skills list mean?) and the
   pipeline's first stateful verb, against a plan where every command
   derives from manifests. Rejected.
-- **`rig catalog` command** — a new pipeline stage duplicating the
+- **`dotcrate catalog` command** — a new pipeline stage duplicating the
   existing shared skill-index render. Rejected: generation is a
   renderer behind the existing `render` kind, per the growth-
   discipline rule.
@@ -90,7 +90,7 @@ shared layer, and no core policy changes.
   taxes every request including the frequent ones, and dispatch reads
   accumulate past the flat baseline within a working session.
   Rejected as default, kept as an option.
-- **Catalog in `~/.downhaul/`** — a new machine-local artifact
+- **Catalog in `~/.dotcrate/`** — a new machine-local artifact
   outside the install-state contract. Rejected: catalogs are rendered
   destinations — owned by adapters, tracked in install state, pruned
   by the normal path.
@@ -110,7 +110,7 @@ shared layer, and no core policy changes.
 - Switching a runtime from `all` to a preset prunes non-resident
   skills via the normal prune path (install state proves ownership;
   drifted files backed up and reported) — intended, and inspected via
-  `rig plan` before the flip.
+  `dotcrate plan` before the flip.
 - Token claims about this mechanism cite the measured numbers in
   `skill-router-design.md`, not percentages; the original draft's
   "-91.2%" framing is dead.

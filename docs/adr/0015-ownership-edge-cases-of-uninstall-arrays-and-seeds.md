@@ -7,8 +7,8 @@ status: accepted
 The central configuration vision left four ownership questions open
 before more runtimes get settings. We settle them as follows. Uninstall
 keeps removing a hook's scripts when the user edited its registration.
-Uninstall deletes owned values and never restores what rig overwrote,
-but it now removes the parent objects rig created once a delete leaves
+Uninstall deletes owned values and never restores what DotCrate overwrote,
+but it now removes the parent objects DotCrate created once a delete leaves
 them empty. Arrays stay owned whole. `seed` stays a core kind that no
 manifest key exposes. Each choice keeps core free of cross-record links
 and secrets in the install state, and each can be revisited once a real
@@ -25,14 +25,14 @@ configuration needs more.
    It would also leave files that no state entry owns, so nothing would
    ever remove them. The report names the entry to delete by hand.
 2. **Merge uninstall: baseline and empty parents.** Uninstall and prune
-   delete an owned value that still hashes to what rig wrote. They never
-   restore the value rig overwrote at first install. That value is in
+   delete an owned value that still hashes to what DotCrate wrote. They never
+   restore the value DotCrate overwrote at first install. That value is in
    the backup that install took (`OVERWROTE` names it), and restore
    brings it back on request. Recording it in `state.json` would copy
    settings, which may hold tokens, into a file that is not kept private.
    Restoring it on its own could also bring back a value the user has
    since moved past. Parents are new: the state now records, per
-   destination, the parent objects rig created to hold an owned path
+   destination, the parent objects DotCrate created to hold an owned path
    (`created`). A delete that leaves such a parent empty removes it, up
    the tree. A parent the file already held, or one the runtime has
    since put a key into, stays.
@@ -53,12 +53,12 @@ configuration needs more.
 
 - **Keep the scripts of a drifted registration.** Rejected, as above:
   it needs cross-record ownership and leaves unowned files.
-- **Restore the pre-rig value on uninstall.** Rejected: it puts settings
+- **Restore the pre-DotCrate value on uninstall.** Rejected: it puts settings
   values in the state and can bring back stale values. The backup covers
   the need.
 - **Leave every emptied parent (`{}`), as before.** Rejected: a hook
   registration left `"hooks": {}` or an empty Antigravity group behind
-  after uninstall. That is harmless, but it is still content that rig
+  after uninstall. That is harmless, but it is still content that DotCrate
   wrote and then left in place.
 - **Entry-level array ownership now.** Deferred: there is no identity
   rule that fits every runtime, and no configuration needs it yet.
@@ -67,9 +67,9 @@ configuration needs more.
 
 - `state.json` entries for a `merge` destination may carry `created`.
   An older state has none, so parents created before this change stay
-  in place when emptied, as they did before. An older `rig` that saves
+  in place when emptied, as they did before. An older `dotcrate` that saves
   the state again drops the list, with the same harmless result.
-- After `rig uninstall`, a settings file that rig created holds `{}`,
+- After `dotcrate uninstall`, a settings file that DotCrate created holds `{}`,
   and one it merged into keeps only the runtime's keys and the parents
   that existed before.
 - An array that a runtime appends to cannot be shared yet. Leave it out

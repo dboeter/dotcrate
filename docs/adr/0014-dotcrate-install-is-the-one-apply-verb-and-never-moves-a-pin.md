@@ -2,20 +2,20 @@
 status: accepted
 ---
 
-# rig install is the one apply verb and never moves a pin
+# `dotcrate install` is the one apply verb and never moves a pin
 
-[ADR 0001](0001-naming-family.md) kept `rig up` (fetch, lock when the
-lock is absent, check, install) beside a plain `rig install` that ran no
-check, plus `rig fetch` and `rig plan`. Users could not tell which of
+[ADR 0001](0001-naming-family.md) kept `dotcrate up` (fetch, lock when the
+lock is absent, check, install) beside a plain `dotcrate install` that ran no
+check, plus `dotcrate fetch` and `dotcrate plan`. Users could not tell which of
 the two apply verbs to run, and the shorter name was the less safe one.
-So `up`, `fetch` and `plan` are gone, and `rig install` does the whole
+So `up`, `fetch` and `plan` are gone, and `dotcrate install` does the whole
 apply, in this order:
 
 1. **Refuse without a lock.** When `sources.yml` declares a source and
-   `downhaul.lock` is absent, install refuses and names `rig update`.
+   `dotcrate.lock` is absent, install refuses and names `dotcrate update`.
    `up` resolved refs in this case, which let content nobody reviewed
    reach the runtimes in one command (ADR 0012 lists it as a path).
-   `rig update` stays the only command that moves a pin.
+   `dotcrate update` stays the only command that moves a pin.
 2. **Fetch only when `upstream/` is out of sync.** It runs vendir when
    a declared source has no directory under `upstream/`, or when this
    machine synced the source before and its `sources.yml` entry or its
@@ -29,11 +29,11 @@ apply, in this order:
 3. **Check the selected components.** The gates that read the manifests
    run, and the gates that read component files run on every component
    `install.yml` selects for some runtime. A component nothing selects
-   never installs, so its errors stay in `rig check` and block nothing.
+   never installs, so its errors stay in `dotcrate check` and block nothing.
 4. **The approval gate, then compose, validate, apply and verify**, as
    before.
 
-`rig install --dry-run [--explain]` replaces `rig plan`. It prints the
+`dotcrate install --dry-run [--explain]` replaces `dotcrate plan`. It prints the
 plan on stdout, fetches nothing, and fails when install would refuse.
 An old verb prints its replacement and exits 2; there are no aliases,
 as ADR 0001 asks. The rest of ADR 0001 stands: flavour on nouns, plain
