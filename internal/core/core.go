@@ -42,12 +42,15 @@ const (
 // STALE: the destination is stated but no longer planned by anyone.
 // Destination is always a file path; Key is the owned path (a JSON
 // Pointer) for a merge destination, and Reason says why it is INVALID.
+// Action is set only for STALE: what install does with the file or the
+// key, which is not always a removal, since an edited one stays.
 type Verdict struct {
 	Code        string
 	Owner       string
 	Destination string
 	Key         string
 	Reason      string
+	Action      Action
 }
 
 // Discrepancies returns the verdicts that are not OK: what status
@@ -871,11 +874,10 @@ func supersededDirs(records []plan.Record) map[string]bool {
 
 func verdicts(cfg plan.Config, home string, st state, records []plan.Record) ([]Verdict, error) {
 	var out []Verdict
-	planned := map[string]bool{}
+	planned, superseded := plannedDests(records), supersededDirs(records)
 	groups := groupMerges(records)
 	for _, r := range records {
 		dest := filepath.Clean(r.Destination)
-		planned[dest] = true
 		if lerr := linkedDir(home, dest); lerr != nil {
 			// one INVALID per merge destination, as mergeVerdicts reports
 			if _, first := groups.take(dest); r.Kind != plan.KindMerge || first {
@@ -931,9 +933,13 @@ func verdicts(cfg plan.Config, home string, st state, records []plan.Record) ([]
 			// install and uninstall refuse it (gateDirs), so it is not STALE
 			out = append(out, Verdict{Code: StatusInvalid, Destination: dest, Reason: linkedDir(home, dest).Error()})
 		case e.keyed():
-			out = append(out, staleKeys(dest, e.Keys, nil)...)
+			out = append(out, staleKeys(cfg, st, dest, nil, nil)...)
 		default:
-			out = append(out, Verdict{Code: StatusStale, Destination: dest})
+			action, _, err := removeAction(dest, e, superseded[filepath.Dir(dest)])
+			if err != nil {
+				action = ActionRefuse // as install does (gateFiles)
+			}
+			out = append(out, Verdict{Code: StatusStale, Destination: dest, Action: action})
 		}
 	}
 	return out, nil

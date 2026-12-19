@@ -370,7 +370,7 @@ func (m *Model) verdictDetail(v app.VerdictView) []string {
 		lines = append(lines, "Not installed. The plan writes:", "")
 		lines = append(lines, diffLines(d, "(nothing)", "plan: what install writes")...)
 	case v.Code == "STALE" && n == 0:
-		lines = append(lines, "Not in the plan any more. Install backs it up and removes it.")
+		lines = append(lines, "Not in the plan any more. Install "+staleText(v)+".")
 	default:
 		lines = append(lines, diffLines(d, oldL, newL)...)
 	}
@@ -384,7 +384,7 @@ func (m *Model) verdictDetail(v app.VerdictView) []string {
 	case "MISSING":
 		lines = append(lines, "i  Install: write the plan version")
 	case "STALE":
-		lines = append(lines, "i  Install: back it up and remove it")
+		lines = append(lines, "i  Install "+staleText(v))
 	case "DRIFTED":
 		lines = append(lines, "i  Install: back up the installed file, write the plan version")
 	}
@@ -394,6 +394,30 @@ func (m *Model) verdictDetail(v app.VerdictView) []string {
 		lines = append(lines, stDim.Render("b  Restore: pick a backup with [ or ] first"))
 	}
 	return lines
+}
+
+// staleText says what install does with a STALE file or key.
+func staleText(v app.VerdictView) string {
+	what := "the file"
+	if v.Key != "" {
+		what = "the key"
+	}
+	switch v.Action {
+	case "delete":
+		return "removes " + what
+	case "retire":
+		return "backs up the edited file and removes it"
+	case "release":
+		if v.Key != "" {
+			return "leaves the key in place and stops managing it"
+		}
+		return "leaves the edited file in place and stops managing it"
+	case "release-other":
+		return "leaves what stands there and stops managing it"
+	case "refuse":
+		return "stops: it cannot handle " + what
+	}
+	return "only stops managing it: " + what + " is already gone"
 }
 
 // keySuffix names the owned path of a settings file verdict.

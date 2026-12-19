@@ -289,6 +289,9 @@ when a planned destination cannot be merged, since install refuses it.
 
 Status reports one verdict per record: `OK`, `MISSING`, `DRIFTED`, or
 `STALE` (stated but no longer planned). Seeded files are never compared.
+A `STALE` verdict also holds the `Action` that install takes on the file or
+key, from the functions install itself uses: an unedited one is deleted, an
+edited one stays and is no longer managed. The printed line leaves it out.
 A `merge` destination gets one verdict per owned path, printed
 `<code>|<owner>|<dest>#<path>`, or a single
 `INVALID|<owner>|<dest>|<reason>` when the destination is a symlink,
@@ -396,14 +399,13 @@ step.
 - **Install refuses with "is a symlink to"** (a directory on the way to
   a destination is a link): another installer manages that directory.
   Hand it over as below, then install.
-- **Handover from Dotagents.** On a machine Dotagents set up,
-  `~/.claude/settings.json`, `CLAUDE.md`, `agents` and `hooks` are
-  links into the Dotagents tree. Never let two installers manage one
+- **Handover from an installer that makes links.** On a machine that such
+  an installer set up, `~/.claude/settings.json`, `CLAUDE.md`, `agents`
+  and `hooks` can be links into its own tree. Never let two installers manage one
   path. Per destination, in this order: agent definitions,
   instructions, the settings file, hooks.
-  1. Remove the destination from Dotagents' install manifest first.
-     Otherwise its installer links it again, and its session-start
-     check warns about the real file.
+  1. Make the other installer stop managing the destination first.
+     Otherwise it can link it again.
   2. Replace the link. A linked file that a `render` record places
      (`CLAUDE.md`) needs nothing: install replaces the link with a
      regular file and takes a backup. A linked settings file is copied
@@ -421,11 +423,11 @@ step.
   run `dotcrate install` to prune them, then put the link back. There is no
   opt-out (ADR 0010). `TestHandoverRunbook` runs these commands.
 
-  After the settings file is handed over, the hook registrations
-  Dotagents wrote stay in it as keys dotcrate does not own, until hook
+  After the settings file is handed over, the hook registrations the
+  other installer wrote stay in it as keys dotcrate does not own, until hook
   components take them over. Skills need no step: both installers fill
   `~/.claude/skills`, each touching only its own entries. A skill moves
-  by adding it to the config and dropping it from Dotagents; a name
+  by adding it to the config and dropping it from the other one; a name
   both installers hold is a linked directory, which the guard refuses.
   Replace it as step 2 does for a linked directory.
   `TestImportScenarios` pins what install does with these and other

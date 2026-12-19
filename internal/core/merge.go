@@ -715,15 +715,40 @@ func mergeVerdicts(cfg plan.Config, st state, dest string, recs []plan.Record) (
 		}
 		out = append(out, v)
 	}
-	return append(out, staleKeys(dest, st.Entries[dest].Keys, wanted)...), nil
+	return append(out, staleKeys(cfg, st, dest, recs, wanted)...), nil
 }
 
-// staleKeys reports STALE for every stated path of dest not in wanted.
-func staleKeys(dest string, keys map[string]keyState, wanted map[string]bool) []Verdict {
+// staleKeys reports STALE for every stated path of dest not in wanted,
+// with what install does to it. recs are all merge records of dest, none
+// when the plan dropped the file.
+func staleKeys(cfg plan.Config, st state, dest string, recs []plan.Record, wanted map[string]bool) []Verdict {
 	var out []Verdict
-	for _, p := range slices.Sorted(maps.Keys(keys)) {
+	for _, p := range slices.Sorted(maps.Keys(st.Entries[dest].Keys)) {
 		if !wanted[p] {
-			out = append(out, Verdict{Code: StatusStale, Destination: dest, Key: p})
+			out = append(out, Verdict{Code: StatusStale, Destination: dest, Key: p, Action: ActionNone})
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	c := Change{Destination: dest}
+	if len(recs) == 0 {
+		c.pruneMerge(cfg, st)
+	} else {
+		c.merge(cfg, st, recs)
+	}
+	ops := map[string]string{}
+	for _, k := range c.Keys {
+		ops[k.Key] = k.Op
+	}
+	for i := range out {
+		switch {
+		case c.Action == ActionRefuse || c.Action == ActionRelease: // the file as a whole
+			out[i].Action = c.Action
+		case ops[out[i].Key] == ChangeRemove:
+			out[i].Action = ActionDelete
+		case ops[out[i].Key] == ChangeLeave:
+			out[i].Action = ActionRelease
 		}
 	}
 	return out

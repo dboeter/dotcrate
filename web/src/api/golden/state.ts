@@ -323,6 +323,7 @@ export const state: StateResponse = {
         },
         "key": "",
         "reason": "",
+        "action": "",
         "componentId": "skills/own/hello",
         "origin": "own",
         "component": "hello",
@@ -337,6 +338,7 @@ export const state: StateResponse = {
         },
         "key": "",
         "reason": "",
+        "action": "",
         "componentId": "skills/own/hello",
         "origin": "own",
         "component": "hello",
@@ -351,6 +353,7 @@ export const state: StateResponse = {
         },
         "key": "",
         "reason": "",
+        "action": "",
         "componentId": "agents/own/scout",
         "origin": "own",
         "component": "scout",
@@ -358,13 +361,89 @@ export const state: StateResponse = {
       },
       {
         "code": "STALE",
-        "owner": "claude",
+        "owner": "",
         "destination": {
           "label": "/home/u/.claude/skills/old/SKILL.md",
           "ref": "L2hvbWUvdS8uY2xhdWRlL3NraWxscy9vbGQvU0tJTEwubWQ"
         },
         "key": "",
         "reason": "",
+        "action": "release",
+        "componentId": "",
+        "origin": "",
+        "component": "",
+        "installed": ""
+      },
+      {
+        "code": "STALE",
+        "owner": "",
+        "destination": {
+          "label": "/home/u/.claude/skills/unedited/SKILL.md",
+          "ref": "L2hvbWUvdS8uY2xhdWRlL3NraWxscy91bmVkaXRlZC9TS0lMTC5tZA"
+        },
+        "key": "",
+        "reason": "",
+        "action": "delete",
+        "componentId": "",
+        "origin": "",
+        "component": "",
+        "installed": ""
+      },
+      {
+        "code": "STALE",
+        "owner": "",
+        "destination": {
+          "label": "/home/u/.claude/skills/gone/SKILL.md",
+          "ref": "L2hvbWUvdS8uY2xhdWRlL3NraWxscy9nb25lL1NLSUxMLm1k"
+        },
+        "key": "",
+        "reason": "",
+        "action": "none",
+        "componentId": "",
+        "origin": "",
+        "component": "",
+        "installed": ""
+      },
+      {
+        "code": "STALE",
+        "owner": "",
+        "destination": {
+          "label": "/home/u/.claude/skills/renamed/SKILL.md",
+          "ref": "L2hvbWUvdS8uY2xhdWRlL3NraWxscy9yZW5hbWVkL1NLSUxMLm1k"
+        },
+        "key": "",
+        "reason": "",
+        "action": "retire",
+        "componentId": "",
+        "origin": "",
+        "component": "",
+        "installed": ""
+      },
+      {
+        "code": "STALE",
+        "owner": "",
+        "destination": {
+          "label": "/home/u/.claude/skills/linked/SKILL.md",
+          "ref": "L2hvbWUvdS8uY2xhdWRlL3NraWxscy9saW5rZWQvU0tJTEwubWQ"
+        },
+        "key": "",
+        "reason": "",
+        "action": "release-other",
+        "componentId": "",
+        "origin": "",
+        "component": "",
+        "installed": ""
+      },
+      {
+        "code": "STALE",
+        "owner": "",
+        "destination": {
+          "label": "/home/u/.claude/skills/locked/SKILL.md",
+          "ref": "L2hvbWUvdS8uY2xhdWRlL3NraWxscy9sb2NrZWQvU0tJTEwubWQ"
+        },
+        "key": "",
+        "reason": "",
+        "action": "refuse",
         "componentId": "",
         "origin": "",
         "component": "",
@@ -379,6 +458,7 @@ export const state: StateResponse = {
         },
         "key": "/hooks",
         "reason": "not an object\nfix the file",
+        "action": "",
         "componentId": "",
         "origin": "",
         "component": "",
@@ -494,8 +574,8 @@ export const state: StateResponse = {
       },
       {
         "kind": "drift",
-        "count": 4,
-        "text": "4 installed files differ from the plan: 1 missing, 1 drifted, 1 invalid, 1 stale"
+        "count": 9,
+        "text": "9 installed files differ from the plan: 1 missing, 1 drifted, 1 invalid, 6 stale"
       },
       {
         "kind": "unpinned",
