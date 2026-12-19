@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "./dotcrate";
 
@@ -39,6 +39,36 @@ test.describe("a plan over two runtimes", () => {
     expect(installed(".claude/skills/gone/SKILL.md")).toBe(false);
     expect(installed(".codex/skills/alpha/SKILL.md")).toBe(true);
     expect(readFileSync(join(dotcrate.home, ".codex/skills/beta/SKILL.md"), "utf8")).toContain("changed");
+  });
+
+  test("an edited file that is deselected stays, and the preview says so", async ({ page, dotcrate }) => {
+    dotcrate.cli("install");
+    const edited = join(dotcrate.home, ".claude/skills/gone/SKILL.md");
+    dotcrate.write("install.yml", "runtimes:\n  claude:\n    skills: []\n  codex:\n    skills: [beta]\n");
+    await page.getByRole("button", { name: "Refresh" }).click();
+    await page.getByRole("button", { name: "Preview install" }).click();
+    const preview = page.getByRole("dialog", { name: "Preview install" });
+    const gone = preview.locator(".entry", { hasText: ".claude/skills/gone/SKILL.md" });
+    await expect(preview).toContainText("2 removals from all runtimes");
+    await expect(gone).toContainText("Remove");
+
+    // the edit comes after the preview, which promised a removal
+    appendFileSync(edited, "my edit\n");
+    await preview.getByRole("button", { name: "Install", exact: true }).click();
+    await expect(page.getByTestId("report")).toContainText("preview it again");
+    expect(existsSync(join(dotcrate.home, ".claude/skills/alpha/SKILL.md"))).toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(preview).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Preview install" }).click();
+    await expect(preview).toContainText("1 removal from all runtimes");
+    await expect(preview).toContainText("1 deselected entry stays in place");
+    await expect(gone).toContainText("Edited: stays, no longer managed");
+    await expect(gone).not.toContainText("Remove");
+    await preview.getByRole("button", { name: "Install", exact: true }).click();
+    await expect(page.getByTestId("notice")).toContainText("Installed.");
+    expect(readFileSync(edited, "utf8")).toContain("my edit");
+    expect(existsSync(join(dotcrate.home, ".claude/skills/alpha/SKILL.md"))).toBe(false);
   });
 
   test("a plan that changed needs a fresh preview before anything is written", async ({ page, dotcrate }) => {

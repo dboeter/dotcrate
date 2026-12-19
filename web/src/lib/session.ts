@@ -87,6 +87,25 @@ export function pathHas(label: string, q: string, prefixes: Prefix[]): boolean {
   return label.toLowerCase().includes(q) || (pre + rest).toLowerCase().includes(q);
 }
 
+/** Whether install deletes the file or key of a STALE verdict. */
+export const isRemoved = (v: Verdict) => v.action === "delete" || v.action === "retire";
+
+/** Whether install leaves the file or key of a STALE verdict and stops managing it. */
+export const isKept = (v: Verdict) => v.action === "release" || v.action === "release-other";
+
+/** What install does about a verdict of a destination or key the plan no longer names. */
+export function staleLabel(v: Verdict): string {
+  switch (v.action) {
+    case "delete": return "Remove";
+    case "retire": return "Back up and remove";
+    case "release": return v.key ? "Stays, no longer managed" : "Edited: stays, no longer managed";
+    case "release-other": return "Not placed by DotCrate: stays, no longer managed";
+    case "refuse": return "Install stops: cannot handle this";
+    case "none": return "Already gone";
+    case "": return v.code;
+  }
+}
+
 /** Index file differences once per state, keyed by facade component identity. */
 export function componentDifferences(status: Verdict[]) {
   const changed = new Map<string, Set<string>>();

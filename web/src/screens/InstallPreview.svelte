@@ -5,7 +5,7 @@
   import Drawer from "../lib/Drawer.svelte";
   import { act } from "../lib/notice.svelte";
   import { reason } from "../lib/presets";
-  import { plural, shortPaths } from "../lib/session";
+  import { isKept, isRemoved, plural, shortPaths, staleLabel } from "../lib/session";
   import Path from "../lib/Path.svelte";
 
   let { client, session, onclose, install }: {
@@ -14,7 +14,8 @@
   const owners = $derived([...new Set([...session.records, ...session.status].map(r => r.owner))]);
   const prefixes = $derived(shortPaths(session));
   const upToDate = $derived(session.status.length > 0 && session.status.every(v => v.code === "OK"));
-  const removals = $derived(new Set(session.status.filter(v => v.code === "STALE").map(v => v.destination.ref)).size);
+  const removals = $derived(session.status.filter(isRemoved).length);
+  const kept = $derived(session.status.filter(isKept).length);
   let diff = $state.raw<DiffResponse | null>(null);
 
   async function inspect(dest: Ref) {
@@ -28,6 +29,7 @@
     <p><span class="pill positive">Up to date</span> Installed files already match this plan.</p>
   {:else}
     <p>All selected destinations are included, even when the component list is filtered.{#if removals} <strong>{plural(removals, "removal")}</strong> from all runtimes, listed below.{/if}</p>
+    {#if kept}<p><strong>{plural(kept, "deselected entry stays", "deselected entries stay")}</strong> in place and DotCrate stops managing {kept === 1 ? "it" : "them"}. A runtime can still load what stays.</p>{/if}
   {/if}
   {#each owners as owner (owner)}
     {@const runtime = session.runtimes.find(r => r.name === owner)}
@@ -42,10 +44,10 @@
           {#each verdicts as v, j (j)}<span class:warning={v.code !== "OK"}>{#if v.key}<span class="t">{v.key}</span> {/if}{v.code}</span>{/each}
         </div>
       {/each}
-      {#each session.status.filter(v => v.owner === owner && !session.records.some(r => r.destination.ref === v.destination.ref)) as v, j (j)}
+      {#each session.status.filter(v => v.owner === owner && !session.records.some(r => r.owner === owner && r.destination.ref === v.destination.ref)) as v, j (j)}
         <div class="entry">
           <button class="text" onclick={() => inspect(v.destination)}><Path label={v.destination.label} {prefixes} /></button>
-          <span>{#if v.key}<span class="t">{v.key}</span> · {/if}{v.code === "STALE" ? "Remove" : v.code}</span>
+          <span>{#if v.key}<span class="t">{v.key}</span> · {/if}{staleLabel(v)}</span>
         </div>
       {/each}
     </section>

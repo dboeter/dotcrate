@@ -164,14 +164,16 @@ type Finding struct {
 
 // Verdict is one status verdict. Key is the owned path inside a
 // settings file and Reason says why the verdict is INVALID; both are
-// empty otherwise. Origin, Component and Installed are empty when no
-// component planned the destination.
+// empty otherwise. Action is what install does with a STALE file or key
+// (core.Action) and empty for any other code. Origin, Component and
+// Installed are empty when no component planned the destination.
 type Verdict struct {
 	Code        string `json:"code" enum:"OK|MISSING|DRIFTED|STALE|INVALID"`
 	Owner       string `json:"owner"`
 	Destination Ref    `json:"destination"`
 	Key         string `json:"key"`
 	Reason      string `json:"reason" text:"multi"`
+	Action      string `json:"action" enum:"|none|delete|release|retire|release-other|refuse"`
 	ComponentID string `json:"componentId"`
 	Origin      string `json:"origin"`
 	Component   string `json:"component"`

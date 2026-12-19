@@ -354,8 +354,9 @@ shows the skills that come and go before it saves. Below stand the presets
 with their runtimes and skills, and the error of one that no runtime uses,
 which nothing else reports. The install preview counts the removals over
 all runtimes and lists them under **No longer selected**, because a
-`STALE` verdict names no owner. The page does not create, rename or delete
-presets.
+`STALE` verdict names no owner. It counts and labels by the verdict's
+`action`, so an edited file reads as one that stays, not as a removal. The
+page does not create, rename or delete presets.
 
 **Tags** ([facade.md](facade.md#tags)). A component's details hold its tags as
 free text, with the tags in use as buttons (`TagEditor`). Once a component has

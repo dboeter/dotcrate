@@ -64,7 +64,8 @@ overlay wraps and never cuts a name; on a terminal too small to show all of
 it, it says so and takes only `esc`. `m` is
 refused there. `p` in the matrix asks for a preset's name, or an empty one
 for an own list, and the footer says how many skills come and go. The edits
-are staged, so Status lists each removal as `STALE` before the save.
+are staged, so Status lists each deselected file as `STALE` before the save,
+and its detail says whether install removes it or leaves it.
 
 `u` on a source in the Sources tab moves only that source's pin
 (`UpdateSource`). With a staged ref it opens the save overlay first

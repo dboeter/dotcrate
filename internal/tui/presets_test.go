@@ -75,6 +75,34 @@ func TestChangingAPresetNamesAndRemovesOnEveryRuntime(t *testing.T) {
 	}
 }
 
+// The detail of a deselected file says what install does with it: it
+// removes the unedited one and leaves the edited one.
+func TestStaleDetailSaysWhetherTheFileStays(t *testing.T) {
+	_, home, h := presetHome(t)
+	edited := filepath.Join(home, ".codex", "skills", "alpha", "SKILL.md")
+	if err := os.WriteFile(edited, []byte("my edit"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h.press("l", "space", "p") // alpha leaves the preset that claude and codex share
+	seen := 0
+	for _, v := range h.m.verdicts {
+		if v.Code != "STALE" {
+			continue
+		}
+		seen++
+		want := "Install removes the file."
+		if v.Destination == edited {
+			want = "Install leaves the edited file in place and stops managing it."
+		}
+		if got := strings.Join(h.m.verdictDetail(v), "\n"); !strings.Contains(got, want) {
+			t.Errorf("%s: detail %q, want %q", v.Destination, got, want)
+		}
+	}
+	if seen != 2 {
+		t.Errorf("%d STALE files, want 2", seen)
+	}
+}
+
 // Its own list leaves the other runtime and the preset alone, and p
 // takes the runtime back.
 func TestGivingARuntimeItsOwnListAndBack(t *testing.T) {

@@ -160,8 +160,9 @@ type FindingView struct {
 // that planned the destination (none for STALE).
 type VerdictView struct {
 	Code, Owner, Destination     string
-	Key, Reason                  string // owned path of a settings file; why it is INVALID
-	ComponentID                  string // "<type>/<origin>/<name>", empty when no component planned the destination
+	Key, Reason                  string      // owned path of a settings file; why it is INVALID
+	Action                       core.Action // what install does with a STALE one, else empty
+	ComponentID                  string      // "<type>/<origin>/<name>", empty when no component planned the destination
 	Origin, Component, Installed string
 }
 
@@ -597,7 +598,7 @@ func (s *Session) Status() []VerdictView {
 	for i, v := range s.verdicts {
 		from := by[v.Destination].From
 		out[i] = VerdictView{
-			Code: v.Code, Owner: v.Owner, Destination: v.Destination, Key: v.Key, Reason: v.Reason,
+			Code: v.Code, Owner: v.Owner, Destination: v.Destination, Key: v.Key, Reason: v.Reason, Action: v.Action,
 			ComponentID: attributionID(from),
 			Origin:      from.Origin, Component: from.Component, Installed: from.Installed,
 		}

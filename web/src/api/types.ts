@@ -21,6 +21,7 @@ export type ListMode = "all" | "list" | "none";
 export type RecordKind = "render" | "seed" | "merge";
 export type FindingLevel = "error" | "warning";
 export type VerdictCode = "OK" | "MISSING" | "DRIFTED" | "STALE" | "INVALID";
+export type StaleAction = "" | "none" | "delete" | "release" | "retire" | "release-other" | "refuse";
 export type FileChange = "added" | "changed" | "removed" | "unchanged";
 export type DiffOp = " " | "-" | "+";
 export type LineEnding = "lf" | "crlf" | "none";
@@ -193,7 +194,8 @@ export interface Finding {
 /**
  * One status verdict. `key` is the owned path inside a settings file
  * and `reason` says why the verdict is INVALID; both are empty
- * otherwise.
+ * otherwise. `action` is what install does with a STALE file or key,
+ * which stays when it was edited; it is empty for any other code.
  */
 export interface Verdict {
   code: VerdictCode;
@@ -201,6 +203,7 @@ export interface Verdict {
   destination: Ref;
   key: string;
   reason: string;
+  action: StaleAction;
   componentId: string;
   origin: string;
   component: string;

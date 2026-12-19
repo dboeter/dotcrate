@@ -199,6 +199,7 @@ func verdictOf(v app.VerdictView) Verdict {
 		Destination: newRef(v.Destination),
 		Key:         line(v.Key),
 		Reason:      text(v.Reason),
+		Action:      line(string(v.Action)),
 		ComponentID: line(v.ComponentID),
 		Origin:      line(v.Origin),
 		Component:   line(v.Component),

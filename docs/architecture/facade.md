@@ -89,7 +89,9 @@ names every runtime that uses the preset. The caller chooses
 `TogglePreset` (all of them) or `ToggleOwn` (this one).
 `Lists[...].Preset` in `Runtimes` tells an interface which of the two it
 has. All of these are staged edits, so `Status` then lists every file that
-an install would remove, as `STALE`.
+the plan no longer names as `STALE`, and its `Action` says whether an
+install removes it or leaves it because it was edited. `PlanDigest` covers
+that action, so an edit after a preview makes the preview out of date.
 
 ### Inventory
 

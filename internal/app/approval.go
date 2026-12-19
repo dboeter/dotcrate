@@ -117,9 +117,10 @@ func (s *Session) pinsOf(it vet.Item) []string {
 
 // PlanDigest fingerprints the complete install plan the staged config
 // composes: every record, the bytes it would place (a merge or seed by
-// its source file), and every status verdict. It is empty when the plan
-// does not compose. RunInstall refuses when the plan it would apply has
-// another digest, so a preview cannot go stale unnoticed.
+// its source file), and every status verdict with the action install
+// takes on a STALE one. It is empty when the plan does not compose.
+// RunInstall refuses when the plan it would apply has another digest, so
+// a preview cannot go stale unnoticed.
 func (s *Session) PlanDigest() string { return s.planDigest }
 
 func planDigest(cfg plan.Config, records []plan.Record, verdicts []core.Verdict) string {
@@ -149,6 +150,7 @@ func planDigest(cfg plan.Config, records []plan.Record, verdicts []core.Verdict)
 	}
 	for _, v := range verdicts {
 		field([]byte(v.String()))
+		field([]byte(v.Action))
 	}
 	return "sha256:" + hex.EncodeToString(h.Sum(nil))
 }
