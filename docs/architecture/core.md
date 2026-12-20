@@ -401,8 +401,8 @@ step.
   Hand it over as below, then install.
 - **Handover from an installer that makes links.** On a machine that such
   an installer set up, `~/.claude/settings.json`, `CLAUDE.md`, `agents`
-  and `hooks` can be links into its own tree. Never let two installers manage one
-  path. Per destination, in this order: agent definitions,
+  and `hooks` can be links into its own tree. Never let two installers
+  manage one path. Per destination, in this order: agent definitions,
   instructions, the settings file, hooks.
   1. Make the other installer stop managing the destination first.
      Otherwise it can link it again.

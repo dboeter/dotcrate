@@ -113,3 +113,41 @@ func TestStaleKeysOfABrokenFileAreReleased(t *testing.T) {
 		t.Error("install changed the broken file")
 	}
 }
+
+// A stale key can make way for keys below it: the old value goes, so it
+// must not read as one that is already gone.
+func TestStaleKeyReplacedByKeysBelowItIsRemoved(t *testing.T) {
+	cfg, home := testEnv(t)
+	rec := mergeRec(cfg, home, "a.json")
+	write(t, rec.Source, `{"a": 1}`)
+	if _, err := ApplyInstall(cfg, home, []plan.Record{rec}); err != nil {
+		t.Fatal(err)
+	}
+	write(t, rec.Source, `{"a": {"b": 2}}`)
+	vs, err := Status(cfg, home, []plan.Record{rec})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := false
+	for _, v := range vs {
+		if v.Code == StatusStale {
+			seen = true
+			if v.Key != "/a" || v.Action != ActionDelete {
+				t.Errorf("stale verdict %+v, want /a deleted", v)
+			}
+		}
+	}
+	if !seen {
+		t.Fatalf("no STALE verdict in %+v", vs)
+	}
+	if _, err := ApplyInstall(cfg, home, []plan.Record{rec}); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := decodeJSON([]byte(read(t, rec.Destination)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(canonical(doc)); got != `{"a":{"b":2}}` {
+		t.Errorf("installed %s", got)
+	}
+}
