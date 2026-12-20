@@ -103,6 +103,33 @@ func TestStaleDetailSaysWhetherTheFileStays(t *testing.T) {
 	}
 }
 
+// Two keys of one settings file can have different fates, so the detail of
+// one must not stand in for the other.
+func TestStaleDetailIsPerKey(t *testing.T) {
+	_, home, h := presetHome(t)
+	dest := filepath.Join(home, ".claude", "skills", "alpha", "SKILL.md") // any managed file will do
+	h.m.verdicts = []app.VerdictView{
+		{Code: "STALE", Destination: dest, Key: "/edited", Action: "release"},
+		{Code: "STALE", Destination: dest, Key: "/unedited", Action: "delete"},
+	}
+	h.m.tab = tabStatus
+	want := map[string]string{"/edited": "leaves the key in place", "/unedited": "removes the key"}
+	seen := 0
+	for i, r := range h.m.statusRows() {
+		if r.kind != rowVerdict {
+			continue
+		}
+		seen++
+		h.m.stCur = i
+		if got := strings.Join(h.m.statusDetail(120, 30), "\n"); !strings.Contains(got, want[r.v.Key]) {
+			t.Errorf("%s: detail %q, want %q", r.v.Key, got, want[r.v.Key])
+		}
+	}
+	if seen != 2 {
+		t.Errorf("%d rows, want 2", seen)
+	}
+}
+
 // Its own list leaves the other runtime and the preset alone, and p
 // takes the runtime back.
 func TestGivingARuntimeItsOwnListAndBack(t *testing.T) {

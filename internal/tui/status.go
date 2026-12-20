@@ -320,7 +320,7 @@ func (m *Model) statusDetail(w, h int) []string {
 		return box("Detail", []string{"Select a destination to see its diff."}, w, h, m.focus[tabStatus] == 1)
 	}
 	v := r.v
-	key := fmt.Sprintf("status|%s|%s", v.Destination, m.compare)
+	key := fmt.Sprintf("status|%s|%s|%s", v.Destination, v.Key, m.compare)
 	body, cached := m.cache[key]
 	if !cached {
 		body = m.verdictDetail(v)
