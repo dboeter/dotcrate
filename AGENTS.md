@@ -41,6 +41,9 @@ instruction file, hooks, and (Claude Code) selected settings keys.
 
 ## Commands
 
+- `scripts/check.sh` runs every check that a PR has to pass and that Ubuntu can
+  run, Go and `web/`. It installs missing tools and ends with a list of what
+  failed. Run it before you open a PR.
 - `golangci-lint run` (vet + staticcheck + errcheck) and `go test ./...`
   must pass before commit. `go test -tags smoke ./cmd/dotcrate -run Smoke -count=1 -v -timeout 30m`
   runs the opt-in runtime smoke tests against the runtimes on `PATH`
