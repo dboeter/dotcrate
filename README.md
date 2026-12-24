@@ -89,7 +89,7 @@ skills and configs live in your own config directory, never here.
 
 ```sh
 git clone https://github.com/dboeter/dotcrate && cd dotcrate
-git config core.hooksPath githooks  # lint and tests before each commit
+git config core.hooksPath githooks  # lint and tests before each commit, all checks before a push
 golangci-lint run
 go test ./...
 ```

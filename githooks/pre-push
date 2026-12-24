@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Runs every check that a PR has to pass before a push (AGENTS.md).
+# Skip it once with: git push --no-verify
+set -euo pipefail
+exec "$(git rev-parse --show-toplevel)/scripts/check.sh"
