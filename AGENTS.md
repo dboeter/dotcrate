@@ -41,10 +41,14 @@ instruction file, hooks, and (Claude Code) selected settings keys.
 
 ## Commands
 
-- `golangci-lint run` (vet + staticcheck + errcheck) and `go test ./...`
+- `golangci-lint run` (vet + staticcheck + errcheck + gocyclo) and `go test ./...`
   must pass before commit. `go test -tags smoke ./cmd/dotcrate -run Smoke -count=1 -v -timeout 30m`
   runs the opt-in runtime smoke tests against the runtimes on `PATH`
   (`docs/guide.md`, Runtime smoke tests).
+- A function's cyclomatic complexity stays at 20 or lower: gocyclo for Go
+  (tests excepted), ESLint in `web/`. `.golangci.yml` names the older Go
+  functions above it. Remove an entry when you simplify its function; never
+  add one.
 - `dotcrate` verbs: init / add / import / update / review / check / install / uninstall / status /
   tui (bare `dotcrate` on a terminal) —
   table in `docs/guide.md`, pipeline in `docs/architecture/README.md`.

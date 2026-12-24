@@ -8,3 +8,94 @@ linters:
     - errcheck
     - govet
     - staticcheck
+    - gocyclo
+  settings:
+    gocyclo:
+      min-complexity: 20
+  exclusions:
+    # says so when an entry below matches nothing any more
+    warn-unused: true
+    rules:
+      # a table-driven or end-to-end test is long, not hard to follow
+      - path: _test\.go$
+        linters: [gocyclo]
+      # Functions that were over the limit when gocyclo was added. Remove an
+      # entry when its function is simplified; never add one.
+      - path: ^cmd/dotcrate/add\.go$
+        text: func `addCommand` is high
+        linters: [gocyclo]
+      - path: ^cmd/dotcrate/import\.go$
+        text: func `previewLines` is high
+        linters: [gocyclo]
+      - path: ^cmd/dotcrate/main\.go$
+        text: func `(dryRunCommand|route)` is high
+        linters: [gocyclo]
+      - path: ^internal/adapters/adapters\.go$
+        text: func `planTypes` is high
+        linters: [gocyclo]
+      - path: ^internal/app/add\.go$
+        text: func `\(\*Session\)\.add` is high
+        linters: [gocyclo]
+      - path: ^internal/app/diff\.go$
+        text: func `diffLines` is high
+        linters: [gocyclo]
+      - path: ^internal/app/importforecast\.go$
+        text: func `(\(\*Session\)\.forecastInto|\(\*Session\)\.fillTarget)` is high
+        linters: [gocyclo]
+      - path: ^internal/app/importpreview\.go$
+        text: func `chooseCopy` is high
+        linters: [gocyclo]
+      - path: ^internal/app/inventory\.go$
+        text: func `\(\*scanner\)\.tree` is high
+        linters: [gocyclo]
+      - path: ^internal/app/updates\.go$
+        text: func `(\(\*Session\)\.ReviewUpdate|\(\*Session\)\.compare)` is high
+        linters: [gocyclo]
+      - path: ^internal/components/components\.go$
+        text: func `Select` is high
+        linters: [gocyclo]
+      - path: ^internal/components/scan\.go$
+        text: func `(Contents|Scan)` is high
+        linters: [gocyclo]
+      - path: ^internal/core/core\.go$
+        text: func `(validateRecord|verdicts)` is high
+        linters: [gocyclo]
+      - path: ^internal/core/forecast\.go$
+        text: func `Forecast` is high
+        linters: [gocyclo]
+      - path: ^internal/core/merge\.go$
+        text: func `mergeDoc` is high
+        linters: [gocyclo]
+      - path: ^internal/core/preview\.go$
+        text: func `destChanges` is high
+        linters: [gocyclo]
+      - path: ^internal/core/restore\.go$
+        text: func `Restore` is high
+        linters: [gocyclo]
+      - path: ^internal/core/toml\.go$
+        text: func `patchTOML` is high
+        linters: [gocyclo]
+      - path: ^internal/fetch/fetch\.go$
+        text: func `sync` is high
+        linters: [gocyclo]
+      - path: ^internal/history/recorder\.go$
+        text: func `\(\*Recorder\)\.Finish` is high
+        linters: [gocyclo]
+      - path: ^internal/tui/components\.go$
+        text: func `\(\*Model\)\.componentsView` is high
+        linters: [gocyclo]
+      - path: ^internal/tui/overview\.go$
+        text: func `\(\*Model\)\.routing` is high
+        linters: [gocyclo]
+      - path: ^internal/tui/plan\.go$
+        text: func `\(\*Model\)\.planView` is high
+        linters: [gocyclo]
+      - path: ^internal/tui/sources\.go$
+        text: func `\(\*Model\)\.sourcesKey` is high
+        linters: [gocyclo]
+      - path: ^internal/tui/status\.go$
+        text: func `\(\*Model\)\.statusKey` is high
+        linters: [gocyclo]
+      - path: ^internal/tui/tui\.go$
+        text: func `(\(\*Model\)\.overlayKey|\(\*Model\)\.key)` is high
+        linters: [gocyclo]
