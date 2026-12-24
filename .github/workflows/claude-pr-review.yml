@@ -1,7 +1,8 @@
 name: Claude PR review
 
 # Reviews a pull request when it is opened, gets new commits,
-# or moves out of draft. Findings are posted as PR comments.
+# or moves out of draft. Findings are posted as PR comments; a review without
+# findings also puts a thumbs-up on the PR.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -39,6 +40,18 @@ jobs:
         run: |
           gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/${{ github.event.pull_request.number }}/comments" \
             --jq '.[] | select(.user.login == "github-actions[bot]") | {path, line, body}' >earlier-review-comments.jsonl
+
+      # An earlier thumbs-up says nothing about the commits under review now.
+      - name: remove the thumbs-up of an earlier review
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REACTIONS: repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/reactions
+        run: |
+          ids=$(gh api --paginate "$REACTIONS?content=%2B1" \
+            --jq '.[] | select(.user.login == "github-actions[bot]") | .id')
+          for id in $ids; do
+            gh api --method DELETE "$REACTIONS/$id"
+          done
 
       - uses: anthropics/claude-code-action@v1
         with:
@@ -106,10 +119,28 @@ jobs:
             - Then write ONE summary with
               `gh pr comment ${{ github.event.pull_request.number }} --edit-last --create-if-none`, so the PR keeps
               a single summary that each review updates: a short list of
-              open findings, or "No bugs or test gaps found."
+              open findings, or, only when there are none, this exact text
+              on a line of its own: `No bugs or test gaps found.`
+              (a later step looks for that line to add a thumbs-up).
             - Only post GitHub comments. Do not reply with review text
               as a message.
           claude_args: >-
             --model opus
             --effort medium
             --allowedTools "Read,Glob,Grep,Agent,mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(git diff:*),Bash(git show:*),Bash(git log:*)"
+
+      # The run id proves that this run wrote the summary. Done here, so the
+      # reviewer needs no `gh api` access.
+      - name: add a thumbs-up when there are no findings
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}
+        run: |
+          clean=$(gh api --paginate "$ISSUE/comments" --jq '.[]
+            | select(.user.login == "github-actions[bot]")
+            | select(.body | contains("/actions/runs/\(env.GITHUB_RUN_ID)</sub>"))
+            | select(.body | split("\n") | map(rtrimstr("\r")) | index("No bugs or test gaps found."))
+            | .id')
+          if [ -n "$clean" ]; then
+            gh api --method POST "$ISSUE/reactions" -f content=+1 --silent
+          fi
