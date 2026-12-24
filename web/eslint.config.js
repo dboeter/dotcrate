@@ -19,6 +19,8 @@ export default ts.config(
     rules: {
       // Text from components and remotes is shown only as text (gui.md, Frontend).
       "svelte/no-at-html-tags": "error",
+      // The same limit as gocyclo in ../.golangci.yml.
+      complexity: ["error", 20],
     },
   },
 );
