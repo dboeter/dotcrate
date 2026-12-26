@@ -46,6 +46,15 @@ test("no window is too narrow for a slot: nothing scrolls sideways, also with a 
   }
 });
 
+test("on a phone the runtimes that nothing uses can be shown and put away too", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(slot(page, "alpha", "pi")).toHaveCount(0);
+  await page.getByRole("button", { name: "5 more runtimes" }).click();
+  await expect(slot(page, "alpha", "pi")).toBeVisible();
+  await page.getByRole("button", { name: "Fewer runtimes" }).click();
+  await expect(slot(page, "alpha", "pi")).toHaveCount(0);
+});
+
 test("an open drawer holds the page behind it still", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 400 });
   await openSource(page, "alpha");

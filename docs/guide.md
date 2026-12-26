@@ -282,7 +282,8 @@ ran, or when the verb already printed check's findings. The TUI's Overview shows
 
 `dotcrate-ui` opens the same config in a browser. The binary embeds the page
 and needs no Node installation. The bar at the foot of every screen names the
-next thing to do and holds the button for it.
+next thing to do and holds the button for it, unless you do it in the list
+above.
 
 **Components** is a table with a row for each component and a column for each
 runtime. Click the place where they meet to select the component for that
@@ -323,8 +324,11 @@ From new files to an install:
 
 1. **Review** opens the borrowed components that wait for your approval, one
    after the other, with their files. **Approve** works when you have reached
-   the end, with every file open. It records the digest once for all selected runtimes and opens the
-   next component. **Skip** leaves one for later.
+   the end, with every file open. It records the digest once for all selected
+   runtimes and opens the next component. **Skip** leaves one for later. A
+   component that cannot be approved, such as one with a link among its files,
+   blocks the install until no runtime takes it: **Choose its runtimes** opens
+   the place to clear it.
 2. **Check for updates** in **Sources** fetches temporary copies. Choose
    **Review update** on a source, and **Mark reviewed** for each change you
    trust. These decisions last for this session. Discarding an update or
@@ -344,9 +348,9 @@ From new files to an install:
    in a file. **Install** applies the list. If the plan changed after you
    opened it, the page shows you the new one first.
 
-Did you edit the installed copy of a component of your own? **Adopt** in the
-preview copies that edit back into your config. Without it, the next install
-replaces the file and keeps a backup.
+Did you edit an installed file in its runtime? The preview then says so at that
+file, because the next install replaces it and keeps a backup. **Adopt** copies
+your edit of a component of your own back into your config, so that it stays.
 
 **Install** has two more views. **Checks** lists the errors that block install,
 and the notes that do not. **All files** lists every installed file, with its

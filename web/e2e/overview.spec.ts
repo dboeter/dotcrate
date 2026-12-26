@@ -53,6 +53,23 @@ test.describe("approvals", () => {
   });
 });
 
+test.describe("a config that selects nothing yet", () => {
+  test.use({ setup: { files: { "skills/alpha/SKILL.md": "---\nname: alpha\ndescription: alpha for tests\n---\n", "install.yml": "runtimes:\n  claude:\n    skills: []\n" } } });
+
+  test("every screen leads to the list of components, and there the next step says what to do", async ({ page }) => {
+    const choose = dock(page).getByText("Nothing is selected yet. Tick the runtimes that a component should go to.");
+    await expect(choose).toBeVisible();
+    await expect(dock(page).getByRole("link")).toHaveCount(0);
+    for (const at of ["Sources", "Runtimes", "Install"] as const) {
+      await go(page, at);
+      await dock(page).getByRole("link", { name: "Choose components" }).click();
+      await expect(choose).toBeVisible();
+    }
+    await slot(page, "alpha", "claude").check();
+    await expect(dock(page).getByRole("link", { name: "Preview install" })).toBeVisible();
+  });
+});
+
 test("uninstall asks once more before it runs", async ({ page }) => {
   await page.getByRole("button", { name: "More actions" }).click();
   await page.getByRole("menuitem", { name: "Uninstall…" }).click();

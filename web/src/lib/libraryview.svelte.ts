@@ -2,7 +2,7 @@ import type { ComponentType } from "../api/types";
 import type { LibrarySearch } from "./search.svelte";
 
 /** Which components the list keeps, beside the filters on where they come from and go to. */
-export type Show = "" | "review" | "update" | "change" | "unused";
+export type Show = "" | "review" | "refused" | "update" | "change" | "unused";
 
 /**
  * What the Components screen remembers while another screen is open: the
@@ -17,6 +17,8 @@ export class LibraryView {
   tag = $state("");
   /** The component whose details are open. */
   open = $state("");
+  /** The one an address asked for, until its row was brought into sight. */
+  sought = $state("");
   /** Whether runtimes that nothing uses have a column too. */
   idle = $state(false);
   /** The runtimes that had a column on this visit: one keeps it when a click empties it. */

@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "./dotcrate";
-import { approve, approveOnly, dock, go, install, openDetails, row, slot, waits } from "./steps";
+import { approve, approveOnly, changesOn, dock, go, install, openDetails, row, slot, waits } from "./steps";
 
 // The list of components, what a click on a runtime does, and the queue of
 // reviews it can fill (docs/plans/component-first-ui.md, acceptance cases
@@ -97,21 +97,36 @@ test.describe("details of a component", () => {
     await expect(dock(page).getByRole("link", { name: "Preview install" })).toBeVisible();
   });
 
-  test("a refused review gives its reason in the details and stays in the count", async ({ page, dotcrate }) => {
+  test("a refused component is an error and no review, and each place that names it leads to its runtimes", async ({ page, dotcrate }) => {
     symlinkSync("SKILL.md", join(dotcrate.config, "upstream/src-a/skills/gamma/link.md"));
     await page.getByRole("button", { name: "Refresh" }).click();
     const details = await openDetails(page, "gamma");
     await details.getByRole("checkbox", { name: "claude" }).check();
     await expect(details).toContainText("It cannot be approved, and that blocks install:");
     await expect(details).toContainText("link.md");
-    // the link is a check error too, which the next step names first; the
-    // refused component stays in the review count and opens from its row
-    await expect(dock(page).getByRole("link", { name: "See the error" })).toBeVisible();
-    await expect(waits(page, "Components")).toHaveText("1 needs review");
+    // nobody can finish a review of it, so none is asked for
+    await expect(waits(page, "Components")).toHaveCount(0);
+    await expect(waits(page, "Install")).toHaveText("1 error");
     await row(page, "skills/src-a/gamma").getByRole("link", { name: "See refusal" }).click();
     await expect(page.getByTestId("review")).toContainText("This cannot be approved:");
-    await expect(dock(page)).toContainText("It cannot be approved.");
+    await expect(page.getByRole("navigation", { name: "Components to review" })).toContainText("1 cannot be approved");
+    await expect(dock(page)).toContainText("It cannot be approved, and nothing installs while a runtime takes it.");
     await expect(page.getByRole("button", { name: /^Approve/ })).toHaveCount(0);
+    await dock(page).getByRole("link", { name: "Choose its runtimes" }).click();
+    await expect(details).toHaveAccessibleName("Details of gamma");
+
+    // the checks lead there too
+    await details.getByRole("button", { name: "Close details" }).click();
+    await dock(page).getByRole("link", { name: "See the error" }).click();
+    await page.getByTestId("findings").getByRole("link", { name: "See gamma" }).click();
+    await details.getByRole("checkbox", { name: "claude" }).uncheck();
+    await expect(waits(page, "Install")).toHaveText("1 change");
+    await expect(dock(page).getByRole("link", { name: "Preview install" })).toBeVisible();
+    // the address opened the details once, and does not hold them open
+    await details.getByRole("button", { name: "Close details" }).click();
+    await page.reload();
+    await expect(row(page, "skills/src-a/gamma")).toBeVisible();
+    await expect(details).toHaveCount(0);
   });
 
   test("an own component goes from selection to install without a review, and its edited copy opens its files", async ({ page, dotcrate }) => {
@@ -151,6 +166,57 @@ test.describe("details of a component", () => {
     await details.getByRole("button", { name: "Close details" }).click();
     await expect(details).toHaveCount(0);
     await expect(page.getByRole("button", { name: "alpha", exact: true })).toBeFocused();
+  });
+});
+
+test.describe("a large library with every runtime in use", () => {
+  const names = Array.from({ length: 60 }, (_, i) => `skill-${String(i).padStart(2, "0")}`);
+  const runtimes = ["antigravity", "claude", "codex", "freehand", "opencode", "pi"];
+  test.use({ setup: { files: {
+    ...Object.fromEntries(names.map((n) => [`skills/${n}/SKILL.md`, skill(n)])),
+    "install.yml": "runtimes:\n" + runtimes.map((r) => `  ${r}:\n    skills: all\n`).join(""),
+  } } });
+
+  // beside the list the details take a third of its width, and over it none
+  for (const [width, role] of [[1440, "complementary"], [1280, "complementary"], [1120, "dialog"]] as const) {
+    test(`on a window of ${width} px the details leave the row that was clicked where it is`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      const name = page.getByRole("button", { name: "skill-45", exact: true });
+      await name.scrollIntoViewIfNeeded();
+      const top = async () => (await name.boundingBox())!.y;
+      const before = await top();
+      const details = await openDetails(page, "skill-45");
+      await expect(details).toHaveRole(role);
+      expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(1);
+      // the names of the runtimes still stand above the slots
+      await expect(page.getByRole("columnheader", { name: "antigravity" })).toBeInViewport();
+      await details.getByRole("button", { name: "Close details" }).click();
+      await expect(details).toHaveCount(0);
+      expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(1);
+      await expect(name).toBeFocused();
+    });
+  }
+
+  test("a name in the install preview opens its details, with its row in sight", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await go(page, "Install");
+    await changesOn(page, "claude").getByRole("link", { name: "skill-45", exact: true }).click();
+    const details = page.getByTestId("details");
+    const name = page.getByRole("button", { name: "skill-45", exact: true });
+    await expect(details).toHaveRole("complementary");
+    await expect(slot(page, "skill-45", "claude")).toBeInViewport();
+    await expect(name).toBeFocused();
+    await page.goBack();
+    await expect(page.getByRole("heading", { level: 1, name: "Install" })).toBeVisible();
+
+    // where the details cover the list, closing them leads to the row too
+    await page.setViewportSize({ width: 390, height: 844 });
+    await changesOn(page, "claude").getByRole("link", { name: "skill-45", exact: true }).click();
+    await expect(details.getByRole("button", { name: "Close details" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(details).toHaveCount(0);
+    await expect(name).toBeFocused();
+    await expect(slot(page, "skill-45", "claude")).toBeInViewport();
   });
 });
 

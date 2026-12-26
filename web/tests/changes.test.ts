@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Component, State, Verdict } from "../src/api/types";
 import { state as answer } from "../src/api/golden/state";
-import { changesOf, effectOf, sentence } from "../src/lib/changes";
+import { byOutcome, changesOf, countOf, effectOf, sentence } from "../src/lib/changes";
 import { cellsOf, ruleOf, shownRuntimes } from "../src/lib/grid";
 
 const ref = (label: string) => ({ label, ref: `r-${label}` });
@@ -19,6 +19,8 @@ const verdict = (code: Verdict["code"], runtime: string, name: string, file: str
   origin: "own",
   component: name,
   installed: name,
+  edited: false,
+  adoptable: false,
   ...more,
 });
 const session = (status: Verdict[], more: Partial<State> = {}): State => ({ ...answer.state, status, ...more });
@@ -109,10 +111,37 @@ describe("what the next install does", () => {
     expect(say(index)).toBe("The next install updates DotCrate's own skill index.");
     expect(say(index, verdict("MISSING", "claude", "a", "SKILL.md"))).toBe("The next install adds 1 component.");
     expect(say(verdict("STALE", "claude", "a", "SKILL.md", { action: "release" }))).toBe("The next install stops managing 1 edited copy, which stays.");
+    expect(say(verdict("MISSING", "claude", "b", "SKILL.md"), verdict("STALE", "claude", "a", "SKILL.md", { action: "release" }))).toBe("The next install adds 1 component and stops managing 1 edited copy.");
     expect(say(verdict("STALE", "claude", "a", "SKILL.md", { action: "none" }))).toBe("The next install only tidies its records.");
     expect(say(verdict("INVALID", "claude", "", "settings.json"))).toBe("1 file stops the next install.");
     expect(say(verdict("INVALID", "claude", "a", "SKILL.md"), verdict("INVALID", "claude", "a", "more.md"), verdict("OK", "claude", "a", "b.md"))).toBe("2 files stop the next install.");
     expect(say()).toBe("");
+  });
+
+  it("counts what the sentence names, so a component on three runtimes is one change", () => {
+    const count = (...status: Verdict[]) => countOf(changesOf(session(status)));
+    expect(count(...["claude", "codex", "pi"].map((r) => verdict("MISSING", r, "a", "SKILL.md")))).toBe(1);
+    expect(
+      count(
+        verdict("MISSING", "claude", "a", "SKILL.md"),
+        verdict("DRIFTED", "claude", "b", "SKILL.md"),
+        verdict("DRIFTED", "codex", "b", "SKILL.md"),
+        verdict("STALE", "claude", "c", "SKILL.md", { action: "release" }),
+        verdict("DRIFTED", "claude", "", "settings.json", { key: "/env" }),
+        verdict("DRIFTED", "claude", "", "settings.json", { key: "/model" }),
+        verdict("DRIFTED", "codex", "", "config.toml"),
+        verdict("DRIFTED", "shared", "", "skill-index.txt", { runtime: "" }),
+      ),
+    ).toBe(5);
+    expect(count(verdict("STALE", "", "", "", { destination: ref("/old/a.md"), action: "delete" }), verdict("STALE", "", "", "", { destination: ref("/old/b.md"), action: "delete" }))).toBe(1);
+    // alone, the index is the one thing to install
+    expect(count(verdict("DRIFTED", "shared", "", "skill-index.txt", { runtime: "" }))).toBe(1);
+    expect(count()).toBe(0);
+  });
+
+  it("tells a copy somebody edited from one the config moved on from", () => {
+    const files = [{ edited: true }, {}, {}].map((more, i) => ({ verdict: verdict("DRIFTED", "claude", "a", `${i}.md`, more), effect: "replace" as const }));
+    expect(byOutcome(files).map((run) => run.files.length)).toEqual([1, 2]);
   });
 });
 

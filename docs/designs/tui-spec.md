@@ -328,8 +328,7 @@ its own.
 ### 6. TUI layout and state machine
 
 The Bubble Tea root model `tui.Model` is a single state machine with five
-top-level tabs switched by number keys `1` through `5`, in the GUI's sidebar
-order, so a number names the same screen in both interfaces. `Tab` and
+top-level tabs switched by number keys `1` through `5`. `Tab` and
 `Shift+Tab` move focus between the panes of the current tab. A persistent
 top bar shows the config directory, a `● unsaved: <file>` badge when staged
 manifests differ from disk, and the repo lock state; the tab bar carries

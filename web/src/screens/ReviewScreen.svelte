@@ -7,7 +7,7 @@
   import { act, say } from "../lib/notice.svelte";
   import { ReadingState } from "../lib/reading.svelte";
   import { href } from "../lib/route";
-  import { capital, needsReview, plural, typeName } from "../lib/session";
+  import { canReview, capital, needsReview, plural, typeName } from "../lib/session";
   import { regainFocus } from "../lib/trap";
   import type { View } from "../lib/view";
   import Reading from "./Reading.svelte";
@@ -19,6 +19,12 @@
   let done = $state.raw<string[]>([]);
   const queue = $derived(session.components.filter((c) => needsReview(c) || done.includes(c.id) || c.id === wanted));
   const waiting = $derived(queue.filter(needsReview));
+  const stands = $derived.by(() => {
+    const left = waiting.filter(canReview).length;
+    const refused = waiting.length - left;
+    const parts = [left ? `${left} left to review` : "", refused ? `${refused} cannot be approved` : ""].filter(Boolean);
+    return parts.join(", ") || "Nothing left to review";
+  });
   const current = $derived(queue.find((c) => c.id === wanted) ?? waiting[0] ?? null);
   const next = $derived.by(() => {
     const at = current ? queue.indexOf(current) : -1;
@@ -56,7 +62,7 @@
     return reading?.ended ? "ready" : "reading";
   });
   const hint = $derived(
-    { loading: "", refused: "It cannot be approved.", approved: "You approved these files.", outdated: "The files changed after you opened this review.", ready: "", reading: reading?.hint ?? "" }[phase],
+    { loading: "", refused: current?.selected ? "It cannot be approved, and nothing installs while a runtime takes it." : "It cannot be approved.", approved: "You approved these files.", outdated: "The files changed after you opened this review.", ready: "", reading: reading?.hint ?? "" }[phase],
   );
 
   async function reload() {
@@ -104,7 +110,7 @@
   {:else}
     <div class="desk">
       <nav class="queue" aria-label="Components to review">
-        <p class="steel">{waiting.length ? `${waiting.length} left to review` : "Nothing left to review"}</p>
+        <p class="steel">{stands}</p>
         <ol>
           {#each queue as c (c.id)}
             <li>
@@ -141,7 +147,9 @@
         <button class="primary" onclick={reload}>Reload the review</button>
       {:else if phase === "approved"}
         {#if next}<button class="primary" onclick={() => goTo(next)}>Next component</button>{:else}<a class="button primary" href={href("install")}>Preview install</a>{/if}
-      {:else if phase !== "refused"}
+      {:else if phase === "refused"}
+        <a class="button primary" href={href("components", current.id)}>Choose its runtimes</a>
+      {:else}
         <button class="primary" aria-label={`Approve ${current.key.label}`} disabled={phase !== "ready"} onclick={approve}>Approve</button>
       {/if}
     </div>

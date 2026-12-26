@@ -292,7 +292,7 @@ writes `licenses.md`, the licences of the bundled npm packages, for
 | `web/src/App.svelte` | the frame around every screen: the bar at the top, the screen that the URL hash names (`lib/route.ts`), the report of the last run, and the floating notice |
 | `web/src/app.css` | the tokens and the shared styles, light and dark. The colours come from the project's banner. Orange means what the next install changes, and marks the main action |
 | `web/src/screens/` | one file per screen: `Components`, `ReviewScreen`, `Sources`, `UpdateScreen`, `AddScreen`, `Runtimes`, `InstallScreen`; the other files are parts of these |
-| `web/src/lib/` | what the screens share. Rules without markup are plain modules with unit tests: `next.ts` (the next step), `changes.ts` (what the next install does), `grid.ts` (the slots), `session.ts` (counts and errors), `reading.svelte.ts` (how far a review was read), `difflines.ts`, `findings.ts`, `presets.ts`, `library.ts` and `search.svelte.ts` (the search), `tags.ts` |
+| `web/src/lib/` | what the screens share. Rules without markup are plain modules with unit tests: `next.ts` (the next step), `changes.ts` (what the next install does), `grid.ts` (the slots), `shape.ts` (what fits beside them), `session.ts` (counts and errors), `reading.svelte.ts` (how far a review was read), `difflines.ts`, `findings.ts`, `presets.ts`, `library.ts` and `search.svelte.ts` (the search), `tags.ts` |
 | `web/src/fonts/` | Barlow, Big Shoulders Stencil and IBM Plex Mono (SIL Open Font License), which the build emits under `assets/` |
 | `web/tests/` | the client tests (Vitest, fake `fetch`) |
 | `web/e2e/` | the Playwright flows against a real `dotcrate-ui` |
@@ -346,15 +346,19 @@ is skipped, because it never holds up an install.
 | `review` | how many borrowed components need a review | **Review** and their number |
 | `drift` | what the next install does | **Preview install** |
 | `drift`, with a file that install refuses | how many files stop the install | **See the file** |
-| none | that the config is empty, that nothing is selected, or that all is in place | **Add a repository**, or **Preview install** |
+| none, and no component in the config | that the config is empty | **Add a repository** |
+| none, and no component selected | that nothing is selected yet | **Choose components**; on Components the choice is made in the list, so no button |
+| none | that all is in place | **Preview install** |
 
 A running job, a lost server and the question before an uninstall take the
 place of the next step. A screen with a decision of its own fills the dock
 with it: a review, an update, an install, an add. The links at the top count
 the work of their section: components to review, updates, and the changes of
-the next install or, in red, what blocks it. An error counts once, also when
-the plan, a gate and a refused approval each report it (`errorCount`).
-Warnings count as no work.
+the next install or, in red, what blocks it. The changes are counted as the
+dock names them (`countOf`), so a component on three runtimes is one. An error
+counts once, also when the plan, a gate and a refused approval each report it
+(`errorCount`). A refused component is such an error and no review, because no
+review can approve it. Warnings count as no work.
 
 **Components** is one table: a group per type, a row per component, a column
 per runtime. Where a row and a runtime meet is a *slot*, a checkbox drawn as a
@@ -379,10 +383,13 @@ to switch to.
   too, and **Select none**. Both offer **Undo**. Clearing the last component
   of such a list saves an empty list.
 - A runtime that has no directory on this machine and that nothing selects
-  gets a column only when you ask for it above the table. A runtime that had
-  a column keeps it on this visit, so a click never removes its own column.
-- The table shows what fits: origin and description, the description, or the
-  names alone. On a phone each component is a block with its slots in a line.
+  gets a column only when you ask for it with **more runtimes** above the
+  list. A runtime that had a column keeps it on this visit, so a click never
+  removes its own column.
+- The table shows what fits (`layoutOf` in `shape.ts`): origin and
+  description, the description, the names alone, or the names with the slots
+  closer together. Where not even that fits, as on a phone, each component is
+  a block with its slots in a line.
 - The table is one Tab stop. The arrow keys, Home and End move in it
   (`rover.ts`).
 - What an available update would add stands on top, under **Offered by an
@@ -394,11 +401,15 @@ only. The counts, the reviews and the install cover the whole config.
 while another screen is open.
 
 **Details** stand beside the list from 1100 px up, and the list stays usable.
-On a narrower window they cover it. They show what blocks install (a missing
-review, a refusal, an error of the checks, a name conflict), per runtime the
-slot, what selects the component and the files that differ, then the source
-with its whole pin, the installed name, the tags and the file. A file
-that differs opens its diff.
+On a narrower window they cover it, and so they do where the list beside them
+would no longer fit as a table, as with six runtimes below about 1230 px
+(`sideOf`). In both cases the row that was clicked stays where it is. An
+address can open them (`#components/<id>`, the ID in one escaped part): it
+opens the details once, with the row in sight, and then reads `#components`.
+They show what blocks install (a missing review, a refusal, an error of the
+checks, a name conflict), per runtime the slot, what selects the component and
+the files that differ, then the source with its whole pin, the installed name,
+the tags and the file. A file that differs opens its diff.
 
 **Review** is one queue of the selected components whose approval is
 `needs-review` or `refused`, with the files of the current one open. It runs
@@ -406,7 +417,9 @@ that differs opens its diff.
 a refusal, the findings, what the files are compared with, every file and the
 digest. **Approve** opens the next one, and **Skip** leaves one for later.
 When the files changed after the review was made, the approval is refused and
-the dock offers to load the review again. A finding in a component that no
+the dock offers to load the review again. For a refused component the dock has
+no **Approve**. It holds **Choose its runtimes**, which opens the details:
+nothing installs while a runtime takes it. A finding in a component that no
 runtime selects stays in the checks and blocks nothing.
 
 **Install** has three views, each with an address of its own:
@@ -416,8 +429,11 @@ runtime selects stays in the checks and blocks nothing.
   named, with what happens to it and its comparison; more than four with the
   same outcome fold under one line. A new component needs only its name, and
   more than six on one runtime become one list of names. The files that stay
-  as planned are one count. An edited file of your own offers **Adopt**.
-- **Checks** lists the errors first. A name in `overrides:` for a component
+  as planned are one count. A file that somebody edited in its runtime says so
+  (`edited`), and offers **Adopt** when the edit can go back into the config
+  (`adoptable`).
+- **Checks** lists the errors first, each with a link to the component it is
+  in. A name in `overrides:` for a component
   that is gone can be removed here. Then come the notes, equal ones together.
   A component that waits for a review is not a note; the review has its own
   place.

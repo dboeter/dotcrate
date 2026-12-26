@@ -3,7 +3,7 @@
   import type { Client } from "./api/client";
   import type { Verb } from "./api/types";
   import { AddDraft } from "./lib/adddraft.svelte";
-  import { changesOf, stopping } from "./lib/changes";
+  import { changesOf, countOf, stopping } from "./lib/changes";
   import Dock from "./lib/Dock.svelte";
   import Drawer from "./lib/Drawer.svelte";
   import { heightAs } from "./lib/height";
@@ -14,7 +14,7 @@
   import { act, dismiss, notice, pauseNotice, resumeNotice, say } from "./lib/notice.svelte";
   import Path from "./lib/Path.svelte";
   import Report from "./lib/Report.svelte";
-  import { href, parseRoute, type Screen } from "./lib/route";
+  import { href, parseRoute, type Route, type Screen } from "./lib/route";
   import { errorCount, shortPaths, unapproved } from "./lib/session";
   import { provideShell, type Ending } from "./lib/shell";
   import { regainFocus } from "./lib/trap";
@@ -30,13 +30,23 @@
 
   let { client }: { client: Client | null } = $props();
 
-  let route = $state.raw(parseRoute(location.hash));
-  let view = $state.raw<View | null>(null);
-  let reportOpen = $state(false);
-  let uninstalling = $state(false);
   /** Filters, open details and place in the list: they outlive the screen. */
   const library = new LibraryView();
   const draft = new AddDraft();
+  let route = $state.raw(arrive());
+  let view = $state.raw<View | null>(null);
+  let reportOpen = $state(false);
+  let uninstalling = $state(false);
+
+  /** Reads the address. A component in it opens once: the address does not hold the details open. */
+  function arrive(): Route {
+    const to = parseRoute(location.hash);
+    library.sought = (to.screen === "components" && to.args[0]) || "";
+    if (!library.sought) return to;
+    library.open = library.sought;
+    history.replaceState(null, "", href("components"));
+    return { screen: "components", args: [] };
+  }
 
   const session = $derived(view?.state ?? null);
   const job = $derived(view?.job ?? null);
@@ -52,15 +62,15 @@
     if (!session) return [];
     const reviews = unapproved(session);
     const updates = session.updates.filter((u) => u.result === "available" && !u.postponed).length;
-    const changes = changesOf(session);
-    const errors = errorCount(session) + stopping(changes);
+    const errors = errorCount(session) + stopping(changesOf(session));
+    const changes = countOf(changesOf(session));
     return [
       { screen: "components", title: "Components", count: reviews, means: `${reviews === 1 ? "needs" : "need"} review`, bad: false },
       { screen: "sources", title: "Sources", count: updates, means: updates === 1 ? "update" : "updates", bad: false },
       { screen: "runtimes", title: "Runtimes", count: 0, means: "", bad: false },
       errors
         ? { screen: "install", title: "Install", count: errors, means: errors === 1 ? "error" : "errors", bad: true }
-        : { screen: "install", title: "Install", count: changes.length, means: changes.length === 1 ? "change" : "changes", bad: false },
+        : { screen: "install", title: "Install", count: changes, means: changes === 1 ? "change" : "changes", bad: false },
     ];
   });
 
@@ -70,11 +80,13 @@
     const onHash = async () => {
       if (route.screen === "components") library.scroll = window.scrollY;
       const from = route.screen;
-      route = parseRoute(location.hash);
+      route = arrive();
+      const sought = library.sought;
       if (route.screen === from) return;
       uninstalling = false;
       await tick();
-      window.scrollTo(0, route.screen === "components" ? library.scroll : 0);
+      // the list goes to the row an address asked for by itself
+      if (!sought) window.scrollTo(0, route.screen === "components" ? library.scroll : 0);
       regainFocus();
     };
     window.addEventListener("hashchange", onHash);
@@ -188,7 +200,7 @@
       {:else if route.screen === "review"}
         <ReviewScreen {client} {view} {session} wanted={route.args[0] ?? ""} />
       {:else if route.screen === "install"}
-        <InstallScreen {client} {view} {session} {library} args={route.args} />
+        <InstallScreen {client} {view} {session} args={route.args} />
       {:else if route.screen === "sources"}
         <Sources {client} {view} {session} />
       {:else if route.screen === "update"}

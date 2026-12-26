@@ -3,7 +3,7 @@
   import type { Ref, State } from "../api/types";
   import Findings from "../lib/Findings.svelte";
   import { act, say } from "../lib/notice.svelte";
-  import { checkNotes, goneOverrides, planProblem, shortPaths } from "../lib/session";
+  import { checkNotes, componentAt, goneOverrides, planProblem, shortPaths } from "../lib/session";
   import { regainFocus } from "../lib/trap";
   import type { View } from "../lib/view";
 
@@ -47,7 +47,7 @@
 {#if notes.length || !session.planError}
   <section class="board pad">
     {#if notes.length}<p class="steel">{blocking ? `Fix ${blocking === 1 ? "this error" : "these errors"} in your config, then check again.` : "Nothing in this list blocks an install."}</p>{/if}
-    <Findings findings={notes} prefixes={shortPaths(session)} />
+    <Findings findings={notes} prefixes={shortPaths(session)} componentOf={(path) => componentAt(session, path)} />
   </section>
 {/if}
 

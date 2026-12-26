@@ -2,10 +2,9 @@
   import { untrack } from "svelte";
   import type { Client } from "../api/client";
   import type { State } from "../api/types";
-  import { changesOf } from "../lib/changes";
+  import { changesOf, countOf } from "../lib/changes";
   import Dock from "../lib/Dock.svelte";
   import { groupFindings } from "../lib/findings";
-  import type { LibraryView } from "../lib/libraryview.svelte";
   import { nextStep } from "../lib/next";
   import { act } from "../lib/notice.svelte";
   import { href } from "../lib/route";
@@ -17,7 +16,7 @@
   import Checks from "./Checks.svelte";
 
   // What the next install does, and the install itself.
-  let { client, view, session, library, args }: { client: Client; view: View; session: State; library: LibraryView; args: string[] } = $props();
+  let { client, view, session, args }: { client: Client; view: View; session: State; args: string[] } = $props();
 
   const shell = useShell();
   const tab = $derived(args[0] === "checks" || args[0] === "files" ? args[0] : "changes");
@@ -60,7 +59,7 @@
   <div class="head">
     <h1>Install</h1>
     <nav class="tabs" aria-label="Views of the install">
-      <a href={href("install")} aria-current={tab === "changes" ? "page" : undefined}>Changes <span class="num">{changes.length}</span></a>
+      <a href={href("install")} aria-current={tab === "changes" ? "page" : undefined}>Changes <span class="num">{countOf(changes)}</span></a>
       <a href={href("install", "checks")} aria-current={tab === "checks" ? "page" : undefined}>
         Checks {#if errors}<span class="num bad">{plural(errors, "error")}</span>{:else}<span class="num">{groupFindings(checkNotes(session)).length}</span>{/if}
       </a>
@@ -73,7 +72,7 @@
   {:else if tab === "files"}
     <AllFiles {client} {view} {session} runtime={args[1] ?? ""} />
   {:else}
-    <Changes {client} {view} {session} {changes} {library} onown={see} />
+    <Changes {client} {view} {session} {changes} onown={see} />
   {/if}
 </div>
 
@@ -82,7 +81,7 @@
     <p class="say bad">{step.text}</p>
     <div class="do"><button class="primary" disabled={busy} onclick={checkAgain}>Check again</button></div>
   </Dock>
-{:else if tab === "changes" && ["install", "choose", "done"].includes(step.kind)}
+{:else if tab === "changes" && ["install", "done"].includes(step.kind)}
   <Dock {client} {view}>
     {#if moved}
       <p class="say pending" aria-live="polite">The plan changed after you opened it.</p>
@@ -90,11 +89,7 @@
     {:else}
       <p class="say {step.tone}" aria-live="polite">{step.text}</p>
       <div class="do">
-        {#if step.kind === "choose"}
-          <a class="button primary" href={href("components")}>Choose components</a>
-        {:else}
-          <button class:primary={step.kind === "install"} disabled={busy || settling || !seen} onclick={install}>{step.kind === "install" ? "Install" : "Install again"}</button>
-        {/if}
+        <button class:primary={step.kind === "install"} disabled={busy || settling || !seen} onclick={install}>{step.kind === "install" ? "Install" : "Install again"}</button>
       </div>
     {/if}
   </Dock>

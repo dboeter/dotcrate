@@ -1,17 +1,22 @@
 <script lang="ts">
-  import type { Finding } from "../api/types";
+  import type { Component, Finding } from "../api/types";
   import { groupFindings, type Place } from "./findings";
   import Path from "./Path.svelte";
+  import { href } from "./route";
   import { plural, type Prefix } from "./session";
 
-  // The notes of the checks. A note that many places share stands once.
-  let { findings, prefixes = [], empty = "The checks found nothing." }: { findings: Finding[]; prefixes?: Prefix[]; empty?: string } = $props();
+  // The notes of the checks. A note that many places share stands once. An
+  // error leads to the component it is in, for a caller that can name it.
+  let { findings, prefixes = [], empty = "The checks found nothing.", componentOf }: {
+    findings: Finding[]; prefixes?: Prefix[]; empty?: string; componentOf?: (path: string) => Component | undefined;
+  } = $props();
 
   const groups = $derived(groupFindings(findings));
 </script>
 
-{#snippet place(p: Place)}
-  <p class="steel small"><Path label={p.path.label} {prefixes} />{p.line ? `, line ${p.line}` : ""}</p>
+{#snippet place(p: Place, error: boolean)}
+  {@const c = error ? componentOf?.(p.path.label) : undefined}
+  <p class="steel small"><Path label={p.path.label} {prefixes} />{p.line ? `, line ${p.line}` : ""}{#if c}<a class="t" href={href("components", c.id)}>{`See ${c.installed.label}`}</a>{/if}</p>
 {/snippet}
 
 {#if !groups.length}
@@ -24,11 +29,11 @@
         <div class="what">
           <p class="t">{g.message}<span class="steel">{g.unselected ? " (not selected on any runtime, so it does not block install)" : ""}</span></p>
           {#if g.places.length < 6}
-            {#each g.places as p, j (j)}{@render place(p)}{/each}
+            {#each g.places as p, j (j)}{@render place(p, g.level === "error")}{/each}
           {:else}
             <details>
               <summary>{plural(g.places.length, "place")}</summary>
-              {#each g.places as p, j (j)}{@render place(p)}{/each}
+              {#each g.places as p, j (j)}{@render place(p, g.level === "error")}{/each}
             </details>
           {/if}
         </div>
@@ -59,6 +64,9 @@
   }
   .what {
     min-width: 0;
+  }
+  a {
+    margin-left: 10px;
   }
   summary {
     width: max-content;

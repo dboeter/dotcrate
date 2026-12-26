@@ -75,7 +75,8 @@ export function shortName(path: string, installed: string): string {
 export function outcome(v: Verdict): string {
   if (v.code === "MISSING") return "new";
   // a settings file is backed up only when the value in it was edited (core.md, Merge)
-  if (v.code === "DRIFTED") return v.key ? "replaced, and backed up first if you edited it" : "replaced, after a backup";
+  if (v.code === "DRIFTED" && v.key) return "replaced, and backed up first if you edited it";
+  if (v.code === "DRIFTED") return v.edited ? "edited, and replaced after a backup" : "replaced, after a backup";
   if (v.code === "INVALID") return `stops the install: ${v.reason || "DotCrate cannot handle this file"}`;
   if (v.code === "OK") return "as planned";
   switch (v.action) {
@@ -167,26 +168,43 @@ export function byOutcome(files: FileEffect[]): { text: string; files: FileEffec
 /** The files that keep install from starting: it checks them all before it writes one. */
 export const stopping = (changes: Change[]): number => changes.flatMap((c) => c.files).filter((f) => f.effect === "blocked").length;
 
+/** The changes as a reader counts them: one component on three runtimes is one component. */
+function tally(changes: Change[]) {
+  const components = (effect: Change["effect"]) => new Set(changes.filter((c) => c.type && c.effect === effect).map((c) => `${c.type}\n${c.name}`)).size;
+  return {
+    added: components("add"),
+    changed: components("change"),
+    removed: components("remove"),
+    kept: components("keep"),
+    own: changes.filter((c) => !c.type && c.runtime && c.effect !== "gone").length,
+    strays: changes.flatMap((c) => (c.place === "elsewhere" ? c.files : [])).filter((f) => f.effect === "remove").length,
+    index: changes.some((c) => c.place === "index" && c.effect !== "gone"),
+  };
+}
+
+/** How many changes there are, as the sentence adds them up. */
+export function countOf(changes: Change[]): number {
+  const t = tally(changes);
+  const n = t.added + t.changed + t.removed + t.kept + t.own + (t.strays ? 1 : 0);
+  return n || (t.index ? 1 : 0);
+}
+
 /** The effects of the changes in one sentence; empty when there are none. */
 export function sentence(changes: Change[]): string {
   const blocked = stopping(changes);
   if (blocked) return `${plural(blocked, "file")} ${blocked === 1 ? "stops" : "stop"} the next install.`;
-  // one component on three runtimes is one component to the reader
-  const count = (effect: Change["effect"]) => new Set(changes.filter((c) => c.type && c.effect === effect).map((c) => `${c.type}\n${c.name}`)).size;
+  const { added, changed, removed, kept, own, strays, index } = tally(changes);
   const parts: string[] = [];
-  const say = (verb: string, n: number, one: string, many: string) => {
-    if (n) parts.push(`${verb} ${parts.length ? n : `${n} ${n === 1 ? one : many}`}`);
+  const say = (verb: string, n: number) => {
+    if (n) parts.push(`${verb} ${parts.length ? n : plural(n, "component")}`);
   };
-  say("adds", count("add"), "component", "components");
-  say("changes", count("change"), "component", "components");
-  say("removes", count("remove"), "component", "components");
-  const own = changes.filter((c) => !c.type && c.runtime && c.effect !== "gone").length;
+  say("adds", added);
+  say("changes", changed);
+  say("removes", removed);
   if (own) parts.push(`updates ${plural(own, "runtime file")}`);
-  const strays = changes.flatMap((c) => (c.place === "elsewhere" ? c.files : [])).filter((f) => f.effect === "remove").length;
   if (strays) parts.push(`removes ${plural(strays, "file")} outside your runtimes`);
+  if (kept) parts.push(`stops managing ${plural(kept, "edited copy", "edited copies")}${parts.length ? "" : `, which ${kept === 1 ? "stays" : "stay"}`}`);
   if (parts.length) return `The next install ${parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0]}.`;
-  const kept = count("keep");
-  if (kept) return `The next install stops managing ${plural(kept, "edited copy", "edited copies")}, which ${kept === 1 ? "stays" : "stay"}.`;
-  if (changes.some((c) => c.place === "index" && c.effect !== "gone")) return "The next install updates DotCrate's own skill index.";
+  if (index) return "The next install updates DotCrate's own skill index.";
   return changes.length ? "The next install only tidies its records." : "";
 }

@@ -18,12 +18,15 @@
   import { href } from "../lib/route";
   import { rover } from "../lib/rover";
   import { capital, needsReview, plural, typeName } from "../lib/session";
+  import { layoutOf } from "../lib/shape";
   import SearchResult from "./SearchResult.svelte";
 
   // Every component with a slot per runtime. The table is one Tab stop:
   // the arrow keys move in it (rover.ts).
-  let { session, rows, offers, types, columns, idle, library, cell, busy, query, found, hits, namesOf, namesKnown, ontoggle, ondetails, onall, onnone }: {
+  let { session, room, rows, offers, types, columns, idle, library, cell, busy, query, found, hits, namesOf, namesKnown, ontoggle, ondetails, onall, onnone }: {
     session: State;
+    /** The width there is for the grid. It is given and not measured, so opening the details takes one step and not two. */
+    room: number;
     rows: Component[];
     offers: Offer[];
     types: ComponentType[];
@@ -49,14 +52,7 @@
   const total = (type: ComponentType) => session.components.filter((c) => c.type === type).length;
   const span = $derived(columns.length + 4);
 
-  // --- the shape: what fits beside the slots ---
-  let width = $state(window.innerWidth);
-  const shape = $derived.by(() => {
-    const rest = width - columns.length * 88 - 128;
-    if (rest < 190) return "cards"; // a card per component, with a line of slots
-    if (rest < 400) return "names";
-    return rest < 640 ? "described" : "full"; // full has the origin too
-  });
+  const layout = $derived(layoutOf(room, columns.length));
 
   function actions(rt: Runtime, type: ComponentType): (MenuItem | null)[] {
     const list = rt.lists[type];
@@ -91,9 +87,15 @@
   {/if}
 {/snippet}
 
+{#snippet more()}
+  <button class="plain" aria-expanded={library.idle} title={`${idle.map((r) => r.name).join(" and ")}: not on this machine, and nothing selects them`} onclick={() => (library.idle = !library.idle)}>
+    {library.idle ? "Fewer runtimes" : `${plural(idle.length, "more runtime")}`}
+  </button>
+{/snippet}
+
 <p class="visually-hidden" id="grid-help">The arrow keys move between components and runtimes. The Space key selects a component for a runtime, or clears it.</p>
-<div bind:clientWidth={width}>
-<table class={shape} use:rover aria-label="Components by runtime" aria-describedby="grid-help">
+{#if layout.shape === "cards" && idle.length}<p class="more">{@render more()}</p>{/if}
+<table class={layout.shape} class:close={layout.close} use:rover aria-label="Components by runtime" aria-describedby="grid-help">
   <thead>
     <tr>
       <th scope="col" class="name">Component</th>
@@ -105,13 +107,7 @@
           {#if !rt.installed}<span class="absent">not found here</span>{/if}
         </th>
       {/each}
-      <th class="act">
-        {#if idle.length}
-          <button class="plain" aria-expanded={library.idle} title={`${idle.map((r) => r.name).join(" and ")}: not on this machine, and nothing selects them`} onclick={() => (library.idle = !library.idle)}>
-            {library.idle ? "Fewer runtimes" : `${plural(idle.length, "more runtime")}`}
-          </button>
-        {/if}
-      </th>
+      <th class="act">{#if layout.shape !== "cards" && idle.length}{@render more()}{/if}</th>
     </tr>
   </thead>
 
@@ -204,9 +200,9 @@
     </tbody>
   {/each}
 </table>
-</div>
 
 <style>
+  /* the widths of the columns are in shape.ts too */
   table {
     width: 100%;
     border-collapse: separate;
@@ -228,6 +224,9 @@
   .rt {
     width: 88px;
     text-align: center;
+  }
+  .close .rt {
+    width: 80px;
   }
   .act {
     width: 128px;
@@ -408,6 +407,12 @@
   }
   .names .name {
     width: auto;
+  }
+
+  .more {
+    margin-bottom: 8px;
+    text-align: right;
+    font-size: var(--small);
   }
 
   /* a card per component, with one line of slots */

@@ -3,24 +3,22 @@
   import type { DiffResponse, Ref, Runtime, State, Verdict } from "../api/types";
   import { byOutcome, outcome, shortName, titleOf, type Change, type FileEffect, type Place } from "../lib/changes";
   import Diff from "../lib/Diff.svelte";
-  import type { LibraryView } from "../lib/libraryview.svelte";
   import { act, say } from "../lib/notice.svelte";
   import Path from "../lib/Path.svelte";
   import { presetUse } from "../lib/presets";
   import { href } from "../lib/route";
-  import { capital, needsReview, plural, shortPaths, typeName, typesOf } from "../lib/session";
+  import { canReview, capital, needsReview, plural, shortPaths, typeName, typesOf } from "../lib/session";
   import { regainFocus } from "../lib/trap";
   import type { View } from "../lib/view";
 
   // Everything the next install does, by runtime, and nothing else. What
   // can replace or remove something names each file; new components need
   // only their names.
-  let { client, view, session, changes, library, onown }: {
+  let { client, view, session, changes, onown }: {
     client: Client;
     view: View;
     session: State;
     changes: Change[];
-    library: LibraryView;
     /** Called when the reader changed the plan from this list. */
     onown: () => void;
   } = $props();
@@ -63,19 +61,16 @@
   });
 
   const component = (c: Change) => session.components.find((x) => x.id === c.componentId);
+  /** Why its approval still keeps it out; empty when it does not. */
   const waits = (c: Change) => {
     const it = component(c);
-    return !!it && needsReview(it);
+    if (!it || !needsReview(it)) return "";
+    return canReview(it) ? "Needs your review first" : "Cannot be approved";
   };
-  const adoptable = (v: Verdict) => v.code === "DRIFTED" && !v.key && v.origin === "own";
-  const canAdopt = $derived(session.status.some(adoptable));
+  const edited = $derived(session.status.filter((v) => v.edited).length);
+  const canAdopt = $derived(session.status.some((v) => v.adoptable));
   const same = $derived(session.status.filter((v) => v.code === "OK").length);
   const prefixes = $derived(shortPaths(session));
-
-  function details(c: Change) {
-    library.open = c.componentId;
-    location.hash = href("components");
-  }
 
   // --- one comparison, under its file ---
   let diff = $state.raw<{ of: string; d: DiffResponse } | null>(null);
@@ -108,18 +103,20 @@
       {#if v.key}<span class="mono t">{`key ${v.key}`}</span>{/if}
       <span class="steel small t" class:bad={f.effect === "blocked"}>{c.name && !c.type && !v.key ? capital(outcome(v)) : outcome(v)}</span>
       {#if f.effect !== "blocked" && f.effect !== "gone"}<button class="compact" aria-expanded={shown?.of === idOf(v)} onclick={() => compare(v)}>Compare</button>{/if}
-      {#if adoptable(v)}<button class="compact" disabled={!!view.job} onclick={() => adopt(v.destination)}>Adopt</button>{/if}
+      {#if v.adoptable}<button class="compact" disabled={!!view.job} onclick={() => adopt(v.destination)}>Adopt</button>{/if}
     </div>
     {#if shown?.of === idOf(v)}<Diff files={shown.d.files} bare />{/if}
   </li>
 {/snippet}
 
 {#snippet name(c: Change)}
-  {#if component(c)}<button class="plain name" onclick={() => details(c)}><span class="t">{c.name}</span></button>{:else}<span class="t name">{c.name}</span>{/if}
+  {#if component(c)}<a class="name t" href={href("components", c.componentId)}>{c.name}</a>{:else}<span class="t name">{c.name}</span>{/if}
 {/snippet}
 
-{#if canAdopt}
-  <p class="steel intro">Did you edit an installed file yourself? Adopt copies it back into your config, so the next install keeps your edit.</p>
+{#if edited}
+  <p class="steel intro">
+    {`${plural(edited, "installed file was", "installed files were")} edited in a runtime, and the next install replaces ${edited === 1 ? "it" : "them"}.`}{canAdopt ? " Adopt copies an edit into your config, so that it stays." : ""}
+  </p>
 {/if}
 
 {#each groups as g (g.title)}
@@ -142,7 +139,7 @@
                 <p>
                   {@render name(c)}
                   {#if c.type}<span class="steel small">{typeName(c.type)}</span>{/if}
-                  {#if waits(c)}<a class="small" href={href("review", c.componentId)}>Needs your review first</a>{/if}
+                  {#if waits(c)}<a class="small" href={href("review", c.componentId)}>{waits(c)}</a>{/if}
                 </p>
               {/if}
               <ul class="files">
@@ -175,7 +172,7 @@
               <div>
                 {@render name(c)}
                 <span class="steel small">{plural(c.files.length, "file")}</span>
-                {#if waits(c)}<a class="small" href={href("review", c.componentId)}>Needs your review first</a>{/if}
+                {#if waits(c)}<a class="small" href={href("review", c.componentId)}>{waits(c)}</a>{/if}
               </div>
             </li>
           {/each}

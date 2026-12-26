@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { state as answer } from "../src/api/golden/state";
 import type { Finding, State } from "../src/api/types";
 import { groupFindings } from "../src/lib/findings";
-import { checkNotes, errorCount, errorsIn, planProblem } from "../src/lib/session";
+import { canReview, checkNotes, componentAt, errorCount, errorsIn, needsReview, planProblem } from "../src/lib/session";
 
 const finding = (level: Finding["level"], message: string, path: string, unselected = false): Finding => ({
   gate: "static", level, message, path: path ? { label: path, ref: path } : null, unselected,
@@ -84,6 +84,18 @@ describe("the errors of a config", () => {
     const findings = [finding("error", "junk", "/c/skills/lamp/a/core.bin"), finding("error", "junk", "/c/skills/lamp-2/x"), finding("warning", "code file", "/c/skills/lamp/a.py"), finding("error", "no name", "/c/agents/lamp.md")];
     expect(errorsIn(session({ findings }), skill).map((f) => f.message)).toEqual(["junk"]);
     expect(errorsIn(session({ findings }), definition).map((f) => f.message)).toEqual(["no name"]);
+    // and the component of a file
+    const s = session({ components: [skill, definition] });
+    expect(["/c/skills/lamp/a/core.bin", "/c/skills/lamp", "/c/agents/lamp.md", "/c/skills/lamp-2/x", "/c/install.yml"].map((p) => componentAt(s, p)?.type ?? "")).toEqual(["skills", "skills", "agents", "", ""]);
+  });
+
+  it("asks for no review that nobody can finish: a refusal is an error", () => {
+    const c = { ...answer.state.components[0]!, selected: true };
+    const of = (approval: typeof c.approval, selected = true) => [needsReview({ ...c, approval, selected }), canReview({ ...c, approval, selected })];
+    expect(of("needs-review")).toEqual([true, true]);
+    expect(of("refused")).toEqual([true, false]);
+    expect(of("approved")).toEqual([false, false]);
+    expect(of("needs-review", false)).toEqual([false, false]);
   });
 
   it("leaves a review to the reviews", () => {

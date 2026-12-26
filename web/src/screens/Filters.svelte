@@ -3,7 +3,7 @@
   import { cellText } from "../lib/grid";
   import type { LibraryView, Show } from "../lib/libraryview.svelte";
   import { changesOf } from "../lib/changes";
-  import { capital, needsReview, typeName } from "../lib/session";
+  import { canReview, capital, typeName } from "../lib/session";
   import { byTag, untagged } from "../lib/tags";
 
   // What the list shows, and what its marks mean.
@@ -25,7 +25,8 @@
   const shows = $derived.by(() => {
     const changing = new Set(changesOf(session).map((c) => c.componentId));
     const list: [Show, string, number][] = [
-      ["review", "Needs review", ofType.filter(needsReview).length],
+      ["review", "Needs review", ofType.filter(canReview).length],
+      ["refused", "Cannot be approved", ofType.filter((c) => c.selected && c.approval === "refused").length],
       ["update", "Has an update", ofType.filter((c) => c.update).length],
       ["change", "Changes with the next install", ofType.filter((c) => changing.has(c.id)).length],
       ["unused", "On no runtime", ofType.filter((c) => !c.selected).length],

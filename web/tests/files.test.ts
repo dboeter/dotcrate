@@ -6,7 +6,7 @@ import { packsOf, recordFinder } from "../src/lib/files";
 
 const verdict = (path: string, more: Partial<Verdict> = {}): Verdict => ({
   code: "OK", owner: "claude", runtime: "claude", destination: { label: path, ref: path }, key: "", reason: "", action: "",
-  componentId: "", type: "", origin: "", component: "", installed: "", ...more,
+  componentId: "", type: "", origin: "", component: "", installed: "", edited: false, adoptable: false, ...more,
 });
 const skill = (name: string, file: string) => verdict(`/home/u/.claude/skills/${name}/${file}`, { type: "skills", installed: name, componentId: `skills/own/${name}` });
 
@@ -15,6 +15,7 @@ describe("the words for one file", () => {
     const of = (more: Partial<Verdict>) => outcome(verdict("/x", more));
     expect(of({ code: "MISSING" })).toBe("new");
     expect(of({ code: "DRIFTED" })).toBe("replaced, after a backup");
+    expect(of({ code: "DRIFTED", edited: true })).toBe("edited, and replaced after a backup");
     // core backs a settings file up only when the value in it was edited
     expect(of({ code: "DRIFTED", key: "/model" })).toBe("replaced, and backed up first if you edited it");
     expect(of({ code: "INVALID", reason: "it is a link" })).toBe("stops the install: it is a link");

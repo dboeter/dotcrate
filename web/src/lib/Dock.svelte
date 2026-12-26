@@ -64,6 +64,8 @@
           <a class="button primary" href={href("review")}>Review {step.count}</a>
         {:else if step.kind === "start"}
           <a class="button primary" href={href("add")}>Add a repository</a>
+        {:else if step.kind === "choose"}
+          <a class="button primary" href={href("components")}>Choose components</a>
         {:else}
           <a class="button" class:primary={step.kind === "install"} href={href("install")}>Preview install</a>
         {/if}

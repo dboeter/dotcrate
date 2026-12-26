@@ -1,6 +1,5 @@
 <script lang="ts">
-  import { untrack } from "svelte";
-  import { MediaQuery } from "svelte/reactivity";
+  import { tick, untrack } from "svelte";
   import type { Client } from "../api/client";
   import type { Component, ComponentType, Ref, Runtime, SearchMatch, State } from "../api/types";
   import { changesOf } from "../lib/changes";
@@ -8,9 +7,11 @@
   import { cellsOf, shownRuntimes } from "../lib/grid";
   import { overridesApply, sameNames } from "../lib/library";
   import type { LibraryView, Show } from "../lib/libraryview.svelte";
+  import { nextStep } from "../lib/next";
   import { act, say } from "../lib/notice.svelte";
   import { LibrarySearch } from "../lib/search.svelte";
-  import { needsReview, typeName, typesOf } from "../lib/session";
+  import { canReview, typeName, typesOf } from "../lib/session";
+  import { gap, sideOf } from "../lib/shape";
   import { matchesTag, untagged } from "../lib/tags";
   import type { View } from "../lib/view";
   import Filters from "./Filters.svelte";
@@ -60,7 +61,8 @@
   const changing = $derived(new Set(changes.map((c) => c.componentId)));
   const keeps: Record<Show, (c: Component) => boolean> = {
     "": () => true,
-    review: needsReview,
+    review: canReview,
+    refused: (c) => c.selected && c.approval === "refused",
     update: (c) => !!c.update,
     change: (c) => changing.has(c.id),
     unused: (c) => !c.selected,
@@ -81,23 +83,48 @@
   const hidden = $derived(typed ? session.components.filter(matches).length - rows.length : 0);
 
   // --- details ---
-  const wide = new MediaQuery("min-width: 1100px");
+  let width = $state(window.innerWidth);
+  /** How wide the details are beside the list; 0 when they cover it. */
+  const side = $derived(sideOf(width, columns.length));
   const open = $derived(session.components.find((c) => c.id === library.open) ?? null);
   /** The place a search found, which the details open at. */
   let place = $state.raw<{ id: string; match: SearchMatch; query: string } | null>(null);
 
-  function details(c: Component, match: SearchMatch | null = null) {
-    library.open = c.id;
-    place = match ? { id: c.id, match, query: search.result?.query ?? "" } : null;
+  /** Beside the details the rows are narrower, and some are higher: the row in use stays where it is. */
+  async function inPlace(id: string, change: () => void) {
+    const top = () => document.querySelector(`[data-id="${CSS.escape(id)}"]`)?.getBoundingClientRect().top;
+    const before = top();
+    change();
+    await tick();
+    const after = top();
+    if (before !== undefined && after !== undefined) window.scrollBy({ top: after - before, behavior: "instant" });
   }
 
-  function closeDetails() {
-    const id = library.open;
-    library.open = "";
-    place = null;
-    // beside the list no trap hands the focus back
-    if (wide.current) queueMicrotask(() => document.querySelector<HTMLElement>(`[data-name="${CSS.escape(id)}"]`)?.focus());
+  function details(c: Component, match: SearchMatch | null = null) {
+    void inPlace(c.id, () => {
+      library.open = c.id;
+      place = match ? { id: c.id, match, query: search.result?.query ?? "" } : null;
+    });
   }
+
+  async function closeDetails() {
+    const id = library.open;
+    await inPlace(id, () => {
+      library.open = "";
+      place = null;
+    });
+    // beside the list no trap hands the focus back, nor does one that opened with the screen
+    if (side || document.activeElement === document.body) nameOf(id)?.focus();
+  }
+
+  const nameOf = (id: string) => document.querySelector<HTMLElement>(`[data-name="${CSS.escape(id)}"]`);
+  $effect(() => {
+    if (!library.sought) return;
+    const name = nameOf(library.sought);
+    name?.scrollIntoView({ block: "center" });
+    name?.focus({ preventScroll: true });
+    library.sought = "";
+  });
 
   // --- edits: each one is saved at once ---
   /** A click on a runtime that uses a preset, waiting for the choice of what to change. */
@@ -139,6 +166,8 @@
       say(`${rt.name} takes no ${typeName(t, 2)} now.`, false, { label: "Undo", run: undo });
     }
   }
+
+  const step = $derived(nextStep(session));
 </script>
 
 {#if !session.components.length && !session.updates.some((u) => u.components.length)}
@@ -154,7 +183,7 @@
       <SearchStatus {search} {session} shown={rows.length + offers.length} {hidden} waiting={!!view.job} onshowall={() => library.clear()} />
     {/if}
 
-    <div class="work" class:split={open && wide.current}>
+    <div class="work" class:split={open && side} style:grid-template-columns={open && side ? `minmax(0, 1fr) ${side}px` : undefined} bind:clientWidth={width}>
       <div class="list" id="components-panel" role="tabpanel" aria-labelledby={`type-${type}`}>
         {#if !rows.length && !offers.length}
           <div class="board empty">
@@ -167,7 +196,7 @@
           </div>
         {:else}
           <Grid
-            {session} {rows} {offers} {types} {columns} idle={runtimes.idle} {library} {cell} busy={!!view.job}
+            {session} room={open && side ? width - side - gap : width} {rows} {offers} {types} {columns} idle={runtimes.idle} {library} {cell} busy={!!view.job}
             query={typed} found={search.result?.query ?? ""} {hits} {namesOf} {namesKnown}
             ontoggle={toggle} ondetails={details} onall={selectAll} onnone={selectNone}
           />
@@ -175,13 +204,18 @@
       </div>
       {#if open}
         <Inspector {client} {view} {session} component={open} {runtimes} {cell} {changes} names={namesOf(open)} {namesKnown}
-          place={place?.id === open.id ? place : null} docked={wide.current} ontoggle={toggle} onown={() => (place = null)} onclose={closeDetails} />
+          place={place?.id === open.id ? place : null} docked={!!side} ontoggle={toggle} onown={() => (place = null)} onclose={closeDetails} />
       {/if}
     </div>
   </div>
 {/if}
 
-<Dock {client} {view} />
+{#if step.kind === "choose"}
+  <!-- the choice is made in the list, so there is no button for it here -->
+  <Dock {client} {view}><p class="say">Nothing is selected yet. Tick the runtimes that a component should go to.</p></Dock>
+{:else}
+  <Dock {client} {view} />
+{/if}
 
 {#if asking}
   <PresetToggle {client} {view} {session} {...asking} onclose={() => (asking = null)} />
@@ -190,7 +224,6 @@
 <style>
   .work.split {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 410px;
     gap: 20px;
     align-items: start;
   }

@@ -35,12 +35,19 @@ export function shortPaths(s: State): Prefix[] {
   ];
 }
 
+/** Whether an install waits for its approval. A refused one is among them, although no review can approve it. */
 export function needsReview(c: Component) {
-  return c.selected && (c.approval === "needs-review" || c.approval === "refused");
+  return canReview(c) || (c.selected && c.approval === "refused");
 }
 
+/** Whether a review can end that wait. */
+export function canReview(c: Component) {
+  return c.selected && c.approval === "needs-review";
+}
+
+/** How many reviews there are to do. */
 export function unapproved(s: State): number {
-  return s.components.filter(needsReview).length;
+  return s.components.filter(canReview).length;
 }
 
 /** Installed names for components the config no longer has. They keep the plan from composing. */
@@ -82,11 +89,17 @@ export function errorCount(s: State): number {
   return checkNotes(s).filter((f) => f.level === "error" && !f.unselected).length + goneOverrides(s).length + (planProblem(s) ? 1 : 0);
 }
 
+/** Where a component's files are: a skill or a hook is a directory, an agent definition the file itself. */
+const placeOf = (c: Component) => c.preview.label.replace(/[\\/](?:SKILL|HOOK)\.md$/, "");
+
 /** The errors in the files of one component that block install. */
 export function errorsIn(s: State, c: Component): Finding[] {
-  // a skill or a hook is a directory, an agent definition the file itself
-  const place = c.preview.label.replace(/[\\/](?:SKILL|HOOK)\.md$/, "");
-  return checkNotes(s).filter((f) => f.level === "error" && !f.unselected && !!f.path && inside(f.path.label, place));
+  return checkNotes(s).filter((f) => f.level === "error" && !f.unselected && !!f.path && inside(f.path.label, placeOf(c)));
+}
+
+/** The component a file of the config belongs to, if any. */
+export function componentAt(s: State, path: string): Component | undefined {
+  return s.components.find((c) => inside(path, placeOf(c)));
 }
 
 /** Paths shown whole, with the config and home prefixes in grey: for review surfaces. */

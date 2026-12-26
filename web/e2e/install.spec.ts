@@ -137,20 +137,30 @@ test.describe("a plan over two runtimes", () => {
     dotcrate.cli("install");
     const installed = join(dotcrate.home, ".claude/skills/alpha/SKILL.md");
     appendFileSync(installed, "my edit\n");
+    // one more edit, of a file that changed in the config too, and a change of the config alone
+    appendFileSync(join(dotcrate.home, ".claude/skills/gone/SKILL.md"), "an edit that Adopt cannot take\n");
+    dotcrate.write("skills/gone/SKILL.md", skill("gone", "a new line\n"));
+    dotcrate.write("skills/beta/SKILL.md", skill("beta", "a new line\n"));
     await page.getByRole("button", { name: "Refresh" }).click();
     await go(page, "Install");
-    const alpha = change(page, "claude", "alpha");
+    const [alpha, both, beta] = [change(page, "claude", "alpha"), change(page, "claude", "gone"), change(page, "codex", "beta")];
+    await expect(page.getByText("2 installed files were edited in a runtime, and the next install replaces them.")).toBeVisible();
+    for (const it of [alpha, both]) await expect(it).toContainText("edited, and replaced after a backup");
+    await expect(beta).toContainText("replaced, after a backup");
+    await expect(beta).not.toContainText("edited");
+    for (const it of [both, beta]) await expect(it.getByRole("button", { name: "Adopt" })).toHaveCount(0);
     await alpha.getByRole("button", { name: "Compare" }).click();
     await expect(alpha.locator(".line.del", { hasText: "my edit" })).toBeVisible();
     await alpha.getByRole("button", { name: "Adopt" }).click();
     await expect(notice(page)).toContainText("Copied into your config, as skills/alpha/SKILL.md.");
-    await expect(page.getByRole("heading", { name: "Nothing to install" })).toBeVisible();
+    await expect(alpha).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Adopt" })).toHaveCount(0);
     expect(dotcrate.read("skills/alpha/SKILL.md")).toContain("my edit");
 
     // the next edit is replaced, and its backup brings it back
     appendFileSync(installed, "a second edit\n");
     await page.getByRole("button", { name: "Refresh" }).click();
-    await expect(alpha).toContainText("replaced, after a backup");
+    await expect(alpha).toContainText("edited, and replaced after a backup");
     await dock(page).getByRole("button", { name: "Show the new plan" }).click();
     await installShown(page);
     expect(readFileSync(installed, "utf8")).not.toContain("a second edit");
