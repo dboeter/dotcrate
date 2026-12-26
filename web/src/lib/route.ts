@@ -20,6 +20,9 @@ export function href(screen: Screen, ...args: string[]): string {
   return "#" + [screen, ...args.map(encodeURIComponent)].join("/");
 }
 
+/** Whether a screen is still open. A slow answer can come when the reader is elsewhere, and then it moves nobody. */
+export const isOpen = (screen: Screen): boolean => parseRoute(location.hash).screen === screen;
+
 export function parseRoute(hash: string): Route {
   const [name = "", ...rest] = hash.replace(/^#/, "").split("/");
   const alias = aliases.get(name);

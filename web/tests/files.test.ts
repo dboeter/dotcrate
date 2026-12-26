@@ -3,7 +3,7 @@ import type { PlanRecord, State, Verdict } from "../src/api/types";
 import { state as answer } from "../src/api/golden/state";
 import { byOutcome, outcome, shortName } from "../src/lib/changes";
 import { packsOf, recordFinder } from "../src/lib/files";
-import { splitPath } from "../src/lib/session";
+import { pathIn, splitPath } from "../src/lib/session";
 
 const verdict = (path: string, more: Partial<Verdict> = {}): Verdict => ({
   code: "OK", owner: "claude", runtime: "claude", destination: { label: path, ref: path }, key: "", reason: "", action: "",
@@ -27,14 +27,25 @@ describe("the words for one file", () => {
   });
 
   it("names a file from its component on, and one without a component by its name", () => {
-    expect(shortName("/home/u/.claude/skills/a/docs/x.md", "a")).toBe("docs/x.md");
-    expect(shortName("/home/u/.claude/agents/a.md", "a")).toBe("a.md");
-    expect(shortName("/home/u/.claude/CLAUDE.md", "")).toBe("CLAUDE.md");
-    // a directory above with the same name is not the component
-    expect(shortName("/home/a/.claude/skills/a/SKILL.md", "a")).toBe("SKILL.md");
+    const of = (path: string, type = "", installed = "") => shortName(verdict(path, { type, installed }));
+    expect(of("/home/u/.claude/skills/a/docs/x.md", "skills", "a")).toBe("docs/x.md");
+    expect(of("/home/u/.claude/agents/a.md", "agents", "a")).toBe("a.md");
+    expect(of("/home/u/.claude/CLAUDE.md")).toBe("CLAUDE.md");
+    // another directory of its name, above the component or in it, is not the component
+    expect(of("/home/a/.claude/skills/a/SKILL.md", "skills", "a")).toBe("SKILL.md");
+    expect(of("/home/a/.claude/skills/a/a/x.md", "skills", "a")).toBe("a/x.md");
     // on Windows
-    expect(shortName("C:\\Users\\u\\.claude\\skills\\a\\docs\\x.md", "a")).toBe("docs\\x.md");
-    expect(shortName("C:\\Users\\u\\.claude\\agents\\a.md", "a")).toBe("a.md");
+    expect(of("C:\\Users\\u\\.claude\\skills\\a\\docs\\x.md", "skills", "a")).toBe("docs\\x.md");
+    expect(of("C:\\Users\\u\\.claude\\agents\\a.md", "agents", "a")).toBe("a.md");
+  });
+
+  it("names a file of the config from its component on too", () => {
+    const of = (preview: string, path: string) => pathIn({ ...answer.state.components[0]!, preview: { label: preview, ref: preview } }, path);
+    expect(of("/c/skills/a/SKILL.md", "/c/skills/a/SKILL.md")).toBe("SKILL.md");
+    expect(of("/c/skills/a/SKILL.md", "/c/skills/a/a/x.md")).toBe("a/x.md");
+    expect(of("/c/agents/a.md", "/c/agents/a.md")).toBe("a.md");
+    expect(of("C:\\c\\hooks\\a\\HOOK.md", "C:\\c\\hooks\\a\\bin\\x.sh")).toBe("bin\\x.sh");
+    expect(of("C:\\c\\agents\\a.md", "C:\\c\\agents\\a.md")).toBe("a.md");
   });
 
   it("shortens the start of a path, also on Windows", () => {
@@ -67,7 +78,8 @@ describe("the list of all files", () => {
     ]);
   });
 
-  it("finds the directory of a component on Windows, whatever file comes first", () => {
+  it("finds the directory of a component, whatever file comes first", () => {
+    expect(packsOf([skill("a", "a/x.md"), skill("a", "SKILL.md")]).map((p) => p.folder)).toEqual(["/home/u/.claude/skills/a"]);
     const at = (file: string) => verdict(`C:\\Users\\u\\.claude\\skills\\a\\${file}`, { type: "skills", installed: "a", componentId: "skills/own/a" });
     expect(packsOf([at("docs\\x.md"), at("SKILL.md")]).map((p) => p.folder)).toEqual(["C:\\Users\\u\\.claude\\skills\\a"]);
   });

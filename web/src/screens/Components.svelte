@@ -25,7 +25,6 @@
   let { client, view, session, library }: { client: Client; view: View; session: State; library: LibraryView } = $props();
 
   const types = $derived(typesOf(session));
-  const type = $derived(types.includes(library.type) ? library.type : "");
   const changes = $derived(changesOf(session));
   const cell = $derived(cellsOf(changes, !session.planError));
   const runtimes = $derived(shownRuntimes(session, library.kept));
@@ -56,8 +55,12 @@
   const matches = (c: Component) => !typed || hits.has(c.id) || has(c.installed.label, c.name, c.origin, c.description);
 
   // --- filters ---
-  // a tag that left the library filters nothing
+  // one on a type, an origin or a tag that left the config filters nothing
+  const type = $derived(types.includes(library.type) ? library.type : "");
+  const origins = $derived([...new Set([...session.components.map((c) => c.origin), ...session.updates.filter((u) => u.id && !u.postponed).map((u) => u.source.label)])].sort());
+  const origin = $derived(origins.includes(library.origin) ? library.origin : "");
   const tag = $derived(library.tag === untagged || session.components.some((c) => c.tags.includes(library.tag)) ? library.tag : "");
+  const filtered = $derived(!!(type || library.show || library.runtime || origin || tag));
   const changing = $derived(new Set(changes.map((c) => c.componentId)));
   const keeps: Record<Show, (c: Component) => boolean> = {
     "": () => true,
@@ -71,7 +74,7 @@
   const goesTo = (c: Component, runtime: string) => !runtime || !["off", "unsupported"].includes(cell(c, runtime));
   const rows = $derived(
     session.components
-      .filter((c) => (!type || c.type === type) && keeps[library.show](c) && goesTo(c, library.runtime) && (!library.origin || c.origin === library.origin) && matchesTag(c, tag) && matches(c))
+      .filter((c) => (!type || c.type === type) && keeps[library.show](c) && goesTo(c, library.runtime) && (!origin || c.origin === origin) && matchesTag(c, tag) && matches(c))
       .sort((a, b) => a.installed.label.localeCompare(b.installed.label)),
   );
   const offered = $derived<Offer[]>(
@@ -79,7 +82,7 @@
   );
   const offers = $derived(
     offered
-      .filter(({ update }) => ["", "update"].includes(library.show) && (!library.origin || update.source.label === library.origin) && (!tag || tag === untagged))
+      .filter(({ update }) => ["", "update"].includes(library.show) && (!origin || update.source.label === origin) && (!tag || tag === untagged))
       .filter(({ component: c }) => (!type || c.type === type) && (!library.runtime || c.destinations.includes(library.runtime)) && has(c.key.label)),
   );
   const hidden = $derived(typed ? session.components.filter(matches).length - rows.length : 0);
@@ -179,7 +182,7 @@
   </div>
 {:else}
   <div class="page">
-    <Filters {session} {library} {types} {type} {tag} />
+    <Filters {session} {library} {types} {type} {origins} {origin} {tag} {filtered} />
     <TagNotes {client} {view} tags={session.tags} />
     {#if typed}
       <SearchStatus {search} {session} shown={rows.length + offers.length} {hidden} waiting={!!view.job} onshowall={() => library.clear()} />
@@ -191,7 +194,7 @@
           <div class="board empty">
             <p>
               {#if typed && search.pending}No names match so far. The files are still being searched.
-              {:else if typed}No component matches this search{library.filtered ? " and the filters" : ""}.
+              {:else if typed}No component matches this search{filtered ? " and the filters" : ""}.
               {:else}No component matches these filters.{/if}
             </p>
             <button class="plain" onclick={() => { library.clear(); library.query = ""; }}>Clear {typed ? "the search and filters" : "the filters"}</button>

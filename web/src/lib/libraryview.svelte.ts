@@ -27,8 +27,6 @@ export class LibraryView {
   search: LibrarySearch | null = null;
   scroll = 0;
 
-  readonly filtered = $derived(!!(this.type || this.show || this.runtime || this.origin || this.tag));
-
   /** Clears every filter but the search text. */
   clear(): void {
     this.type = this.runtime = this.origin = this.tag = "";

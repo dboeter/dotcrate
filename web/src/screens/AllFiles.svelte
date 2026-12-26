@@ -91,7 +91,7 @@
               {@const r = recordOf(v)}
               <li data-testid="file-row">
                 <span class="file">
-                  {#if pack.folder}<span class="mono t">{shortName(v.destination.label, v.installed)}</span>{:else}<Path label={v.destination.label} {prefixes} />{/if}
+                  {#if pack.folder}<span class="mono t">{shortName(v)}</span>{:else}<Path label={v.destination.label} {prefixes} />{/if}
                   {#if v.key}<span class="mono steel t">{` key ${v.key}`}</span>{/if}
                   {#if r && kinds[r.kind]}<span class="steel small">{` ${kinds[r.kind]}`}</span>{/if}
                   {#if effectOf(v)}<span class="small t" class:bad={effectOf(v) === "blocked"}>{` next install: ${outcome(v)}`}</span>{/if}

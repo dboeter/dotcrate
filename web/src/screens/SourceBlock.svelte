@@ -46,13 +46,6 @@
       .join(" ");
   });
 
-  const open = () => (location.hash = href("update", src.name.ref));
-  async function resume() {
-    if (await resumeUpdate(client, src.name)) open();
-  }
-  async function stageExact(id: string) {
-    if (await stageRevision(client, src.name, id)) open();
-  }
   function browse() {
     location.hash = href("add");
     void act("Read the repository", () => client.browse({ source: src.name }));
@@ -145,9 +138,9 @@
         <p>You put off the update to <span class="mono t">{shortPins(postponed.pins)}</span>. Nothing in your config changed.</p>
         {#if postponed.note}<p class="t">Your reason: {postponed.note}</p>{/if}
         {#if postponed.id && available}
-          <button disabled={locked} title="This takes the place of the update above" onclick={() => stageExact(postponed.id)}>Review this revision</button>
+          <button disabled={locked} title="This takes the place of the update above" onclick={() => stageRevision(client, src.name, postponed.id)}>Review this revision</button>
         {:else}
-          <button disabled={locked} title="Checks the source again before you review it" onclick={resume}>Resume review</button>
+          <button disabled={locked} title="Checks the source again before you review it" onclick={() => resumeUpdate(client, src.name)}>Resume review</button>
         {/if}
       </div>
     {/if}

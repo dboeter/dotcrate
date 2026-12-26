@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync 
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, test, type DotCrate, type Setup } from "./dotcrate";
-import { approveOnly, check, dock, go, install, markReviewed, notice, row, source, waits } from "./steps";
+import { approveOnly, check, dock, go, holdJob, install, markReviewed, notice, row, source, waits } from "./steps";
 
 // Postponing an update and taking it up again: across a restart,
 // with a ref that moves meanwhile, beside sources whose checks fail.
@@ -165,6 +165,20 @@ test("a ref that moved past the postponed revision shows the other one", async (
   await expect(page.getByTestId("changed")).toContainText("needs review");
 });
 
+test("a review that is ready on another screen is offered there, and moves nobody", async ({ page, dotcrate }) => {
+  refNames(dotcrate, "b");
+  await check(page);
+  await postpone(page, "");
+  const letGo = await holdJob(page);
+  await postponed(page).getByRole("button", { name: "Resume review" }).click();
+  await go(page, "Install");
+  letGo();
+  await expect(notice(page)).toHaveText("The review of src-a is ready.");
+  await expect(page.getByRole("heading", { level: 1, name: "Install" })).toBeVisible();
+  await page.getByRole("button", { name: "Open the review" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Update src-a" })).toBeVisible();
+});
+
 test("a CLI update and its reason show in the history, and a damaged line does not hide them", async ({ page, dotcrate }) => {
   refNames(dotcrate, "b");
   dotcrate.cli("update", "src-a", "--note", "from the terminal");
@@ -216,9 +230,28 @@ test("a new ref at the same pin shows in the history with its reason", async ({ 
   await expect(history).toContainText("Your reason: follow the release");
 });
 
+const nothingBorrowed = { ...Object.fromEntries(Object.entries(setup.files!).filter(([path]) => path !== gamma)), "upstream/src-a/README.md": "a\n" };
+
+test.describe("a config that has its own components only", () => {
+  test.use({ setup: { ...setup, files: { ...nothingBorrowed, "skills/alpha/SKILL.md": "---\nname: alpha\ndescription: my own\n---\n" } } });
+
+  test("a filter on an origin that only an update has ends with the update", async ({ page, dotcrate }) => {
+    refNames(dotcrate, "b");
+    await check(page);
+    await go(page, "Components");
+    await page.getByLabel("Origin", { exact: true }).selectOption("src-a");
+    await expect(page.locator("[data-offer]")).toContainText("gamma");
+    await expect(row(page, "skills/own/alpha")).toHaveCount(0);
+    await go(page, "Sources");
+    await srcA(page).getByRole("button", { name: "Discard" }).click();
+    await go(page, "Components");
+    await expect(row(page, "skills/own/alpha")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Clear filters" })).toHaveCount(0);
+  });
+});
+
 test.describe("a config without components", () => {
-  const files = Object.fromEntries(Object.entries(setup.files!).filter(([path]) => path !== gamma));
-  test.use({ setup: { ...setup, files: { ...files, "upstream/src-a/README.md": "a\n" } } });
+  test.use({ setup: { ...setup, files: nothingBorrowed } });
 
   test("lists what an update would add, and says how to start once it is postponed", async ({ page, dotcrate }) => {
     refNames(dotcrate, "b");

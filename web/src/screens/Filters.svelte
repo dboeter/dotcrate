@@ -7,19 +7,22 @@
   import { byTag, untagged } from "../lib/tags";
 
   // What the list shows, and what its marks mean.
-  let { session, library, types, type, tag }: {
+  let { session, library, types, type, origins, origin, tag, filtered }: {
     session: State;
     library: LibraryView;
     types: ComponentType[];
-    /** The filters as they apply: a type or tag that is gone from the config filters nothing. */
+    origins: string[];
+    /** The filters as they apply: a type, origin or tag that is gone from the config filters nothing. */
     type: ComponentType;
+    origin: string;
     tag: string;
+    /** Whether any of them applies. */
+    filtered: boolean;
   } = $props();
 
   const all = $derived(session.components);
   const ofType = $derived(all.filter((c) => !type || c.type === type));
   const tabs = $derived(["", ...types]);
-  const origins = $derived([...new Set([...all.map((c) => c.origin), ...session.updates.filter((u) => u.id && !u.postponed).map((u) => u.source.label)])].sort());
   const tags = $derived(byTag(ofType));
 
   const shows = $derived.by(() => {
@@ -76,8 +79,8 @@
       <option value="">Any runtime</option>
       {#each session.runtimes as rt (rt.name)}<option value={rt.name}>On {rt.name}</option>{/each}
     </select>
-    {#if origins.length > 1 || library.origin}
-      <select aria-label="Origin" bind:value={library.origin}>
+    {#if origins.length > 1 || origin}
+      <select aria-label="Origin" value={origin} onchange={(e) => (library.origin = e.currentTarget.value)}>
         <option value="">Any origin</option>
         {#each origins as o (o)}<option value={o}>From {o}</option>{/each}
       </select>
@@ -90,7 +93,7 @@
         {#each tags as [t, n] (t)}<option value={t}>{t} ({n})</option>{/each}
       </select>
     {/if}
-    {#if library.filtered}<button class="plain" onclick={() => library.clear()}>Clear filters</button>{/if}
+    {#if filtered}<button class="plain" onclick={() => library.clear()}>Clear filters</button>{/if}
   </div>
 </div>
 

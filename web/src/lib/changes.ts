@@ -68,10 +68,12 @@ const separatorOf = (path: string) => (path.includes("/") ? "/" : "\\");
 const baseName = (path: string) => path.slice(path.lastIndexOf(separatorOf(path)) + 1);
 
 /** A file's path inside its component, or its name when it stands on its own. */
-export function shortName(path: string, installed: string): string {
-  const separator = separatorOf(path);
-  const at = installed ? path.lastIndexOf(separator + installed + separator) : -1;
-  return at < 0 ? baseName(path) : path.slice(at + installed.length + 2);
+export function shortName(v: Verdict): string {
+  const path = v.destination.label;
+  // the one in the folder of its type: others of its name can stand above the component and in it
+  const folder = ["", v.type, v.installed, ""].join(separatorOf(path));
+  const at = v.installed ? path.indexOf(folder) : -1;
+  return at < 0 ? baseName(path) : path.slice(at + folder.length);
 }
 
 /** What install does with the file, in words that finish "this file is …" or stand alone. */

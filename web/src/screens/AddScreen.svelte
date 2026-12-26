@@ -8,7 +8,7 @@
   import { act, say } from "../lib/notice.svelte";
   import { listed } from "../lib/presets";
   import Report from "../lib/Report.svelte";
-  import { href } from "../lib/route";
+  import { href, isOpen } from "../lib/route";
   import { plural, typeName, unapproved } from "../lib/session";
   import type { View } from "../lib/view";
 
@@ -29,6 +29,10 @@
     draft.picked = [];
     draft.name = draft.filter = "";
     if (browse && !browse.source) [draft.url, draft.gitRef] = [browse.url, browse.gitRef];
+  });
+
+  $effect.pre(() => {
+    if (reading || view.finished.browse) draft.failed = false;
   });
 
   const pickable = (c: Candidate) => !c.problem && !c.vendored;
@@ -73,7 +77,6 @@
   });
 
   let preview = $state.raw<Candidate | null>(null);
-  let failedAdd = $state(false);
 
   async function add() {
     const b = browse;
@@ -84,13 +87,20 @@
     let refused = false;
     await act("Add", () => client.add(b.id, draft.name.trim(), paths), undefined, () => (refused = true));
     if (refused) return;
-    failedAdd = !!client.finished.add?.error;
-    if (failedAdd) return;
-    // the next choice is where the new ones go
-    library.clear();
-    library.query = "";
-    library.origin = target;
-    location.hash = href("components");
+    const error = client.finished.add?.error;
+    draft.failed = !!error;
+    if (error) {
+      // the report stands on this screen
+      if (!isOpen("add")) say(`Add failed: ${error.message}`, true);
+      return;
+    }
+    if (isOpen("add")) {
+      // the next choice is where the new ones go
+      library.clear();
+      library.query = "";
+      library.origin = target;
+      location.hash = href("components");
+    }
     const waiting = client.state ? unapproved(client.state) : 0;
     say(`Added ${added}.`, false, waiting ? { label: `Review ${waiting}`, run: () => (location.hash = href("review")) } : null);
   }
@@ -106,7 +116,6 @@
     class="ask"
     onsubmit={(e) => {
       e.preventDefault();
-      failedAdd = false;
       void act("Read the repository", () => client.browse({ url: draft.url.trim(), gitRef: draft.gitRef.trim() }));
     }}
   >
@@ -115,7 +124,7 @@
     <button type="submit" class:primary={!browse} disabled={!draft.url.trim() || busy}>Browse</button>
   </form>
 
-  {#if failedAdd && view.finished.add}
+  {#if draft.failed && view.finished.add}
     <div class="board pad"><Report result={view.finished.add} {client} {view} /></div>
   {/if}
 

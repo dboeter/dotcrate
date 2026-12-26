@@ -25,11 +25,11 @@
     return samePins(e.from, e.to) ? `The pin stayed at ${shortPins(e.to)}.` : `From ${shortPins(e.from)} to ${shortPins(e.to)}.`;
   };
 
-  async function preview(r: Revision) {
+  function preview(r: Revision) {
     // the check replaces the state this panel shows, so it closes first
     const [api, source] = [client, history.source];
     onclose();
-    if (await stageRevision(api, source, r.id)) location.hash = href("update", source.ref);
+    void stageRevision(api, source, r.id);
   }
 </script>
 

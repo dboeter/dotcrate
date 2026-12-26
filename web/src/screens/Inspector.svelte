@@ -12,7 +12,7 @@
   import { act } from "../lib/notice.svelte";
   import { whySelected } from "../lib/presets";
   import { href } from "../lib/route";
-  import { capital, errorsIn, needsReview, plural, typeName } from "../lib/session";
+  import { capital, errorsIn, needsReview, pathIn, plural, typeName } from "../lib/session";
   import { byTag } from "../lib/tags";
   import { regainFocus, trap } from "../lib/trap";
   import type { View } from "../lib/view";
@@ -69,8 +69,9 @@
   let diff = $state.raw<{ path: string; d: DiffResponse } | null>(null);
   const openDiff = $derived(diff && diff.d.revision === view.shown ? diff : null);
   async function showDiff(dest: Ref) {
+    const id = c.id;
     const d = await act("Compare", () => client.diff(dest));
-    if (d && client.isShown(d.revision)) diff = { path: dest.label, d };
+    if (d && c.id === id && client.isShown(d.revision)) diff = { path: dest.label, d };
   }
 
   // --- the installed name ---
@@ -119,7 +120,7 @@
         {#if files.length && state !== "add"}
           <ul class="files">
             {#each files as f (`${f.verdict.destination.ref} ${f.verdict.key}`)}
-              <li><button class="plain small" title="See what the next install changes in it" onclick={() => showDiff(f.verdict.destination)}><span class="mono t">{shortName(f.verdict.destination.label, c.installed.label)}</span></button> <span class="steel small">{word[f.effect]}</span></li>
+              <li><button class="plain small" title="See what the next install changes in it" onclick={() => showDiff(f.verdict.destination)}><span class="mono t">{shortName(f.verdict)}</span></button> <span class="steel small">{word[f.effect]}</span></li>
             {/each}
           </ul>
         {:else if files.length}
@@ -169,7 +170,7 @@
     {#if errors.length}
       <div class="callout bad" data-testid="errors">
         <p>{errors.length === 1 ? "This error blocks" : "These errors block"} install:</p>
-        {#each errors as f, i (i)}<p class="small"><span class="t">{f.message}</span> <span class="mono steel t">{f.path && shortName(f.path.label, c.name)}</span></p>{/each}
+        {#each errors as f, i (i)}<p class="small"><span class="t">{f.message}</span> <span class="mono steel t">{f.path && pathIn(c, f.path.label)}</span></p>{/each}
         <p><a href={href("install", "checks")}>See all checks</a></p>
       </div>
     {/if}
@@ -220,7 +221,7 @@
     {#key c.id}<TagEditor {client} {view} component={c} known={byTag(session.components)} />{/key}
 
     <section>
-      <h3><span class="t">{place?.match.file ?? shortName(c.preview.label, c.name)}</span></h3>
+      <h3><span class="t">{place?.match.file ?? pathIn(c, c.preview.label)}</span></h3>
       {#if place?.match.path}<button class="plain small" onclick={onown}>Show its own file</button>{/if}
       {#if !shown}
         <p class="steel small">{view.job ? "Shown when the running task ends." : "Reading the file…"}</p>

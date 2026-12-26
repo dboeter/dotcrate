@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, symlinkSync } from "node:fs";
+import { existsSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import type { JobsResponse } from "../src/api/types";
 import { expect, test } from "./dotcrate";
-import { approve, approveOnly, change, check, dock, go, install, installShown, markReviewed, notice, openDetails, row, rows, secondTab, slot, source, waits } from "./steps";
+import { approve, approveOnly, change, check, dock, go, holdJob, install, installShown, markReviewed, notice, openDetails, row, rows, secondTab, slot, source, waits } from "./steps";
 
 const gamma = "upstream/src-a/skills/gamma";
 
@@ -234,6 +234,35 @@ test.describe("one click for one component", () => {
     await expect(notice(page)).toContainText("Approved src-a/delta.");
     expect(sent).toHaveLength(1);
   });
+
+  const open = (page: Page, name: string) =>
+    page.getByRole("navigation", { name: "Components to review" }).getByRole("link", { name: new RegExp(`^${name}`) }).click();
+
+  test("an approval that takes long leaves the reader at the component they opened meanwhile", async ({ page }) => {
+    await slowly(page, "approve");
+    await dock(page).getByRole("link", { name: "Review 3" }).click();
+    await approval(page, "delta").click();
+    await open(page, "gamma");
+    await expect(notice(page)).toContainText("Approved src-a/delta.");
+    await page.waitForTimeout(200);
+    await expect(page.getByTestId("review")).toContainText("src-a/gamma");
+    await expect(approval(page, "gamma")).toBeEnabled();
+  });
+
+  test("a review that takes long to load says nothing about the one opened meanwhile", async ({ page, dotcrate }) => {
+    await dock(page).getByRole("link", { name: "Review 3" }).click();
+    await approve(page, "src-a/delta");
+    // a new dotcrate-ui has no review to show yet, and loads the approved one on its own
+    await dotcrate.restart(page);
+    const letGo = await holdJob(page);
+    await (await openDetails(page, "delta")).getByRole("link", { name: "Look at them again" }).click();
+    await expect(page.getByTestId("job")).toBeVisible();
+    await open(page, "gamma");
+    letGo();
+    await expect(page.getByTestId("review")).toContainText("src-a/gamma");
+    await expect(approval(page, "gamma")).toBeEnabled();
+    await expect(dock(page).getByRole("button", { name: "Reload the review" })).toHaveCount(0);
+  });
 });
 
 test.describe("a review too long to open at once", () => {
@@ -327,6 +356,7 @@ test.describe("browse and add", () => {
         "set -e",
         "picks=$(sed -n 's|^ *- \\([^{]*/[^{/]*\\)/\\*\\*$|\\1|p' sources.yml)",
         '[ -n "$picks" ] || { echo "fake vendir: sources.yml includes no path" >&2; exit 1; }',
+        '[ ! -e "$HOME/down" ] || { echo "the remote is down" >&2; exit 1; }',
         'for p in $picks; do mkdir -p "upstream/acme/$(dirname "$p")"; cp -r "$REMOTE_DIR/$p" "upstream/acme/$p"; done',
       ].join("\n"),
     },
@@ -371,6 +401,35 @@ test.describe("browse and add", () => {
     await page.getByRole("link", { name: "Add a repository" }).first().click();
     await expect(page.getByRole("heading", { name: "Add from a repository" })).toBeVisible();
     await expect(page.getByText("a skill from the remote")).toHaveCount(0);
+  });
+
+  test("an add that ends on another screen says so there, and leaves the reader where they are", async ({ page, dotcrate }) => {
+    const addAndLeave = async (skill: string) => {
+      await browse(page, dotcrate.remote);
+      await page.getByRole("checkbox", { name: `pick skills/${skill}` }).check();
+      await page.getByLabel("Source name").fill("acme");
+      const letGo = await holdJob(page);
+      await dock(page).getByRole("button", { name: "Add 1 component" }).click();
+      await go(page, "Install");
+      letGo();
+    };
+    await addAndLeave("b");
+    await expect(notice(page)).toHaveText(/^Added 1 component\./);
+    await page.waitForTimeout(200);
+    await expect(page.getByRole("heading", { level: 1, name: "Install" })).toBeVisible();
+
+    writeFileSync(join(dotcrate.home, "down"), "");
+    await addAndLeave("a");
+    await expect(notice(page)).toHaveText(/^Add failed: [^]*the remote is down/);
+    // the screen it was asked on has the whole report, until the next look at a repository
+    await go(page, "Sources");
+    await page.getByRole("link", { name: "Add a repository" }).click();
+    const report = page.getByTestId("report");
+    await expect(report).toContainText("the remote is down");
+    await go(page, "Sources");
+    await page.getByRole("button", { name: "Browse acme" }).click();
+    await expect(page.getByText("a skill from the remote")).toBeVisible();
+    await expect(report).toHaveCount(0);
   });
 
   test("what an add would do is asked again after a task that was in the way and a lost connection", async ({ page, dotcrate }) => {
@@ -608,6 +667,20 @@ test.describe("staged source", () => {
     await expect(page.getByTestId("review")).toContainText("new version");
   });
 
+  test("an update that ends on another screen leaves the reader there", async ({ page, dotcrate }) => {
+    await check(page);
+    await source(page, "src-a").getByRole("link", { name: "Review update" }).click();
+    await markReviewed(page, "gamma");
+    const letGo = await holdJob(page);
+    await apply(page).click();
+    await go(page, "Install");
+    letGo();
+    await expect(notice(page)).toContainText("Source updated.");
+    await page.waitForTimeout(200);
+    await expect(page.getByRole("heading", { level: 1, name: "Install" })).toBeVisible();
+    expect(dotcrate.read("dotcrate.lock")).toContain("bbbb");
+  });
+
   test("review and discard have no effect on disk, apply precedes install", async ({ page, dotcrate }) => {
     await approveOnly(page, "src-a/gamma");
     const original = ["dotcrate.lock", "dotcrate.vetted", gamma + "/SKILL.md"].map(path => [path, dotcrate.read(path)] as const);
@@ -697,6 +770,47 @@ test.describe("one pin for multiple changes", () => {
     await expect(notice(page)).toContainText("Source updated.");
     expect(dotcrate.read("dotcrate.lock")).toContain("cccc");
     await expect(dock(page).getByRole("link", { name: "Preview install" })).toBeVisible();
+  });
+});
+
+test.describe("an update of three components", () => {
+  test.use({ setup: {
+    files: vendored(),
+    vendir: [
+      "set -eu",
+      "sed -i 's/sha: aaaa/sha: cccccccccccccccccccccccccccccccccccccccc/' dotcrate.lock",
+      "for skill in gamma delta epsilon; do",
+      '  mkdir -p "upstream/src-a/skills/$skill"',
+      '  printf "%s\\n" "---" "name: $skill" "description: updated skill" "---" > "upstream/src-a/skills/$skill/SKILL.md"',
+      "done",
+    ].join("\n"),
+  } });
+
+  test("an answer about one leaves alone the one opened meanwhile", async ({ page }) => {
+    await check(page);
+    await source(page, "src-a").getByRole("link", { name: "Review update" }).click();
+    const review = page.getByTestId("review").getByRole("heading", { level: 2 });
+    const open = (name: string) => page.getByRole("navigation", { name: "Components in this update" }).getByRole("link", { name: new RegExp(`^${name}`) }).click();
+    await expect(review).toHaveText(/delta$/);
+
+    await slowly(page, "mark-reviewed");
+    await dock(page).getByRole("button", { name: "Mark reviewed" }).click();
+    await open("gamma");
+    await expect(page.getByTestId("changed").filter({ hasText: "delta" })).toContainText(", reviewed");
+    await page.waitForTimeout(200);
+    await expect(review).toHaveText(/gamma$/);
+
+    // a review that fails to load is not the failure of the next one, which still loads
+    let answers = 0;
+    await page.route("**/api/updates/*/review", async (route) => {
+      await new Promise((r) => setTimeout(r, 300));
+      if (answers++) return new Promise(() => undefined);
+      return route.fulfill({ status: 500, json: { code: "internal", message: "out of reach", revision: 0 } });
+    });
+    await open("epsilon");
+    await open("delta");
+    await expect(notice(page)).toContainText("Load the review failed: out of reach");
+    await expect(page.getByText("Loading the review…")).toBeVisible();
   });
 });
 

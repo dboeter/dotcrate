@@ -99,7 +99,7 @@
   {@const v = f.verdict}
   <li data-testid="entry">
     <div class="row">
-      {#if c.type}<span class="mono t">{shortName(v.destination.label, c.name)}</span>{:else if !c.name}<Path label={v.destination.label} {prefixes} />{/if}
+      {#if c.type}<span class="mono t">{shortName(v)}</span>{:else if !c.name}<Path label={v.destination.label} {prefixes} />{/if}
       {#if v.key}<span class="mono t">{`key ${v.key}`}</span>{/if}
       <span class="steel small t" class:bad={f.effect === "blocked"}>{c.name && !c.type && !v.key ? capital(outcome(v)) : outcome(v)}</span>
       {#if f.effect !== "blocked" && f.effect !== "gone"}<button class="compact" aria-expanded={shown?.of === idOf(v)} onclick={() => compare(v)}>Compare</button>{/if}

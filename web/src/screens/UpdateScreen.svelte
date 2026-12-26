@@ -8,7 +8,7 @@
   import { act, say } from "../lib/notice.svelte";
   import { listed } from "../lib/presets";
   import { endsReview, ReadingState } from "../lib/reading.svelte";
-  import { href } from "../lib/route";
+  import { href, isOpen } from "../lib/route";
   import { capital, plural, typeName } from "../lib/session";
   import { useShell } from "../lib/shell";
   import { regainFocus } from "../lib/trap";
@@ -41,10 +41,14 @@
   let failed = $state(false);
   $effect(() => {
     const [u, c] = [update, current];
-    if (!u || !c || shown || u.stale || busy || asked === `${u.id} ${c.id}`) return;
-    asked = `${u.id} ${c.id}`;
+    const mine = `${u?.id} ${c?.id}`;
+    if (!u || !c || shown || u.stale || busy || asked === mine) return;
+    asked = mine;
     failed = false;
-    void act("Load the review", () => client.reviewUpdate(u.id, c), undefined, () => (failed = true)).then((answer) => {
+    const fail = () => {
+      if (asked === mine) failed = true;
+    };
+    void act("Load the review", () => client.reviewUpdate(u.id, c), undefined, fail).then((answer) => {
       if (!answer) return;
       if (client.isShown(answer.revision)) review = answer.review;
       else asked = ""; // the config changed meanwhile: ask again for the one on screen
@@ -70,6 +74,7 @@
     const [r, c] = [shown, current];
     if (!r || !c || sending) return;
     const then = open.find((x) => x.id !== c.id);
+    const here = location.hash;
     sending = true;
     const ok = await act("Mark reviewed", () => client.markReviewed(r.id), undefined, (err) => {
       if (!endsReview(err)) return;
@@ -77,8 +82,8 @@
       asked = ""; // so it is loaded again
     });
     sending = false;
-    // stay on it when it was the last: the decision is next
-    if (ok && then) {
+    // stay on it when it was the last, as the decision is next, and on what the reader opened meanwhile
+    if (ok && then && location.hash === here) {
       goTo(then);
       window.scrollTo(0, 0);
     }
@@ -86,18 +91,21 @@
   }
 
   let note = $state("");
+  const goOn = (to: "sources" | "components") => {
+    if (isOpen("update")) location.hash = href(to);
+  };
 
   async function postpone() {
     const id = update?.id;
     if (id && (await act("Postpone the update", () => client.postponeUpdate(id, note.trim())))) {
-      location.hash = href("sources");
+      goOn("sources");
       say("Update postponed. Your config is unchanged.");
     }
   }
 
   async function discard() {
     const id = update?.id;
-    if (id && (await act("Discard the update", () => client.discardUpdate(id)))) location.hash = href("sources");
+    if (id && (await act("Discard the update", () => client.discardUpdate(id)))) goOn("sources");
   }
 
   async function apply() {
@@ -117,7 +125,7 @@
       if (more) shell.openReport();
       return;
     }
-    location.hash = href("components");
+    goOn("components");
     say(`${u.returning ? "The source is back at the earlier revision." : "Source updated."} Your runtimes are unchanged.${missing}`, !!missing, report);
   }
 

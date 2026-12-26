@@ -7,6 +7,8 @@ export class AddDraft {
   picked = $state.raw<string[]>([]);
   /** The answer of the server that the picks belong to. */
   from = $state("");
+  /** Whether the last add failed: its report shows until the next look at a repository. */
+  failed = $state(false);
 
   /** Picks these, or puts them back. The other picks stay, also those a filter hides. */
   pick(refs: string[], on: boolean): void {

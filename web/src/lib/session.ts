@@ -92,6 +92,13 @@ export function errorCount(s: State): number {
 /** Where a component's files are: a skill or a hook is a directory, an agent definition the file itself. */
 const placeOf = (c: Component) => c.preview.label.replace(/[\\/](?:SKILL|HOOK)\.md$/, "");
 
+/** A file of the config by its path inside its component. An agent definition is one file, so that gives its name. */
+export function pathIn(c: Component, path: string): string {
+  const place = placeOf(c);
+  const end = path === place ? Math.max(place.lastIndexOf("/"), place.lastIndexOf("\\")) : place.length;
+  return path.slice(end + 1);
+}
+
 /** The errors in the files of one component that block install. */
 export function errorsIn(s: State, c: Component): Finding[] {
   return checkNotes(s).filter((f) => f.level === "error" && !f.unselected && !!f.path && inside(f.path.label, placeOf(c)));

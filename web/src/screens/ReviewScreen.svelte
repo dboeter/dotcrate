@@ -32,27 +32,31 @@
 
   // --- the review of the current component ---
   const loaded = $derived(view.finished.vet);
-  const review = $derived.by<Review | null>(() => {
-    const c = current;
-    const r = c && loaded?.vet?.reviews.find((x) => x.key.ref === c.key.ref && x.type === c.type);
-    if (!c || !r || !loaded) return null;
+  function reviewOf(c: Component): Review | null {
+    const r = loaded?.vet?.reviews.find((x) => x.key.ref === c.key.ref && x.type === c.type);
+    if (!r || !loaded) return null;
     // a config read after the review was made can hold other files
     return r.digest !== c.digest && view.shown > loaded.revision ? null : r;
-  });
+  }
+  const review = $derived(current && reviewOf(current));
   /** The component the last load was for, so that a failure is shown and not repeated. */
   let asked = $state("");
   /** Why that load failed. */
   let failure = $state("");
   const key = $derived(current ? `${current.id} ${current.digest}` : "");
   async function load(c: Component) {
-    asked = key;
+    const mine = key;
+    asked = mine;
     failure = "";
+    let why = "";
     const before = client.finished.vet;
-    await act("Load the review", () => client.vet(needsReview(c) ? undefined : c.key), undefined, (err) => (failure = describe(err)));
+    await act("Load the review", () => client.vet(needsReview(c) ? undefined : c.key), undefined, (err) => (why = describe(err)));
     const result = client.finished.vet;
-    if (result?.error && result !== before) failure = result.error.message;
+    if (result?.error && result !== before) why = result.error.message;
     // the server reads the config on disk: it can be deselected there, or approved from a terminal
-    else if (!failure && !review) failure = "your config changed after this page read it";
+    else if (!why && !reviewOf(c)) why = "your config changed after this page read it";
+    // by now another component can be on screen, with a load of its own
+    if (asked === mine) failure = why;
   }
   $effect(() => {
     if (!current || review || view.job || view.startingJob || !view.ready || asked === key) return;
@@ -88,6 +92,7 @@
     const [c, r, then] = [current, review, next];
     if (!c || !r || sending) return;
     sending = true;
+    const here = location.hash;
     const ok = await act(`Approve ${r.key.label}`, () => client.approve(r.id), undefined, (err) => {
       if (endsReview(err)) outdated = r.id;
     });
@@ -95,8 +100,11 @@
     if (ok) {
       done = [...done, c.id];
       say(`Approved ${r.key.label}.`);
-      goTo(then);
-      window.scrollTo(0, 0);
+      // not when the reader opened something else meanwhile
+      if (location.hash === here) {
+        goTo(then);
+        window.scrollTo(0, 0);
+      }
     }
     // the next one is approved from the same place
     regainFocus(document.querySelector<HTMLElement>(".dock"));

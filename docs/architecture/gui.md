@@ -348,6 +348,10 @@ is skipped, because it never holds up an install.
 | none, and no component selected | that nothing is selected yet | **Choose components**; on Components the choice is made in the list, so no button |
 | none | that all is in place | **Preview install** |
 
+A slow answer moves nobody. A screen goes on by itself only while the reader is
+still where they asked (`isOpen` in `route.ts`). Elsewhere a notice says how it
+ended.
+
 A running job, a lost server and the question before an uninstall take the
 place of the next step. A screen with a decision of its own fills the dock
 with it: a review, an update, an install, an add. The links at the top count
@@ -530,7 +534,8 @@ diff of its newest snapshot. **Add a repository** opens `AddScreen`, which
 reads a repository, shows what it offers, and says before the add which source
 it creates or extends. It asks for that again every second while a job, an
 older revision or a lost connection keeps the answer away. What was typed and
-picked there outlives the screen (`AddDraft`).
+picked there outlives the screen (`AddDraft`), and so does the report of an add
+that failed.
 
 **Update** (`UpdateScreen`) moves one source to one other commit. It shows the
 pins, every component the move adds, changes or removes, the blockers with a

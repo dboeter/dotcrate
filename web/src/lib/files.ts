@@ -22,7 +22,7 @@ export function packsOf(files: Verdict[]): Pack[] {
       id,
       name: v.installed,
       type: v.installed ? v.type : "",
-      folder: v.installed ? label.slice(0, label.length - shortName(label, v.installed).length - 1) : "",
+      folder: v.installed ? label.slice(0, label.length - shortName(v).length - 1) : "",
       files: [],
     };
     pack.files.push(v);

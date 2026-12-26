@@ -51,6 +51,17 @@ export async function secondTab(page: Page): Promise<Page> {
   return other;
 }
 
+/** Keeps the page from hearing how its next job ends, until the answer is let go. */
+export async function holdJob(page: Page): Promise<() => void> {
+  let letGo!: () => void;
+  const held = new Promise<void>((done) => (letGo = done));
+  await page.route("**/api/jobs/*/events", async (route) => {
+    await held;
+    await route.continue();
+  }, { times: 1 });
+  return letGo;
+}
+
 /** Opens the review from the next step and approves the only component in it. */
 export async function approveOnly(page: Page, key: string): Promise<void> {
   await go(page, "Components");
