@@ -41,10 +41,11 @@ export function countsOf(f: FileDiff): { added: number; removed: number } {
 }
 
 /**
- * The files that start folded: all of them open would make a page nobody
- * reads and a browser draws slowly. A file on its own is always open.
+ * The files that start folded, so that a very long comparison still opens
+ * at once (a browser draws 5,000 lines in about 0.1 s). A file on its own
+ * is always open.
  */
-export function foldedAtFirst(files: FileDiff[], budget = 1500): Set<string> {
+export function foldedAtFirst(files: FileDiff[], budget = 5000): Set<string> {
   const folded = new Set<string>();
   if (files.length < 2) return folded;
   let left = budget;

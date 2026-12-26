@@ -323,7 +323,7 @@ From new files to an install:
 
 1. **Review** opens the borrowed components that wait for your approval, one
    after the other, with their files. **Approve** works when you have reached
-   the end. It records the digest once for all selected runtimes and opens the
+   the end, with every file open. It records the digest once for all selected runtimes and opens the
    next component. **Skip** leaves one for later.
 2. **Check for updates** in **Sources** fetches temporary copies. Choose
    **Review update** on a source, and **Mark reviewed** for each change you

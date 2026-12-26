@@ -8,6 +8,7 @@
   import { tellsMore } from "../lib/jobs";
   import { act, say } from "../lib/notice.svelte";
   import { listed } from "../lib/presets";
+  import { ReadingState } from "../lib/reading.svelte";
   import { href } from "../lib/route";
   import { capital, plural, typeName } from "../lib/session";
   import { useShell } from "../lib/shell";
@@ -36,17 +37,22 @@
   // --- the review of the current component ---
   let review = $state.raw<Review | null>(null);
   const shown = $derived(review && update && current && review.update === update.id && review.key.ref === current.key.ref && review.type === current.type ? review : null);
+  /** What the last load was for, so that a failure waits for the reader instead of repeating itself. */
   let asked = $state("");
+  let failed = $state(false);
   $effect(() => {
     const [u, c] = [update, current];
     if (!u || !c || shown || u.stale || busy || asked === `${u.id} ${c.id}`) return;
     asked = `${u.id} ${c.id}`;
-    void act("Load the review", () => client.reviewUpdate(u.id, c)).then((answer) => {
-      if (answer && client.isShown(answer.revision)) review = answer.review;
+    failed = false;
+    void act("Load the review", () => client.reviewUpdate(u.id, c), undefined, () => (failed = true)).then((answer) => {
+      if (!answer) return;
+      if (client.isShown(answer.revision)) review = answer.review;
+      else asked = ""; // the config changed meanwhile: ask again for the one on screen
     });
   });
 
-  let ended = $state("");
+  const reading = $derived(shown ? new ReadingState(shown) : null);
   const needs = $derived(current?.approval === "needs-review");
   const ready = $derived(!!update?.ready && !update.stale && !session.dirty.length);
   const progress = $derived.by(() => {
@@ -178,10 +184,15 @@
         </div>
       </div>
 
-      {#if shown}
-        {#key shown}<Reading review={shown} {session} onend={() => (ended = shown.id)} />{/key}
+      {#if reading}
+        {#key reading}<Reading {reading} {session} />{/key}
       {:else if update.stale}
         <p class="callout">Something in the config changed after this check, so what you see here can be wrong. A new check starts the review again.</p>
+      {:else if failed}
+        <div class="callout bad">
+          <p>The review could not be loaded.</p>
+          <p><button onclick={() => (asked = "")}>Load it again</button></p>
+        </div>
       {:else if current}
         <p class="steel">Loading the review…</p>
       {:else}
@@ -193,13 +204,13 @@
 
 {#if update}
   <Dock {client} {view}>
-    <p class="say" aria-live="polite">{progress}</p>
+    <p class="say" aria-live="polite">{progress}{#if needs && reading?.hint}<span class="aside">{` ${reading.hint}`}</span>{/if}</p>
     <div class="do">
       {#if update.stale}
         <button class="primary" onclick={() => checkUpdates(client, session.sources.find((s) => s.name.ref === source))}>Check again</button>
-      {:else if needs && shown && !shown.refused}
-        {#if ended !== shown.id}<button onclick={readOn}>Read on</button>{/if}
-        <button class="primary" disabled={busy || ended !== shown.id} onclick={mark}>Mark reviewed</button>
+      {:else if needs && reading && !reading.review.refused}
+        {#if !reading.ended}<button onclick={readOn}>Read on</button>{/if}
+        <button class="primary" disabled={busy || !reading.ended} onclick={mark}>Mark reviewed</button>
       {:else if open[0] && open[0].id !== current?.id}
         <button class="primary" onclick={() => open[0] && goTo(open[0])}>Review next</button>
       {/if}

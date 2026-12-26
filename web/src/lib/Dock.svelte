@@ -58,6 +58,8 @@
           <button class="primary" onclick={() => act("Refresh", () => client.refresh(), "Reloaded the config.")}>Reload the config</button>
         {:else if step.kind === "plan" || step.kind === "check"}
           <a class="button primary" href={href("install", "checks")}>{step.count === 1 ? "See the error" : "See the errors"}</a>
+        {:else if step.kind === "blocked"}
+          <a class="button primary" href={href("install")}>{step.count === 1 ? "See the file" : "See the files"}</a>
         {:else if step.kind === "review"}
           <a class="button primary" href={href("review")}>Review {step.count}</a>
         {:else if step.kind === "start"}

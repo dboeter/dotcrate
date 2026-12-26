@@ -2,8 +2,9 @@
   import { untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import type { DiffLine, FileDiff } from "../api/types";
-  import { countsOf, foldedAtFirst, spansOf } from "./difflines";
+  import { countsOf, spansOf } from "./difflines";
   import Icon from "./Icon.svelte";
+  import { Folds } from "./reading.svelte";
 
   // The files of a comparison, open for reading. A new or removed file
   // shows as its own text; a changed one with a few lines around each
@@ -11,17 +12,18 @@
   // and so is a last line without an ending, so a change of line ending
   // alone is visible. A side with a SHA-256 shows its size and hash,
   // whatever `binary` says. `from` and `to` name the two sides, and `bare`
-  // leaves out the names of the files, for a caller that shows them.
-  let { files, empty = "No differences.", from, to, bare = false }: { files: FileDiff[]; empty?: string; from?: string; to?: string; bare?: boolean } = $props();
+  // leaves out the names of the files, for a caller that shows them. A
+  // review brings its own `folds`, because an approval depends on them.
+  let { files, empty = "No differences.", from, to, bare = false, folds }: {
+    files: FileDiff[]; empty?: string; from?: string; to?: string; bare?: boolean; folds?: Folds;
+  } = $props();
 
-  const folded = $derived(new SvelteSet(foldedAtFirst(files)));
+  const fold = $derived(folds ?? new Folds(files));
   /** The runs of unchanged lines a person opened, by file and place. */
   const opened = $derived.by(() => {
     void files;
     return untrack(() => new SvelteSet<string>());
   });
-
-  const flip = (set: SvelteSet<string>, key: string) => (set.has(key) ? set.delete(key) : set.add(key));
 
   function summary(f: FileDiff): string {
     const { added, removed } = countsOf(f);
@@ -45,11 +47,11 @@
 {#if files.length === 0}<p class="steel">{empty}</p>{/if}
 <div class="files">
   {#each files as f, i (i)}
-    {@const shut = folded.has(f.path)}
+    {@const shut = fold.shut.has(f.path)}
     {@const whole = f.change === "added" || f.change === "removed"}
     <section class="file" data-testid="file" aria-label={f.path}>
       {#if bare}{:else if f.lines.length}
-        <button class="top" aria-expanded={!shut} onclick={() => flip(folded, f.path)}>
+        <button class="top" aria-expanded={!shut} data-unread={fold.unread.has(f.path) || undefined} onclick={() => fold.flip(f.path)}>
           <span class="turn" class:shut><Icon name="chevron" /></span><span class="mono t path">{f.path}</span><span class="sum {f.change}">{summary(f)}</span>
         </button>
       {:else}

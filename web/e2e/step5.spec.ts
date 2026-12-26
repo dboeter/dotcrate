@@ -137,6 +137,24 @@ test.describe("a review longer than the window", () => {
     await expect(page.getByRole("heading", { name: "All reviewed" })).toBeVisible();
   });
 
+  test("the end counts only above the dock, however tall that is", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 700 });
+    await row(page, "skills/src-a/gamma").getByRole("link", { name: "Review" }).click();
+    const button = dock(page).getByRole("button", { name: "Approve src-a/gamma" });
+    await expect(page.getByTestId("review")).toContainText("note 159");
+    const behind = await page.evaluate(() => {
+      const end = document.querySelector("[data-testid=review]")!.getBoundingClientRect().bottom;
+      const edge = document.querySelector(".dock")!.getBoundingClientRect().top;
+      window.scrollBy(0, end - edge - 10);
+      return window.innerHeight - edge;
+    });
+    expect(behind).toBeGreaterThan(80);
+    await page.waitForTimeout(800);
+    await expect(button).toBeDisabled();
+    await readToEnd(page);
+    await expect(button).toBeEnabled();
+  });
+
   test("the name of a file stays in sight below the bar at the top, also where that bar takes two lines", async ({ page }) => {
     await row(page, "skills/src-a/gamma").getByRole("link", { name: "Review" }).click();
     const notes = fileOf(page.getByTestId("review"), "notes.txt");
@@ -159,6 +177,33 @@ test.describe("a review longer than the window", () => {
     // the queue names both, and leads back
     await page.getByRole("navigation", { name: "Components to review" }).getByRole("link", { name: /^gamma/ }).click();
     await expect(page.getByTestId("review")).toContainText("src-a/gamma");
+  });
+});
+
+test.describe("a review too long to open at once", () => {
+  test.use({ setup: { files: vendored({
+    [`${gamma}/a-notes.md`]: "a note\n".repeat(4990),
+    [`${gamma}/b-run.sh`]: Array.from({ length: 60 }, (_, i) => `echo step ${i}\n`).join(""),
+  }) } });
+
+  test("cannot be approved while a file nobody opened is closed", async ({ page }) => {
+    const r = await review(page);
+    const button = dock(page).getByRole("button", { name: "Approve src-a/gamma" });
+    const script = fileOf(r, "b-run.sh");
+    await expect(dock(page)).toContainText("1 file is still closed.");
+    await readToEnd(page);
+    await page.waitForTimeout(800);
+    await expect(script.getByRole("button", { name: /b-run\.sh/ })).toBeInViewport();
+    await expect(script).not.toContainText("echo step 0");
+    await expect(button).toBeDisabled();
+
+    // reading on opens it, and then there is more to read
+    await dock(page).getByRole("button", { name: "Read on" }).click();
+    await expect(script).toContainText("echo step 59");
+    await expect(dock(page)).toContainText("Read to the end to approve.");
+    await page.waitForTimeout(800);
+    await expect(button).toBeDisabled();
+    await approve(page, "src-a/gamma");
   });
 });
 
@@ -433,6 +478,33 @@ test.describe("staged source", () => {
       "printf '%s\\n' '---' 'name: gamma' 'description: gamma skill for tests' '---' 'new version' > upstream/src-a/skills/gamma/SKILL.md",
     ].join("\n"),
   } });
+
+  test("a comparison with the files in the config leaves lines out, so reading it does not count", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 420 });
+    await check(page);
+    await source(page, "src-a").getByRole("link", { name: "Review update" }).click();
+    const box = page.getByLabel("Compare with the files in your config instead");
+    const mark = dock(page).getByRole("button", { name: "Mark reviewed" });
+    await box.check();
+    await expect(dock(page)).toContainText("This comparison can leave out lines you never approved.");
+    await readToEnd(page);
+    await page.waitForTimeout(800);
+    await expect(mark).toBeDisabled();
+    await box.uncheck();
+    await readToEnd(page);
+    await expect(mark).toBeEnabled();
+  });
+
+  test("a review that could not be loaded says so and loads on request", async ({ page }) => {
+    await check(page);
+    await page.route("**/api/updates/*/review", (route) => route.fulfill({ status: 500, json: { code: "internal", message: "out of reach", revision: 0 } }), { times: 1 });
+    await source(page, "src-a").getByRole("link", { name: "Review update" }).click();
+    await expect(notice(page)).toContainText("Load the review failed: out of reach");
+    await expect(page.getByText("The review could not be loaded.")).toBeVisible();
+    await expect(dock(page).getByRole("button", { name: "Mark reviewed" })).toHaveCount(0);
+    await page.getByRole("button", { name: "Load it again" }).click();
+    await expect(page.getByTestId("review")).toContainText("new version");
+  });
 
   test("review and discard have no effect on disk, apply precedes install", async ({ page, dotcrate }) => {
     await approveOnly(page, "src-a/gamma");

@@ -223,10 +223,13 @@ machine are outside this threat model.
   answers `403 approval_off` and does not call the facade. With it,
   the approval comes only from a session a person started at a
   terminal, through the authenticated page, which shows the whole
-  review before its approve button. The files are open, and the button
-  works only after the end of the review was on screen for half a second
-  (`ending.ts`). A file that would take the review past 1,500 lines starts
-  folded, and its head says how much it holds. `POST /reviews/{id}/mark-reviewed` follows
+  review before its approve button. The button works only after the end of
+  the review was on screen for half a second (`ending.ts`), with every file
+  opened before that. A file that would take the review past 5,000 lines
+  starts closed, and the dock counts the ones nobody opened. Of an update,
+  only the comparison with the last approved files counts: the one with the
+  files in the config can leave out lines nobody approved
+  (`ReadingState`). `POST /reviews/{id}/mark-reviewed` follows
   the same rule (`403 approval_off`): it writes nothing, but the apply
   of the update turns that consent into ledger lines.
 - **Staged updates stay in the server.** The page names an update and a
@@ -289,7 +292,7 @@ writes `licenses.md`, the licences of the bundled npm packages, for
 | `web/src/App.svelte` | the frame around every screen: the bar at the top, the screen that the URL hash names (`lib/route.ts`), the report of the last run, and the floating notice |
 | `web/src/app.css` | the tokens and the shared styles, light and dark. The colours come from the project's banner. Orange means what the next install changes, and marks the main action |
 | `web/src/screens/` | one file per screen: `Components`, `ReviewScreen`, `Sources`, `UpdateScreen`, `AddScreen`, `Runtimes`, `InstallScreen`; the other files are parts of these |
-| `web/src/lib/` | what the screens share. Rules without markup are plain modules with unit tests: `next.ts` (the next step), `changes.ts` (what the next install does), `grid.ts` (the slots), `session.ts` (counts and errors), `difflines.ts`, `findings.ts`, `presets.ts`, `library.ts` and `search.svelte.ts` (the search), `tags.ts` |
+| `web/src/lib/` | what the screens share. Rules without markup are plain modules with unit tests: `next.ts` (the next step), `changes.ts` (what the next install does), `grid.ts` (the slots), `session.ts` (counts and errors), `reading.svelte.ts` (how far a review was read), `difflines.ts`, `findings.ts`, `presets.ts`, `library.ts` and `search.svelte.ts` (the search), `tags.ts` |
 | `web/src/fonts/` | Barlow, Big Shoulders Stencil and IBM Plex Mono (SIL Open Font License), which the build emits under `assets/` |
 | `web/tests/` | the client tests (Vitest, fake `fetch`) |
 | `web/e2e/` | the Playwright flows against a real `dotcrate-ui` |
@@ -342,13 +345,14 @@ is skipped, because it never holds up an install.
 | `plan` or `check` | how many errors block install | **See the errors** |
 | `review` | how many borrowed components need a review | **Review** and their number |
 | `drift` | what the next install does | **Preview install** |
+| `drift`, with a file that install refuses | how many files stop the install | **See the file** |
 | none | that the config is empty, that nothing is selected, or that all is in place | **Add a repository**, or **Preview install** |
 
 A running job, a lost server and the question before an uninstall take the
 place of the next step. A screen with a decision of its own fills the dock
 with it: a review, an update, an install, an add. The links at the top count
 the work of their section: components to review, updates, and the changes of
-the next install or the errors that block it. An error counts once, also when
+the next install or, in red, what blocks it. An error counts once, also when
 the plan, a gate and a refused approval each report it (`errorCount`).
 Warnings count as no work.
 
@@ -364,6 +368,7 @@ to switch to.
 | filled, with an orange dot | changes with the next install |
 | dashed orange | comes out with the next install |
 | dashed grey | not selected, and an edited copy stays |
+| red | install refuses what stands in its place, and so does nothing at all |
 | empty | not selected |
 | – | the runtime takes no component of this type |
 
@@ -389,9 +394,10 @@ only. The counts, the reviews and the install cover the whole config.
 while another screen is open.
 
 **Details** stand beside the list from 1100 px up, and the list stays usable.
-On a narrower window they cover it. They show what blocks install, per runtime
-the slot, what selects the component and the files that differ, then the
-source with its whole pin, the installed name, the tags and the file. A file
+On a narrower window they cover it. They show what blocks install (a missing
+review, a refusal, an error of the checks, a name conflict), per runtime the
+slot, what selects the component and the files that differ, then the source
+with its whole pin, the installed name, the tags and the file. A file
 that differs opens its diff.
 
 **Review** is one queue of the selected components whose approval is
@@ -424,7 +430,8 @@ index, or a file that an earlier install put where no runtime looks now, shown
 with its whole path. `outcome` words each verdict by its `action`, so an edited
 file reads as one that stays, not as a removal. The view keeps the digest of
 the plan it showed. When the plan changes under it, **Install** gives way to
-**Show the new plan**. The server compares the digest again under the config
+**Show the new plan**. When a file stops the install, it gives way to **Check
+again**, because core refuses the whole run before it writes anything. The server compares the digest again under the config
 lock. Uninstall is in the menu at the top and asks once more in the dock.
 
 **Presets** ([planning.md](planning.md#presets)). A runtime that uses a

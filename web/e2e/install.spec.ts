@@ -1,7 +1,7 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "./dotcrate";
-import { approveOnly, change, changesOn, check, dock, go, install, installShown, notice, rows, source } from "./steps";
+import { approveOnly, change, changesOn, check, dock, go, install, installShown, notice, rows, slot, source, waits } from "./steps";
 
 // The install preview (docs/plans/component-first-ui.md, acceptance
 // cases 3 and 6): it lists every change of the whole plan and nothing else,
@@ -67,6 +67,23 @@ test.describe("a plan over two runtimes", () => {
     await install(page);
     expect(existsSync(at(".claude/former/gone/SKILL.md"))).toBe(false);
     expect(existsSync(at(".claude/skills/gone/SKILL.md"))).toBe(true);
+  });
+
+  test("a place that install cannot write to is what comes next, not an install that would fail", async ({ page, dotcrate }) => {
+    const taken = join(dotcrate.home, ".claude/skills/alpha/SKILL.md");
+    mkdirSync(taken, { recursive: true });
+    await page.getByRole("button", { name: "Refresh" }).click();
+    await expect(dock(page)).toContainText("1 file stops the next install.");
+    await expect(waits(page, "Install")).toHaveText("1 error");
+    await expect(slot(page, "alpha", "claude")).toHaveAttribute("title", "Stops the install");
+    await dock(page).getByRole("link", { name: "See the file" }).click();
+    await expect(change(page, "claude", "alpha")).toContainText("Stops the install");
+    await expect(dock(page).getByRole("button", { name: /^Install/ })).toHaveCount(0);
+
+    rmSync(taken, { recursive: true });
+    await dock(page).getByRole("button", { name: "Check again" }).click();
+    await installShown(page);
+    expect(readFileSync(taken, "utf8")).toContain("name: alpha");
   });
 
   test("an edited file that is deselected stays, and the preview says so", async ({ page, dotcrate }) => {

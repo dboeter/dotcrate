@@ -2,7 +2,7 @@ import type { Component, List, Runtime, State } from "../api/types";
 import type { Change } from "./changes";
 
 /** What a slot of the grid shows for one component on one runtime. */
-export type Cell = "in" | "add" | "change" | "remove" | "keep" | "off" | "chosen" | "unsupported";
+export type Cell = "in" | "add" | "change" | "remove" | "keep" | "blocked" | "off" | "chosen" | "unsupported";
 
 export const cellText: Record<Cell, string> = {
   in: "In place",
@@ -10,6 +10,7 @@ export const cellText: Record<Cell, string> = {
   change: "Changes with the next install",
   remove: "Comes out with the next install",
   keep: "Not selected; an edited copy stays",
+  blocked: "Stops the install",
   off: "Not selected",
   chosen: "Selected",
   unsupported: "Not supported",
@@ -23,6 +24,7 @@ export function cellsOf(changes: Change[], planned = true): (c: Component, runti
     if (state === "unsupported") return state;
     if (!planned) return state === "included" ? "chosen" : "off";
     const effect = effects.get(`${runtime}\n${c.id}`);
+    if (effect === "blocked") return effect;
     if (state === "included") {
       if (!effect) return "in";
       return effect === "add" ? "add" : "change";

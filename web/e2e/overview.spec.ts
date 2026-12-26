@@ -151,6 +151,28 @@ test.describe("an error in a component nothing selects", () => {
   });
 });
 
+test.describe("an error in a component a runtime selects", () => {
+  test.use({
+    setup: {
+      files: {
+        "skills/alpha/SKILL.md": "---\nname: alpha\ndescription: alpha skill for tests\n---\n",
+        "skills/alpha/node_modules/x.js": "var x\n",
+        "install.yml": "runtimes:\n  claude:\n    skills: all\n",
+      },
+    },
+  });
+
+  test("shows in its details and leads to the checks", async ({ page }) => {
+    await expect(dock(page)).toContainText("1 error in your config blocks install.");
+    const details = await openDetails(page, "alpha");
+    const errors = details.getByTestId("errors");
+    await expect(errors).toContainText("This error blocks install:");
+    await expect(errors).toContainText("node_modules");
+    await errors.getByRole("link", { name: "See all checks" }).click();
+    await expect(page.getByTestId("findings")).toContainText("node_modules");
+  });
+});
+
 test.describe("a stale override for a removed component", () => {
   test.use({
     setup: {

@@ -1,10 +1,10 @@
 import type { State } from "../api/types";
-import { changesOf, sentence } from "./changes";
+import { changesOf, sentence, stopping } from "./changes";
 import { errorCount, plural } from "./session";
 
 /** The one thing to do next, which the dock names on every screen. */
 export interface Step {
-  kind: "unsaved" | "plan" | "check" | "review" | "install" | "start" | "choose" | "done";
+  kind: "unsaved" | "plan" | "check" | "review" | "blocked" | "install" | "start" | "choose" | "done";
   tone: "bad" | "pending" | "good" | "quiet";
   count: number;
   text: string;
@@ -29,6 +29,8 @@ export function nextStep(s: State): Step {
       };
     case "drift": {
       const changes = changesOf(s);
+      const stops = stopping(changes);
+      if (stops) return { kind: "blocked", tone: "bad", count: stops, text: sentence(changes) };
       if (changes.length) return { kind: "install", tone: "pending", count, text: sentence(changes) };
     }
   }

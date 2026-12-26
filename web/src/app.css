@@ -464,6 +464,10 @@ input.crate:not(:checked)::before {
 .crate.blocked {
   border-color: var(--bad);
 }
+.crate.blocked::before {
+  background: var(--bad);
+  transform: none;
+}
 @media (forced-colors: active) {
   input.crate {
     appearance: auto;

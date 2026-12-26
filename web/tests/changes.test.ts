@@ -111,6 +111,7 @@ describe("what the next install does", () => {
     expect(say(verdict("STALE", "claude", "a", "SKILL.md", { action: "release" }))).toBe("The next install stops managing 1 edited copy, which stays.");
     expect(say(verdict("STALE", "claude", "a", "SKILL.md", { action: "none" }))).toBe("The next install only tidies its records.");
     expect(say(verdict("INVALID", "claude", "", "settings.json"))).toBe("1 file stops the next install.");
+    expect(say(verdict("INVALID", "claude", "a", "SKILL.md"), verdict("INVALID", "claude", "a", "more.md"), verdict("OK", "claude", "a", "b.md"))).toBe("2 files stop the next install.");
     expect(say()).toBe("");
   });
 });
@@ -157,6 +158,12 @@ describe("the grid", () => {
     const b = component("b", { claude: "excluded", codex: "not-selected", pi: "excluded" });
     expect(["claude", "codex", "pi", "opencode", "unknown"].map((r) => cell(a, r))).toEqual(["in", "add", "change", "unsupported", "unsupported"]);
     expect(["claude", "codex", "pi"].map((r) => cell(b, r))).toEqual(["remove", "keep", "off"]);
+  });
+
+  it("says of a slot that it stops the install, selected or not", () => {
+    const cell = cellsOf(changesOf(session([verdict("INVALID", "claude", "a", "SKILL.md"), verdict("STALE", "codex", "a", "SKILL.md", { action: "refuse" })])));
+    const a = component("a", { claude: "included", codex: "not-selected" });
+    expect(["claude", "codex"].map((r) => cell(a, r))).toEqual(["blocked", "blocked"]);
   });
 
   it("claims nothing about a selected component while there is no plan", () => {

@@ -5,6 +5,7 @@
   import { readOn } from "../lib/ending";
   import { onItem } from "../lib/inview";
   import { act, say } from "../lib/notice.svelte";
+  import { ReadingState } from "../lib/reading.svelte";
   import { href } from "../lib/route";
   import { capital, needsReview, plural, typeName } from "../lib/session";
   import { regainFocus } from "../lib/trap";
@@ -44,7 +45,7 @@
   });
   const problem = $derived(loaded?.error && asked === key ? loaded.error.message : "");
 
-  let ended = $state("");
+  const reading = $derived(review ? new ReadingState(review) : null);
   /** The review whose approval was refused: its files changed, or the server no longer knows it. */
   let outdated = $state("");
   const phase = $derived.by(() => {
@@ -52,10 +53,10 @@
     if (review.refused) return "refused";
     if (review.approved || current.approval === "approved") return "approved";
     if (outdated === review.id || view.reviews.get(review.id) === "gone") return "outdated";
-    return ended === review.id ? "ready" : "reading";
+    return reading?.ended ? "ready" : "reading";
   });
   const hint = $derived(
-    { loading: "", refused: "It cannot be approved.", approved: "You approved these files.", outdated: "The files changed after you opened this review.", ready: "", reading: "Read to the end to approve." }[phase],
+    { loading: "", refused: "It cannot be approved.", approved: "You approved these files.", outdated: "The files changed after you opened this review.", ready: "", reading: reading?.hint ?? "" }[phase],
   );
 
   async function reload() {
@@ -117,8 +118,8 @@
           {/each}
         </ol>
       </nav>
-      {#if review}
-        {#key review}<Reading {review} {session} onend={() => (ended = review.id)} />{/key}
+      {#if reading}
+        {#key reading}<Reading {reading} {session} />{/key}
       {:else if problem}
         <div class="callout bad"><p class="t">The review could not be loaded: {problem}</p></div>
       {:else}

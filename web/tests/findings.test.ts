@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { state as answer } from "../src/api/golden/state";
 import type { Finding, State } from "../src/api/types";
 import { groupFindings } from "../src/lib/findings";
-import { checkNotes, errorCount, planProblem } from "../src/lib/session";
+import { checkNotes, errorCount, errorsIn, planProblem } from "../src/lib/session";
 
 const finding = (level: Finding["level"], message: string, path: string, unselected = false): Finding => ({
   gate: "static", level, message, path: path ? { label: path, ref: path } : null, unselected,
@@ -76,6 +76,14 @@ describe("the errors of a config", () => {
     // a refusal no other check explains stands on its own, also beside a component whose name starts the same
     expect(errorCount(session({ findings: [junk, refusal("/c/upstream/kit/lam")] }))).toBe(2);
     expect(errorCount(session({ findings: [refusal("/c/upstream/kit/lamp")] }))).toBe(1);
+  });
+
+  it("finds the errors in the files of one component", () => {
+    const skill = { ...answer.state.components[0]!, preview: { label: "/c/skills/lamp/SKILL.md", ref: "1" } };
+    const definition = { ...skill, type: "agents" as const, preview: { label: "/c/agents/lamp.md", ref: "2" } };
+    const findings = [finding("error", "junk", "/c/skills/lamp/a/core.bin"), finding("error", "junk", "/c/skills/lamp-2/x"), finding("warning", "code file", "/c/skills/lamp/a.py"), finding("error", "no name", "/c/agents/lamp.md")];
+    expect(errorsIn(session({ findings }), skill).map((f) => f.message)).toEqual(["junk"]);
+    expect(errorsIn(session({ findings }), definition).map((f) => f.message)).toEqual(["no name"]);
   });
 
   it("leaves a review to the reviews", () => {

@@ -12,7 +12,7 @@
   import { act } from "../lib/notice.svelte";
   import { whySelected } from "../lib/presets";
   import { href } from "../lib/route";
-  import { capital, needsReview, plural, typeName } from "../lib/session";
+  import { capital, errorsIn, needsReview, plural, typeName } from "../lib/session";
   import { byTag } from "../lib/tags";
   import { regainFocus, trap } from "../lib/trap";
   import type { View } from "../lib/view";
@@ -88,6 +88,8 @@
   }
 
   const blocking = $derived(needsReview(c));
+  /** A refusal already names the error that is its reason. */
+  const errors = $derived(c.approval === "refused" ? [] : errorsIn(session, c));
   const pins = $derived(c.pins.join(", "));
 </script>
 
@@ -162,6 +164,13 @@
           <p>It needs your review, and that blocks install.</p>
           <p><a class="button" href={href("review", c.id)}>Review it</a></p>
         {/if}
+      </div>
+    {/if}
+    {#if errors.length}
+      <div class="callout bad" data-testid="errors">
+        <p>{errors.length === 1 ? "This error blocks" : "These errors block"} install:</p>
+        {#each errors as f, i (i)}<p class="small"><span class="t">{f.message}</span> <span class="mono steel t">{f.path && shortName(f.path.label, c.name)}</span></p>{/each}
+        <p><a href={href("install", "checks")}>See all checks</a></p>
       </div>
     {/if}
     <NameNotes component={c} {names} {namesKnown} />

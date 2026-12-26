@@ -3,7 +3,7 @@
   import type { Client } from "./api/client";
   import type { Verb } from "./api/types";
   import { AddDraft } from "./lib/adddraft.svelte";
-  import { changesOf } from "./lib/changes";
+  import { changesOf, stopping } from "./lib/changes";
   import Dock from "./lib/Dock.svelte";
   import Drawer from "./lib/Drawer.svelte";
   import { heightAs } from "./lib/height";
@@ -52,15 +52,15 @@
     if (!session) return [];
     const reviews = unapproved(session);
     const updates = session.updates.filter((u) => u.result === "available" && !u.postponed).length;
-    const errors = errorCount(session);
-    const changes = changesOf(session).length;
+    const changes = changesOf(session);
+    const errors = errorCount(session) + stopping(changes);
     return [
       { screen: "components", title: "Components", count: reviews, means: `${reviews === 1 ? "needs" : "need"} review`, bad: false },
       { screen: "sources", title: "Sources", count: updates, means: updates === 1 ? "update" : "updates", bad: false },
       { screen: "runtimes", title: "Runtimes", count: 0, means: "", bad: false },
       errors
         ? { screen: "install", title: "Install", count: errors, means: errors === 1 ? "error" : "errors", bad: true }
-        : { screen: "install", title: "Install", count: changes, means: changes === 1 ? "change" : "changes", bad: false },
+        : { screen: "install", title: "Install", count: changes.length, means: changes.length === 1 ? "change" : "changes", bad: false },
     ];
   });
 

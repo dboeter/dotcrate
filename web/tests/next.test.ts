@@ -30,6 +30,11 @@ describe("the next step", () => {
     expect(nextStep(session([need("drift")], { status: [missing] }))).toMatchObject({ kind: "install", tone: "pending", text: "The next install adds 1 component." });
   });
 
+  it("offers no install that a file on a runtime stops", () => {
+    const status = ["SKILL.md", "more.md"].map((f) => ({ ...answer.state.status[1]!, code: "INVALID" as const, destination: { label: f, ref: f } }));
+    expect(nextStep(session([need("drift", 2)], { status }))).toEqual({ kind: "blocked", tone: "bad", count: 2, text: "2 files stop the next install." });
+  });
+
   it("tells an empty config, an empty selection and a finished one apart", () => {
     expect(nextStep(session([], { components: [] }))).toMatchObject({ kind: "start", tone: "quiet" });
     expect(nextStep(session([], { components: [{ ...own, selected: false }] }))).toMatchObject({ kind: "choose", tone: "quiet" });

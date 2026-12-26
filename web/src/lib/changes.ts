@@ -164,9 +164,12 @@ export function byOutcome(files: FileEffect[]): { text: string; files: FileEffec
   return [...runs].map(([text, run]) => ({ text, files: run }));
 }
 
+/** The files that keep install from starting: it checks them all before it writes one. */
+export const stopping = (changes: Change[]): number => changes.flatMap((c) => c.files).filter((f) => f.effect === "blocked").length;
+
 /** The effects of the changes in one sentence; empty when there are none. */
 export function sentence(changes: Change[]): string {
-  const blocked = changes.filter((c) => c.effect === "blocked").length;
+  const blocked = stopping(changes);
   if (blocked) return `${plural(blocked, "file")} ${blocked === 1 ? "stops" : "stop"} the next install.`;
   // one component on three runtimes is one component to the reader
   const count = (effect: Change["effect"]) => new Set(changes.filter((c) => c.type && c.effect === effect).map((c) => `${c.type}\n${c.name}`)).size;

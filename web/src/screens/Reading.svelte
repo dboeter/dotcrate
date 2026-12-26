@@ -1,21 +1,21 @@
 <script lang="ts">
-  import type { FileDiff, Review, State } from "../api/types";
+  import type { State } from "../api/types";
   import Diff from "../lib/Diff.svelte";
   import { ending } from "../lib/ending";
   import Findings from "../lib/Findings.svelte";
   import { listed } from "../lib/presets";
-  import { fullPaths, typeName } from "../lib/session";
+  import type { ReadingState } from "../lib/reading.svelte";
+  import { fullPaths, plural, typeName } from "../lib/session";
 
   // One component as it asks for approval: where it goes, what the checks
-  // noted, and every file. onend tells when the reader reached the end.
-  let { review: r, session, onend }: { review: Review; session: State; onend: () => void } = $props();
+  // noted, and every file.
+  let { reading, session }: { reading: ReadingState; session: State } = $props();
 
-  /** Whether to compare with the files in the config instead of the last approved ones. */
-  let current = $state(false);
-  const files = $derived<FileDiff[]>(current ? r.current : r.files);
+  const r = $derived(reading.review);
+  const closed = $derived(reading.folds.unread.size);
   const goes = $derived(r.destinations.length ? `Goes to ${listed(r.destinations)}.` : "No runtime selects it.");
   const base = $derived.by(() => {
-    if (current) return "Compared with the files in your config now.";
+    if (reading.current) return "Compared with the files in your config now.";
     if (r.update) return r.baseLabel ? `Compared with ${r.baseLabel}.` : "You never approved an earlier version, so these are all of its files.";
     return r.base ? `Changes since the copy you approved, ${r.base}.` : "You never approved an earlier version, so these are all of its files.";
   });
@@ -43,14 +43,17 @@
       <h3>Files</h3>
       <p class="steel small t">{base}</p>
       {#if r.current.length}
-        <label class="small"><input type="checkbox" bind:checked={current} /> Compare with the files in your config instead</label>
+        <label class="small"><input type="checkbox" bind:checked={reading.current} /> Compare with the files in your config instead</label>
       {/if}
-      <Diff {files} />
+      {#if closed > 1}
+        <p class="steel small">This review is long, so {plural(closed, "file")} are still closed. <button class="plain" onclick={() => reading.folds.openAll()}>Open them all</button></p>
+      {/if}
+      <Diff files={reading.files} folds={reading.folds} />
     </section>
   {/if}
 
   {#if r.digest}<p class="steel small">Your approval records this digest: <span class="mono t">{r.digest}</span></p>{/if}
-  {#key r}<div class="end" use:ending={onend}></div>{/key}
+  {#if reading.whole}<div class="end" use:ending={() => (reading.ended = true)}></div>{/if}
 </article>
 
 <style>

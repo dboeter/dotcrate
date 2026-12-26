@@ -82,6 +82,13 @@ export function errorCount(s: State): number {
   return checkNotes(s).filter((f) => f.level === "error" && !f.unselected).length + goneOverrides(s).length + (planProblem(s) ? 1 : 0);
 }
 
+/** The errors in the files of one component that block install. */
+export function errorsIn(s: State, c: Component): Finding[] {
+  // a skill or a hook is a directory, an agent definition the file itself
+  const place = c.preview.label.replace(/[\\/](?:SKILL|HOOK)\.md$/, "");
+  return checkNotes(s).filter((f) => f.level === "error" && !f.unselected && !!f.path && inside(f.path.label, place));
+}
+
 /** Paths shown whole, with the config and home prefixes in grey: for review surfaces. */
 export function fullPaths(s: State): Prefix[] {
   return [{ path: s.configDir }, { path: s.home }];

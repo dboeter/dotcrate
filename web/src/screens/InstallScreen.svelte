@@ -45,6 +45,11 @@
     setTimeout(() => (settling = false), 500);
   }
 
+  /** The reader asked for it, so the plan it brings is one they look at. */
+  async function checkAgain() {
+    if (await act("Check again", () => client.refresh(), "Read your config again.")) showPlan();
+  }
+
   async function install() {
     // what a run leaves behind is the reader's own change, also when it failed halfway
     if ((await shell.run("install", seen)) !== "refused") see();
@@ -72,10 +77,10 @@
   {/if}
 </div>
 
-{#if tab === "checks" && (step.kind === "plan" || step.kind === "check")}
+{#if (tab === "checks" && ["plan", "check"].includes(step.kind)) || (tab === "changes" && step.kind === "blocked")}
   <Dock {client} {view}>
     <p class="say bad">{step.text}</p>
-    <div class="do"><button class="primary" disabled={busy} onclick={() => act("Check again", () => client.refresh(), "Read your config again.")}>Check again</button></div>
+    <div class="do"><button class="primary" disabled={busy} onclick={checkAgain}>Check again</button></div>
   </Dock>
 {:else if tab === "changes" && ["install", "choose", "done"].includes(step.kind)}
   <Dock {client} {view}>
