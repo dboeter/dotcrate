@@ -1,171 +1,101 @@
 <script lang="ts">
-  import { scrollable } from "./scrollable";
   import type { Client } from "../api/client";
-  import type { Change, ChangeKind, DiffResponse, Finished } from "../api/types";
+  import type { Change, DiffResponse, Finished } from "../api/types";
   import Diff from "./Diff.svelte";
   import Drawer from "./Drawer.svelte";
   import Findings from "./Findings.svelte";
+  import { verbName } from "./jobs";
   import { act } from "./notice.svelte";
   import { shortPaths } from "./session";
   import type { View } from "./view";
 
-  // Result of a run or add job, rendered inside a drawer or inline sheet.
+  // What a run or an add did, also when it failed halfway.
   let { result, client, view }: { result: Finished; client: Client; view: View } = $props();
   const report = $derived(result.report);
   const prefixes = $derived(view.state ? shortPaths(view.state) : []);
+  const name = $derived(verbName[report?.verb as keyof typeof verbName] ?? (result.kind === "add" ? "Add" : result.kind));
 
   let open = $state.raw<{ path: string; d: DiffResponse } | null>(null);
   async function showDiff(c: Change) {
-    const d = await act("Upstream diff", () => client.upstreamDiff(c.source, c.file ?? undefined));
+    const d = await act("Compare", () => client.upstreamDiff(c.source, c.file ?? undefined));
     if (d && client.isShown(d.revision)) open = { path: c.path, d };
   }
 
-  const tone: Record<ChangeKind, string> = { added: "positive", removed: "negative", changed: "accent", pin: "", "no-snapshot": "warning" };
+  const kinds: Record<Change["kind"], string> = { added: "New", removed: "Removed", changed: "Changed", pin: "Pin", "no-snapshot": "No earlier copy" };
 </script>
 
 <section class="report" data-testid="report">
-  <div class="summary-row">
-    <h3>{report ? report.verb : result.kind}</h3>
-    <span class="pill" class:negative={!!result.error} class:positive={!result.error}>{result.error ? "failed" : "done"}</span>
-  </div>
+  <h3>{name} {result.error ? "failed" : "done"}</h3>
   {#if result.error}
-    <p class="t error scrollx line-scroll" use:scrollable={"Error"}>{result.error.code}: {result.error.message}</p>
+    <p class="callout bad t">{result.error.message}</p>
   {/if}
   {#if report}
-    {#if report.changes.length > 0}
+    {#if report.unrecorded}<p class="callout t">The source history does not hold this run: {report.unrecorded}</p>{/if}
+    {#if report.changes.length}
       <div class="part">
-        <h4>Changes</h4>
-        <div class="scroll group-card">
-          <table class="changes">
-            <thead><tr><th>Kind</th><th>Path</th><th>Old</th><th>New</th><th><span class="visually-hidden">Diff</span></th></tr></thead>
-            <tbody>
-              {#each report.changes as c, i (i)}
-                <tr>
-                  <td><span class="pill {tone[c.kind]}">{c.kind}</span></td>
-                  <td class="t mono path-cell">{c.path}</td>
-                  <td class="t mono muted old">{c.old}</td>
-                  <td class="t mono new">{c.new}</td>
-                  <td class="num act">{#if c.file}<button class="text small" onclick={() => showDiff(c)}>Diff</button>{/if}</td>
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-        </div>
+        <h3>Changes in the config</h3>
+        <ul>
+          {#each report.changes as c, i (i)}
+            <li>
+              <span class="kind">{kinds[c.kind]}</span>
+              <span class="mono t">{c.path}{#if c.old || c.new}<span class="steel">{c.old ? ` from ${c.old}` : ""}{c.new ? ` to ${c.new}` : ""}</span>{/if}</span>
+              {#if c.file}<button class="plain small" onclick={() => showDiff(c)}>Compare</button>{/if}
+            </li>
+          {/each}
+        </ul>
       </div>
     {/if}
-    {#if report.findings.length > 0}
+    {#if report.findings.length}
       <div class="part">
-        <h4>Checks</h4>
+        <h3>Checks</h3>
         <Findings findings={report.findings} {prefixes} />
       </div>
     {/if}
-    {#if report.lines.length > 0}
+    {#if report.lines.length}
       <div class="part">
-        <h4>Output</h4>
-        <pre class="lines" use:scrollable={"Output"}>{report.lines.join("\n")}</pre>
+        <h3>Output</h3>
+        <pre>{report.lines.join("\n")}</pre>
       </div>
-    {:else if report.changes.length === 0 && report.findings.length === 0 && !result.error}
-      <p class="muted">No changes.</p>
+    {:else if !report.changes.length && !report.findings.length && !result.error}
+      <p class="steel">Nothing changed.</p>
     {/if}
   {/if}
 </section>
 
 {#if open && open.d.revision === view.shown}
-  <Drawer title="Upstream change" path={open.path} onclose={() => (open = null)}>
+  <Drawer title="Change in the source" path={open.path} onclose={() => (open = null)}>
     <Diff files={open.d.files} from={open.d.old} to={open.d.new} />
   </Drawer>
 {/if}
 
 <style>
-  .report {
-    display: grid;
-    gap: 16px;
-  }
-  .summary-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-  .summary-row h3 {
-    text-transform: capitalize;
-  }
+  .report,
   .part {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 8px;
   }
-  .part h4 {
+  .report {
+    gap: 18px;
+  }
+  ul {
     margin: 0;
-    font-size: var(--fs-small);
-    font-weight: 600;
-    color: var(--muted);
+    padding: 0;
+    list-style: none;
   }
-  .scroll,
-  .scrollx {
-    overflow-x: auto;
+  li {
+    display: grid;
+    grid-template-columns: 92px minmax(0, 1fr) auto;
+    gap: 12px;
+    padding: 5px 0;
   }
-  .lines {
+  .kind {
+    font-size: var(--small);
+  }
+  pre {
     padding: 12px 14px;
-    background: var(--raised);
-    border: 1px solid var(--rule);
-    border-radius: var(--radius-card);
+    border-radius: var(--round);
+    background: var(--inset);
     line-height: 19px;
-    max-height: 420px;
-  }
-  .changes .path-cell {
-    width: 100%;
-    max-width: 0;
-    overflow-x: auto;
-  }
-  @media (max-width: 640px) {
-    .changes thead {
-      display: none;
-    }
-    .changes,
-    .changes tbody {
-      display: block;
-    }
-    .changes tr {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 4px 12px;
-      padding: 10px 14px;
-      border-bottom: 1px solid var(--rule);
-    }
-    .changes tr:last-child {
-      border-bottom: none;
-    }
-    .changes td {
-      display: block;
-      padding: 0;
-      border: none;
-    }
-    .changes .act {
-      margin-left: auto;
-    }
-    .changes .path-cell {
-      order: 1;
-      flex-basis: 100%;
-      overflow-x: auto;
-      max-width: 100%;
-    }
-    .changes .old,
-    .changes .new {
-      order: 2;
-      overflow-x: auto;
-      max-width: 100%;
-    }
-    .changes .old:empty,
-    .changes .new:empty {
-      display: none;
-    }
-    .changes .old::before {
-      content: "old ";
-      color: var(--muted);
-    }
-    .changes .new::before {
-      content: "new ";
-      color: var(--muted);
-    }
   }
 </style>

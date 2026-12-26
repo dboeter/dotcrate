@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import type { JobsResponse } from "../src/api/types";
-import { expect, test, type DotCrate } from "./dotcrate";
+import { expect, test } from "./dotcrate";
+import { approve, approveOnly, change, check, dock, go, install, installShown, markReviewed, notice, openDetails, row, rows, secondTab, slot, source, waits } from "./steps";
 
 const gamma = "upstream/src-a/skills/gamma";
 
@@ -20,100 +21,240 @@ function vendored(extra: Record<string, string | Uint8Array> = {}): Record<strin
   };
 }
 
-async function nav(page: Page, name: string): Promise<void> {
-  await page.locator("nav.nav a", { hasText: name }).click();
-}
-
-/** Opens the component review and returns the card for gamma. */
+/** Opens the review of gamma, which has the only one to do. */
 async function review(page: Page) {
-  await nav(page, "Components");
-  await page.getByRole("button", { name: /^Review( refusal)?$/ }).click();
-  const r = page.getByTestId("review").filter({ hasText: "src-a/gamma" });
-  await expect(r).toBeVisible();
+  await go(page, "Components");
+  await dock(page).getByRole("link", { name: "Review 1" }).click();
+  const r = page.getByTestId("review");
+  await expect(r).toContainText("src-a/gamma");
   return r;
 }
 
-async function approve(page: Page): Promise<void> {
-  const r = await review(page);
-  await r.getByRole("button", { name: "Approve src-a/gamma" }).click();
-  await expect(r).toHaveCount(0);
-  await page.keyboard.press("Escape");
+/** Lets the server answer one kind of consent late, and lists what the page sent. */
+async function slowly(page: Page, verb: "approve" | "mark-reviewed"): Promise<string[]> {
+  const sent: string[] = [];
+  await page.route(`**/api/reviews/*/${verb}`, async (route) => {
+    sent.push(route.request().url());
+    await new Promise((r) => setTimeout(r, 300));
+    await route.continue();
+  });
+  return sent;
 }
 
-async function openLastReport(page: Page): Promise<void> {
-  await page.getByRole("button", { name: "More actions" }).click();
-  await page.getByRole("menuitem", { name: "Last run report" }).click();
-}
+const fileOf = (r: Locator, name: string) => r.getByTestId("file").filter({ has: r.page().getByText(name, { exact: true }) });
+const apply = (page: Page) => dock(page).getByRole("button", { name: "Update source" });
 
 const sha256 = (data: string | Uint8Array) => createHash("sha256").update(data).digest("hex");
 
 test.describe("review", () => {
   test.use({ setup: { files: vendored() } });
 
-  test("review auto-loads and approves a vendored component, then installs", async ({ page, dotcrate }) => {
-    await nav(page, "Files");
-    await expect(page.getByRole("link", { name: "Open review" })).toBeVisible();
-
+  test("a review shows every file, and approving it leads to the install", async ({ page, dotcrate }) => {
     const r = await review(page);
-    await expect(r).toContainText("No previous approval — every file is shown.");
-    await page.getByRole("button", { name: "Expand all" }).click();
-    await expect(r.locator(".line.add", { hasText: "line two" })).toBeVisible();
-    await expect(r).toContainText("SHA-256");
+    await expect(r).toContainText("You never approved an earlier version, so these are all of its files.");
+    await expect(r).toContainText("Goes to claude.");
+    await expect(fileOf(r, "SKILL.md").locator(".line", { hasText: "line two" })).toBeVisible();
+    await expect(r).toContainText(/Your approval records this digest: \S{20,}/);
+    await approve(page, "src-a/gamma");
+    await expect(page.getByRole("heading", { name: "All reviewed" })).toBeVisible();
 
-    await r.getByRole("button", { name: "Approve src-a/gamma" }).click();
-    await expect(r).toHaveCount(0);
-    await expect(page.getByTestId("notice")).toContainText("Approved src-a/gamma.");
-    await expect(page.getByText("Component approved.")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Re-check" })).toBeDisabled();
-
-    // Install directly from the completion CTA.
-    await page.getByRole("dialog").getByRole("button", { name: "Preview install" }).click();
-    await page.getByRole("button", { name: "Install", exact: true }).click();
-    await expect(page.getByTestId("notice")).toContainText("Installed.");
+    // the next step is the install, right here
+    await dock(page).getByRole("link", { name: "Preview install" }).click();
+    await installShown(page);
     expect(existsSync(join(dotcrate.home, ".claude/skills/gamma/SKILL.md"))).toBe(true);
   });
 
-  test("Review component from the Components inspector opens Review without errors or busy races", async ({ page }) => {
-    await page.getByRole("button", { name: "gamma", exact: true }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "Review component" }).click();
-    await expect(page.getByRole("dialog", { name: "Review" })).toBeVisible();
-    await expect(page.getByTestId("review").filter({ hasText: "src-a/gamma" })).toBeVisible();
+  test("the review opens from the details without errors or busy races", async ({ page }) => {
+    const details = await openDetails(page, "gamma");
+    await details.getByRole("link", { name: "Review it" }).click();
+    await expect(page.getByTestId("review")).toContainText("src-a/gamma");
     await expect(page.getByRole("alert")).toHaveCount(0);
   });
 
-  test("an approval after the files changed is refused", async ({ page, dotcrate }) => {
-    const r = await review(page);
+  test("an approval after the files changed is refused, and the new files need a new review", async ({ page, dotcrate }) => {
+    await review(page);
+    const button = dock(page).getByRole("button", { name: "Approve src-a/gamma" });
     dotcrate.write(`${gamma}/SKILL.md`, "---\nname: gamma\ndescription: changed behind the review\n---\n");
-    await r.getByRole("button", { name: "Approve src-a/gamma" }).click();
-    await expect(page.getByTestId("notice")).toContainText("changed");
-    await expect(page.getByTestId("notice")).toContainText(/^Approve src-a\/gamma failed: /);
+    await button.click();
+    await expect(notice(page)).toContainText(/^Approve src-a\/gamma failed: .*changed/);
     await expect(page.getByRole("alert")).toContainText("changed");
-    await expect(r.getByRole("button", { name: "Approve src-a/gamma" })).toBeVisible();
+    await expect(dock(page)).toContainText("The files changed after you opened this review.");
+    await expect(button).toHaveCount(0);
+    await dock(page).getByRole("button", { name: "Reload the review" }).click();
+    await expect(page.getByTestId("review")).toContainText("changed behind the review");
+    await approve(page, "src-a/gamma");
+  });
+
+  test("an approval that fails for another reason blames no file, and can be tried again", async ({ page }) => {
+    await page.route("**/api/reviews/*/approve", (route) => route.fulfill({ status: 409, json: { code: "locked", message: "held by another dotcrate", revision: 0 } }), { times: 1 });
+    await review(page);
+    const button = dock(page).getByRole("button", { name: "Approve src-a/gamma" });
+    await button.click();
+    await expect(notice(page)).toContainText("Approve src-a/gamma failed: held by another dotcrate");
+    await expect(dock(page)).not.toContainText("The files changed");
+    await button.click();
+    await expect(notice(page)).toContainText("Approved src-a/gamma.");
+  });
+
+  test("a review that could not be loaded says why, and loads on request", async ({ page }) => {
+    await page.route("**/api/jobs/vet", (route) => route.fulfill({ status: 500, json: { code: "internal", message: "out of reach", revision: 0 } }), { times: 1 });
+    await go(page, "Components");
+    await dock(page).getByRole("link", { name: "Review 1" }).click();
+    await expect(page.getByText("The review could not be loaded: out of reach")).toBeVisible();
+    await dock(page).getByRole("button", { name: "Reload the review" }).click();
+    await expect(page.getByTestId("review")).toContainText("src-a/gamma");
+    await approve(page, "src-a/gamma");
+  });
+
+  test("a review of what the config no longer selects says so, and a reload reads the config again", async ({ page, dotcrate }) => {
+    dotcrate.write("install.yml", "runtimes:\n  claude:\n    skills: []\n");
+    await dock(page).getByRole("link", { name: "Review 1" }).click();
+    await expect(page.getByText("The review could not be loaded: your config changed after this page read it")).toBeVisible();
+    await dock(page).getByRole("button", { name: "Reload the review" }).click();
+    await expect(page.getByRole("heading", { name: "Nothing to review" })).toBeVisible();
   });
 
   test("a component that can never be approved can still be reviewed to read the refusal", async ({ page, dotcrate }) => {
     symlinkSync("SKILL.md", join(dotcrate.config, gamma, "link.md"));
     await page.getByRole("button", { name: "Refresh" }).click();
-    await expect(page.getByTestId("notice")).toContainText("Reloaded config.");
-    const r = await review(page);
-    await expect(r).toContainText("Cannot be approved");
+    await expect(notice(page)).toContainText("Reloaded the config.");
+    await row(page, "skills/src-a/gamma").getByRole("link", { name: "See refusal" }).click();
+    await expect(page.getByTestId("review")).toContainText("This cannot be approved:");
+    await expect(page.getByTestId("review")).toContainText("link.md");
   });
 
-  test("every diff starts collapsed; expand or collapse one file or all", async ({ page }) => {
+  test("a file starts open, and its head folds it away", async ({ page }) => {
     const r = await review(page);
-    const skill = r.locator(".file", { hasText: "SKILL.md" });
-    const line = skill.locator(".line.add", { hasText: "line two" });
-    const toggle = skill.getByRole("button", { name: "SKILL.md" });
-    await expect(line).toBeHidden();
-    await expect(skill.locator(".name")).toBeVisible();
-    await expect(toggle).toHaveAttribute("aria-expanded", "false");
-    await toggle.click();
+    const line = r.locator(".line", { hasText: "line two" });
+    const head = r.getByRole("button", { name: "SKILL.md" });
     await expect(line).toBeVisible();
-    await expect(toggle).toHaveAttribute("aria-expanded", "true");
-    await page.getByRole("button", { name: "Collapse all" }).click();
+    await expect(head).toHaveAttribute("aria-expanded", "true");
+    await head.click();
     await expect(line).toBeHidden();
-    await page.getByRole("button", { name: "Expand all" }).click();
+    await expect(head).toHaveAttribute("aria-expanded", "false");
+    await head.click();
     await expect(line).toBeVisible();
+  });
+});
+
+test.describe("a review longer than the window", () => {
+  test.use({ setup: { files: vendored({
+    [`${gamma}/notes.txt`]: Array.from({ length: 160 }, (_, i) => `note ${i}\n`).join(""),
+    "upstream/src-a/skills/delta/SKILL.md": "---\nname: delta\ndescription: a short one\n---\n",
+  }) } });
+
+  test("can be approved at once, by mouse or by keyboard", async ({ page }) => {
+    await row(page, "skills/src-a/gamma").getByRole("link", { name: "Review" }).click();
+    await expect(page.getByTestId("review")).toContainText("note 159");
+    await dock(page).getByRole("button", { name: "Approve src-a/gamma" }).click();
+    await expect(notice(page)).toContainText("Approved src-a/gamma.");
+    // nobody scrolled, and the next one starts at its top too
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    const next = dock(page).getByRole("button", { name: "Approve src-a/delta" });
+    await expect(next).toBeEnabled();
+    // Tab goes from the dock to its button
+    await dock(page).focus();
+    await page.keyboard.press("Tab");
+    await expect(next).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("heading", { name: "All reviewed" })).toBeVisible();
+  });
+
+  test("the name of a file stays in sight below the bar at the top, also where that bar takes two lines", async ({ page }) => {
+    await row(page, "skills/src-a/gamma").getByRole("link", { name: "Review" }).click();
+    const notes = fileOf(page.getByTestId("review"), "notes.txt");
+    const head = notes.getByRole("button").first();
+    for (const width of [1280, 390, 320]) {
+      await page.setViewportSize({ width, height: 700 });
+      await notes.locator(".line", { hasText: "note 80" }).evaluate((line) => line.scrollIntoView({ block: "start" }));
+      await expect
+        .poll(async () => (await head.boundingBox())!.y - (await page.getByRole("banner").boundingBox())!.height, { message: `at ${width} px` })
+        .toBeCloseTo(0, 0);
+    }
+  });
+
+  test("Skip leaves a component for later", async ({ page }) => {
+    await row(page, "skills/src-a/gamma").getByRole("link", { name: "Review" }).click();
+    await expect(dock(page)).toContainText("src-a/gamma");
+    await dock(page).getByRole("button", { name: "Skip" }).click();
+    await expect(page.getByTestId("review")).toContainText("src-a/delta");
+    await expect(waits(page, "Components")).toHaveText("2 need review");
+    // the queue names both, and leads back
+    await page.getByRole("navigation", { name: "Components to review" }).getByRole("link", { name: /^gamma/ }).click();
+    await expect(page.getByTestId("review")).toContainText("src-a/gamma");
+  });
+});
+
+test.describe("one click for one component", () => {
+  test.use({ setup: { files: vendored({
+    "upstream/src-a/skills/delta/SKILL.md": "---\nname: delta\ndescription: the second one\n---\n",
+    "upstream/src-a/skills/epsilon/SKILL.md": "---\nname: epsilon\ndescription: the third one\n---\n",
+  }) } });
+  const approval = (page: Page, name: string) => dock(page).getByRole("button", { name: `Approve src-a/${name}` });
+
+  test("a double click or a held key approves one, not the next one", async ({ page }) => {
+    await dock(page).getByRole("link", { name: "Review 3" }).click();
+    await expect(approval(page, "delta")).toBeEnabled();
+    const at = (await approval(page, "delta").boundingBox())!;
+    const spot = { x: at.x + at.width / 2, y: at.y + at.height / 2 };
+    // the second click comes in the first frame that shows the next component
+    const second = page.evaluate(
+      ({ x, y }) =>
+        new Promise<void>((done) => {
+          const look = () => {
+            const under = document.elementFromPoint(x, y)?.closest("button");
+            if (under?.getAttribute("aria-label") !== "Approve src-a/epsilon") return void requestAnimationFrame(look);
+            under.click();
+            done();
+          };
+          look();
+        }),
+      spot,
+    );
+    await page.mouse.click(spot.x, spot.y);
+    await second;
+    await page.waitForTimeout(500);
+    await expect(waits(page, "Components")).toHaveText("2 need review");
+
+    await approval(page, "epsilon").focus();
+    for (let i = 0; i < 30; i++) {
+      await page.keyboard.down("Enter");
+      await page.waitForTimeout(30);
+    }
+    await page.keyboard.up("Enter");
+    await expect(waits(page, "Components")).toHaveText("1 needs review");
+    await expect(approval(page, "gamma")).toBeEnabled();
+  });
+
+  test("a second click before the answer sends no second approval", async ({ page }) => {
+    const sent = await slowly(page, "approve");
+    await dock(page).getByRole("link", { name: "Review 3" }).click();
+    await approval(page, "delta").dblclick();
+    await expect(page.getByTestId("review")).toContainText("src-a/epsilon");
+    await expect(notice(page)).toContainText("Approved src-a/delta.");
+    expect(sent).toHaveLength(1);
+  });
+});
+
+test.describe("a review too long to open at once", () => {
+  test.use({ setup: { files: vendored({
+    [`${gamma}/a-notes.md`]: "a note\n".repeat(4990),
+    [`${gamma}/b-run.sh`]: Array.from({ length: 60 }, (_, i) => `echo step ${i}\n`).join(""),
+  }) } });
+
+  test("says which files are closed, and can be approved with or without opening them", async ({ page }) => {
+    const r = await review(page);
+    const script = fileOf(r, "b-run.sh");
+    await expect(r).toContainText("This review is long, so 1 file is still closed.");
+    await expect(script).not.toContainText("echo step 0");
+    await expect(dock(page).getByRole("button", { name: "Approve src-a/gamma" })).toBeEnabled();
+    await r.getByRole("button", { name: "Open it" }).click();
+    await expect(script).toContainText("echo step 59");
+    await expect(r).not.toContainText("still closed");
+    // closing it again is the reader's own doing, and stops nothing either
+    await script.getByRole("button", { name: /b-run\.sh/ }).click();
+    await expect(r).not.toContainText("still closed");
+    await approve(page, "src-a/gamma");
   });
 });
 
@@ -123,8 +264,7 @@ test.describe("binary", () => {
 
   test("a binary file shows its size and SHA-256", async ({ page }) => {
     const r = await review(page);
-    const file = r.locator(".file", { hasText: "logo.bin" });
-    await expect(file).toContainText(`new: ${logo.length} bytes, SHA-256 ${sha256(logo)}`);
+    await expect(fileOf(r, "logo.bin")).toContainText(`new: ${logo.length} bytes, SHA-256 ${sha256(logo)}`);
   });
 });
 
@@ -150,36 +290,29 @@ test.describe("an update changes a reviewed file", () => {
   });
 
   test("a change of line ending alone shows, and a file that turned binary and back shows sizes and SHA-256", async ({ page }) => {
-    await approve(page);
-    await nav(page, "Sources");
-    await page.getByRole("button", { name: "Check for updates" }).click();
-    await page.getByRole("button", { name: "Review update" }).click();
+    await approveOnly(page, "src-a/gamma");
+    await check(page);
+    await source(page, "src-a").getByRole("link", { name: "Review update" }).click();
 
-    let d = page.getByRole("dialog", { name: "Update source" });
-    await expect(d).toContainText("current files (approved)");
-    await d.getByRole("button", { name: "SKILL.md" }).click();
-    await d.getByRole("button", { name: "notes.txt" }).click();
-    const skill = d.locator(".file", { hasText: "SKILL.md" });
+    const r = page.getByTestId("review");
+    await expect(r).toContainText("current files (approved)");
+    const skill = fileOf(r, "SKILL.md");
     await expect(skill.locator(".line.del", { hasText: "line two" })).toBeVisible();
     await expect(skill.locator(".line.add", { hasText: "line two" })).toBeVisible();
     await expect(skill.locator(".line.add .eol").first()).toBeVisible();
     await expect(skill.locator(".line.del .eol")).toHaveCount(0);
-    const notes = d.locator(".file", { hasText: "notes.txt" });
+    const notes = fileOf(r, "notes.txt");
     await expect(notes.locator(".line.del", { hasText: "text first" })).toBeVisible();
     const bin = new Uint8Array([0x62, 0x69, 0x6e, 0x00, 0x61, 0x72, 0x79]);
     await expect(notes).toContainText(`new: ${bin.length} bytes, SHA-256 ${sha256(bin)}`);
-    await d.getByRole("button", { name: "Mark reviewed" }).click();
-    await d.getByRole("button", { name: "Update source" }).click();
-    await expect(d).toHaveCount(0);
+    await markReviewed(page, "gamma");
+    await apply(page).click();
+    await expect(notice(page)).toContainText("Source updated.");
 
-    await nav(page, "Sources");
-    await page.getByRole("button", { name: "Check for updates" }).click();
-    await page.getByRole("button", { name: "Review update" }).click();
-    d = page.getByRole("dialog", { name: "Update source" });
-    await d.getByRole("button", { name: "notes.txt" }).click();
-    const back = d.locator(".file", { hasText: "notes.txt" });
-    await expect(back).toContainText(`old: ${bin.length} bytes, SHA-256 ${sha256(bin)}`);
-    await expect(back.locator(".line.add", { hasText: "text again" })).toBeVisible();
+    await check(page);
+    await source(page, "src-a").getByRole("link", { name: "Review update" }).click();
+    await expect(notes).toContainText(`old: ${bin.length} bytes, SHA-256 ${sha256(bin)}`);
+    await expect(notes.locator(".line.add", { hasText: "text again" })).toBeVisible();
   });
 });
 
@@ -199,38 +332,74 @@ test.describe("browse and add", () => {
     },
   });
 
-  test("browse a local repository and add from it inline on Sources", async ({ page, dotcrate }) => {
-    await nav(page, "Sources");
-    await page.getByRole("button", { name: "Add repository" }).click();
-    await page.getByLabel("Git URL").fill(dotcrate.remote);
+  async function browse(page: Page, url: string): Promise<void> {
+    await go(page, "Sources");
+    await page.getByRole("link", { name: "Add a repository" }).first().click();
+    await page.getByLabel("Git URL").fill(url);
     await page.getByRole("button", { name: "Browse" }).click();
     await expect(page.getByText("a skill from the remote")).toBeVisible();
+  }
+
+  test("browse a local repository and add from it, and the new component waits for its review", async ({ page, dotcrate }) => {
+    await browse(page, dotcrate.remote);
     await page.getByRole("checkbox", { name: "pick skills/b" }).check();
     await page.getByLabel("Source name").fill("acme");
-    // Plan previews automatically with per-path lines, and the add panel can be closed or submitted.
-    await expect(page.getByTestId("plan")).toContainText("skills/b");
-    await expect(page.getByTestId("plan")).toContainText("creates acme");
-    await page.getByRole("button", { name: "Close add panel" }).click();
-    await expect(page.getByRole("heading", { name: "Add from a repository" })).toHaveCount(0);
-    await page.getByRole("button", { name: "Add repository" }).click();
-    await page.getByRole("button", { name: "Add 1 component" }).click();
-    await expect(page.getByTestId("report")).toContainText("add");
-    await expect(page.getByTestId("report")).toContainText("done");
-    await page.getByRole("button", { name: "Dismiss add report" }).click();
-    await expect(page.getByTestId("report")).toHaveCount(0);
+    // what an add would do is named before it runs, and a look elsewhere loses no pick
+    await expect(page.getByTestId("plan")).toHaveText("1 component picked: creates source acme");
+    await page.getByRole("link", { name: "Back to sources" }).click();
+    await expect(page.getByTestId("plan")).toHaveCount(0);
+    await page.goBack();
+    await expect(page.getByRole("checkbox", { name: "pick skills/b" })).toBeChecked();
+    await expect(page.getByTestId("plan")).toHaveText("1 component picked: creates source acme");
+    await dock(page).getByRole("button", { name: "Add 1 component" }).click();
+    await expect(notice(page)).toContainText("Added 1 component.");
     expect(dotcrate.read("sources.yml")).toContain("acme");
+
+    // the list opens on what is new, where the next choice is made
+    await expect(page.getByLabel("Origin", { exact: true })).toHaveValue("acme");
+    await expect(rows(page)).toHaveCount(1);
+    await expect(row(page, "skills/acme/b")).toBeVisible();
+    expect(existsSync(join(dotcrate.config, "upstream/acme/skills/b/SKILL.md"))).toBe(true);
+    expect(existsSync(join(dotcrate.config, "upstream/acme/skills/a"))).toBe(false);
+    await page.getByRole("button", { name: "Review 1" }).click();
+    await expect(page.getByTestId("review")).toContainText("acme/b");
 
     // Reloading drops the browse result.
     await page.reload();
-    await nav(page, "Sources");
+    await go(page, "Sources");
+    await expect(source(page, "acme")).toBeVisible();
+    await page.getByRole("link", { name: "Add a repository" }).first().click();
+    await expect(page.getByRole("heading", { name: "Add from a repository" })).toBeVisible();
     await expect(page.getByText("a skill from the remote")).toHaveCount(0);
-    await expect(page.getByRole("cell", { name: /acme/ }).first()).toBeVisible();
+  });
 
-    await nav(page, "Components");
-    await expect(page.getByRole("button", { name: "b", exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "a", exact: true })).toHaveCount(0);
-    expect(existsSync(join(dotcrate.config, "upstream/acme/skills/b/SKILL.md"))).toBe(true);
-    expect(existsSync(join(dotcrate.config, "upstream/acme/skills/a"))).toBe(false);
+  test("what an add would do is asked again after a task that was in the way and a lost connection", async ({ page, dotcrate }) => {
+    await browse(page, dotcrate.remote);
+    let asked = 0;
+    await page.route("**/api/browse/*/plan", (route) => {
+      asked++;
+      if (asked === 1) return route.fulfill({ status: 409, json: { revision: 1, code: "busy", message: "a job is running" } });
+      if (asked === 2) return route.abort();
+      return route.continue();
+    });
+    await page.getByRole("checkbox", { name: "pick skills/b" }).check();
+    await expect(page.getByTestId("plan")).toHaveText(/^1 component picked: creates source /);
+    await expect(dock(page).getByRole("button", { name: "Add 1 component" })).toBeEnabled();
+    expect(asked).toBe(3);
+  });
+
+  test("what an add would do is asked again after another tab changed the config", async ({ page, dotcrate }) => {
+    await browse(page, dotcrate.remote);
+    const other = await secondTab(page);
+    await go(other, "Components");
+    const box = slot(other, "beta", "claude");
+    const was = await box.isChecked();
+    await box.click();
+    await expect(box).toBeChecked({ checked: !was });
+
+    await page.getByRole("checkbox", { name: "pick skills/b" }).check();
+    await expect(page.getByTestId("plan")).toHaveText(/^1 component picked: creates source /);
+    await expect(dock(page).getByRole("button", { name: "Add 1 component" })).toBeEnabled();
   });
 });
 
@@ -239,17 +408,17 @@ test.describe("cancel", () => {
   // so sleep cannot exit on SIGINT before the server sees the signal.
   test.use({ setup: { files: vendored(), vendir: "trap '' INT; touch $HOME/vendir-ready; exec sleep 600" } });
 
-  test("cancel a running update check with the banner button", async ({ page }) => {
-    await nav(page, "Sources");
+  test("cancel a running update check with the button in the dock", async ({ page }) => {
+    await go(page, "Sources");
     await page.getByRole("button", { name: "Check for updates" }).click();
     await expect(page.getByTestId("phase")).toHaveText("src-a");
     await page.getByTestId("job").getByRole("button", { name: "Cancel" }).click();
     await expect(page.getByTestId("job")).toHaveCount(0);
-    await expect(page.getByTestId("notice")).toContainText("canceled");
+    await expect(notice(page)).toContainText("canceled");
   });
 
   test("cancel a running update check with Ctrl-C", async ({ page, dotcrate }) => {
-    await nav(page, "Sources");
+    await go(page, "Sources");
     await page.getByRole("button", { name: "Check for updates" }).click();
     await expect(page.getByTestId("job")).toContainText("Checking for updates");
     await expect.poll(() => existsSync(join(dotcrate.home, "vendir-ready"))).toBe(true);
@@ -257,12 +426,12 @@ test.describe("cancel", () => {
     dotcrate.ctrlC();
     await dotcrate.waitFor(/cancelling updates; dotcrate-ui keeps running/, before);
     await expect(page.getByTestId("job")).toHaveCount(0);
-    await expect(page.getByTestId("notice")).toContainText("canceled");
+    await expect(notice(page)).toContainText("canceled");
     expect(dotcrate.running).toBe(true);
   });
 
   test("a page reloaded during an update check shows the job and its cancel", async ({ page }) => {
-    await nav(page, "Sources");
+    await go(page, "Sources");
     await page.getByRole("button", { name: "Check for updates" }).click();
     await expect(page.getByTestId("job")).toContainText("Checking for updates");
     await page.reload();
@@ -276,8 +445,8 @@ test.describe("cancel", () => {
 test.describe("check one source", () => {
   test.use({ setup: { files: vendored(), vendir: 'echo "$@" >"$HOME/vendir-args"' } });
 
-  test("Check on a source row runs in place without navigating away", async ({ page, dotcrate }) => {
-    await nav(page, "Sources");
+  test("Check on a source runs in place without navigating away", async ({ page, dotcrate }) => {
+    await go(page, "Sources");
     await page.getByRole("button", { name: "Check src-a" }).click();
     await expect(page.getByTestId("notice")).toContainText("Your config is unchanged.");
     await expect(page.getByRole("heading", { name: "Sources", level: 1 })).toBeVisible();
@@ -287,22 +456,20 @@ test.describe("check one source", () => {
   });
 
   test("changing a source ref prompts to check for updates", async ({ page }) => {
-    await nav(page, "Sources");
+    await go(page, "Sources");
     await page.getByRole("button", { name: "Change", exact: true }).click();
-    const field = page.getByRole("textbox", { name: "git ref of src-a" });
-    await field.fill("v2");
+    await page.getByRole("textbox", { name: "git ref of src-a" }).fill("v2");
     await page.getByRole("button", { name: "Set", exact: true }).click();
-    await expect(page.getByTestId("notice")).toContainText("Ref for src-a set to v2. Check for updates to preview changes.");
-    await expect(page.getByRole("button", { name: "Check src-a" }).first()).toBeVisible();
+    await expect(notice(page)).toHaveText("src-a now follows v2. Its files stay at the pin until you check for updates.");
+    await expect(source(page, "src-a")).toContainText("v2");
+    // the notice offers the check, beside the button of the source
+    await expect(page.getByRole("button", { name: "Check src-a" })).toHaveCount(2);
   });
 });
 
 test.describe("uninstall", () => {
   test("a page reloaded during an uninstall shows the job without a cancel", async ({ page, dotcrate }) => {
-    await page.getByRole("button", { name: "Preview install" }).first().click();
-    await page.getByRole("button", { name: "Install", exact: true }).click();
-    await expect(page.getByTestId("notice")).toContainText("Installed.");
-
+    await install(page);
     const placed = join(dotcrate.home, ".claude/skills/alpha/SKILL.md");
     expect(existsSync(placed)).toBe(true);
     const release = await holdRun(page);
@@ -320,8 +487,9 @@ test.describe("uninstall", () => {
     await expect(job).toHaveCount(0);
     expect(existsSync(placed)).toBe(false);
 
-    await openLastReport(page);
-    await expect(page.getByTestId("report")).toContainText("uninstall");
+    await page.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: "Last run report" }).click();
+    await expect(page.getByTestId("report")).toContainText("Uninstall done");
   });
 });
 
@@ -354,8 +522,6 @@ async function holdRun(page: Page): Promise<() => void> {
   return release;
 }
 
-export type { DotCrate };
-
 test.describe("component-first library", () => {
   test.use({ setup: { files: vendored({
     "upstream/src-a/skills/delta/SKILL.md": "---\nname: delta\ndescription: another shared skill\n---\n",
@@ -363,28 +529,26 @@ test.describe("component-first library", () => {
   }) } });
 
   test("two components, five destinations and one approval per component", async ({ page }) => {
-    await page.getByRole("link", { name: "Review (2)" }).click();
-    const library = page.locator("ul.library");
-    await expect(library.getByRole("listitem")).toHaveCount(2);
-    await page.getByLabel("Destination", { exact: true }).selectOption("codex");
-    await expect(library.getByRole("listitem")).toHaveCount(1);
-    await expect(page.getByRole("link", { name: "Review (2)" })).toBeVisible();
-    await library.getByRole("button", { name: "Review" }).click();
-    const dialog = page.getByRole("dialog");
-    for (const name of ["claude", "codex", "opencode", "pi"]) await expect(dialog).toContainText(name);
-    await dialog.getByRole("button", { name: "Approve src-a/gamma" }).click();
-    await expect(dialog).toContainText("Component approved.");
-    await page.keyboard.press("Escape");
-    await expect(page.getByRole("link", { name: "Review (1)" })).toBeVisible();
-    await expect(page.getByLabel("Destination", { exact: true })).toHaveValue("codex");
-    await page.getByLabel("Destination", { exact: true }).selectOption("");
-    await library.getByRole("button", { name: "Review" }).click();
-    await dialog.getByRole("button", { name: "Approve src-a/delta" }).click();
-    await expect(dialog).toContainText("Component approved.");
-    await page.keyboard.press("Escape");
-    await expect(page.getByRole("link", { name: /^Review \(/ })).toHaveCount(0);
-    await nav(page, "Runtimes");
-    await expect(page.locator("main")).not.toContainText(/review/i);
+    await expect(waits(page, "Components")).toHaveText("2 need review");
+    await page.getByLabel("Show", { exact: true }).selectOption("review");
+    await expect(rows(page)).toHaveCount(2);
+    await page.getByLabel("Runtime", { exact: true }).selectOption("codex");
+    await expect(rows(page)).toHaveCount(1);
+    // a filter narrows the list, never the work
+    await expect(waits(page, "Components")).toHaveText("2 need review");
+    await row(page, "skills/src-a/gamma").getByRole("link", { name: "Review" }).click();
+    const r = page.getByTestId("review");
+    await expect(r).toContainText("Goes to claude, codex, opencode and pi.");
+    await approve(page, "src-a/gamma");
+    await expect(waits(page, "Components")).toHaveText("1 needs review");
+    await expect(r).toContainText("src-a/delta");
+    await expect(r).toContainText("Goes to claude.");
+    await approve(page, "src-a/delta");
+    await expect(waits(page, "Components")).toHaveCount(0);
+    await go(page, "Components");
+    await expect(page.getByLabel("Runtime", { exact: true })).toHaveValue("codex");
+    await go(page, "Runtimes");
+    await expect(page.locator("main")).not.toContainText(/\breview/i);
   });
 });
 
@@ -399,63 +563,101 @@ test.describe("staged source", () => {
     ].join("\n"),
   } });
 
+  test("a comparison with the files in the config says what it can leave out, and holds nothing up", async ({ page }) => {
+    await check(page);
+    await source(page, "src-a").getByRole("link", { name: "Review update" }).click();
+    const r = page.getByTestId("review");
+    const said = "This can leave out lines you never approved.";
+    await expect(r).not.toContainText(said);
+    await page.getByLabel("Compare with the files in your config instead").check();
+    await expect(r).toContainText(said);
+    await markReviewed(page, "gamma");
+  });
+
+  test("a change whose files moved on is loaded again before it can be marked", async ({ page }) => {
+    await page.route("**/api/reviews/*/mark-reviewed", (route) => route.fulfill({ status: 409, json: { code: "digest_changed", message: "src-a/gamma: files changed", revision: 0 } }), { times: 1 });
+    await check(page);
+    await source(page, "src-a").getByRole("link", { name: "Review update" }).click();
+    await expect(page.getByTestId("review")).toContainText("new version");
+    const again = page.waitForRequest("**/api/updates/*/review", { timeout: 3000 });
+    await dock(page).getByRole("button", { name: "Mark reviewed" }).click();
+    await expect(notice(page)).toContainText("Mark reviewed failed: src-a/gamma: files changed");
+    await again;
+    await markReviewed(page, "gamma");
+  });
+
+  test("a double click on Mark reviewed marks once and reports no error", async ({ page }) => {
+    const sent = await slowly(page, "mark-reviewed");
+    await check(page);
+    await source(page, "src-a").getByRole("link", { name: "Review update" }).click();
+    await dock(page).getByRole("button", { name: "Mark reviewed" }).dblclick();
+    await expect(page.getByTestId("changed")).toContainText(", reviewed");
+    await page.waitForTimeout(500);
+    expect(sent).toHaveLength(1);
+    await expect(page.getByRole("alert")).toHaveCount(0);
+  });
+
+  test("a review that could not be loaded says so and loads on request", async ({ page }) => {
+    await check(page);
+    await page.route("**/api/updates/*/review", (route) => route.fulfill({ status: 500, json: { code: "internal", message: "out of reach", revision: 0 } }), { times: 1 });
+    await source(page, "src-a").getByRole("link", { name: "Review update" }).click();
+    await expect(notice(page)).toContainText("Load the review failed: out of reach");
+    await expect(page.getByText("The review could not be loaded.")).toBeVisible();
+    await expect(dock(page).getByRole("button", { name: "Mark reviewed" })).toHaveCount(0);
+    await page.getByRole("button", { name: "Load it again" }).click();
+    await expect(page.getByTestId("review")).toContainText("new version");
+  });
+
   test("review and discard have no effect on disk, apply precedes install", async ({ page, dotcrate }) => {
-    await approve(page);
+    await approveOnly(page, "src-a/gamma");
     const original = ["dotcrate.lock", "dotcrate.vetted", gamma + "/SKILL.md"].map(path => [path, dotcrate.read(path)] as const);
+    const unchanged = () => {
+      for (const [path, contents] of original) expect(dotcrate.read(path)).toBe(contents);
+    };
     const installed = join(dotcrate.home, ".claude/skills/gamma/SKILL.md");
-    // Direct discard on Sources drops the staged update without opening the panel.
-    await nav(page, "Sources");
-    await page.getByRole("button", { name: "Check for updates" }).click();
-    await expect(page.getByRole("button", { name: "Discard update" })).toBeVisible();
-    await page.getByRole("button", { name: "Discard update" }).click();
-    await expect(page.getByRole("button", { name: "Discard update" })).toHaveCount(0);
-    for (const [path, contents] of original) expect(dotcrate.read(path)).toBe(contents);
+    const link = source(page, "src-a").getByRole("link", { name: "Review update" });
+    // Discard on Sources drops the staged update without opening it.
+    await check(page);
+    await expect(link).toBeVisible();
+    await source(page, "src-a").getByRole("button", { name: "Discard" }).click();
+    await expect(link).toHaveCount(0);
+    unchanged();
 
     for (const discard of [true, false]) {
-      await nav(page, "Sources");
-      await page.getByRole("button", { name: "Check for updates" }).click();
-      await expect(page.getByRole("button", { name: "View changes" })).toBeVisible();
-      await nav(page, "Components");
-      await page.getByRole("button", { name: "Review update" }).click();
-      const dialog = page.getByRole("dialog");
-      const apply = dialog.getByRole("button", { name: "Update source" });
-      await expect(apply).toBeDisabled();
-      await dialog.getByRole("button", { name: /SKILL.md/ }).click();
-      await expect(dialog).toContainText("new version");
-      await dialog.getByRole("button", { name: "Mark reviewed" }).click();
-      await expect(apply).toBeEnabled();
-      for (const [path, contents] of original) expect(dotcrate.read(path)).toBe(contents);
+      await check(page);
+      await expect(link).toBeVisible();
+      await go(page, "Components");
+      await row(page, "skills/src-a/gamma").getByRole("link", { name: "Review update" }).click();
+      await expect(apply(page)).toBeDisabled();
+      await expect(page.getByTestId("review")).toContainText("new version");
+      await markReviewed(page, "gamma");
+      await expect(apply(page)).toBeEnabled();
+      unchanged();
       if (discard) {
-        await dialog.getByRole("button", { name: "Discard update" }).click();
-        await expect(dialog).toHaveCount(0);
-        for (const [path, contents] of original) expect(dotcrate.read(path)).toBe(contents);
+        await page.getByRole("button", { name: "Discard" }).click();
+        await expect(page.getByRole("heading", { level: 1, name: "Sources" })).toBeVisible();
+        unchanged();
       } else {
-        await apply.click();
-        await expect(dialog).toHaveCount(0);
+        await apply(page).click();
+        await expect(notice(page)).toContainText("Source updated. Your runtimes are unchanged.");
       }
     }
     expect(dotcrate.read("dotcrate.lock")).toContain("bbbb");
     expect(dotcrate.read(gamma + "/SKILL.md")).toContain("new version");
     expect(existsSync(installed)).toBe(false);
-    await page.getByRole("button", { name: "Preview install" }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "Install", exact: true }).click();
-    await expect(page.getByTestId("notice")).toContainText("Installed.");
+    await install(page);
     expect(readFileSync(installed, "utf8")).toContain("new version");
+    await expect(page.getByRole("heading", { name: "Nothing to install" })).toBeVisible();
 
-    // Once installed, Preview install shows Up to date.
-    await page.getByRole("button", { name: "Preview install" }).click();
-    await expect(page.getByRole("dialog")).toContainText("Up to date");
-    await page.keyboard.press("Escape");
-
-    // Deselecting gamma makes its installed file STALE; Preview install lets you inspect the removal diff.
-    await page.getByRole("button", { name: "gamma", exact: true }).click();
-    await page.getByRole("dialog").getByRole("checkbox", { name: "claude" }).uncheck();
-    await page.keyboard.press("Escape");
-    await page.getByRole("button", { name: "Preview install" }).click();
-    const preview = page.getByRole("dialog", { name: "Preview install" });
-    await expect(preview).toContainText("Remove");
-    await preview.locator(".entry", { hasText: "Remove" }).getByRole("button").click();
-    await expect(page.getByRole("dialog", { name: "File changes" })).toBeVisible();
+    // Deselecting gamma marks its slot and previews the removal, with the text that goes.
+    await go(page, "Components");
+    await slot(page, "gamma", "claude").uncheck();
+    await expect(slot(page, "gamma", "claude")).toHaveAttribute("title", "Comes out with the next install");
+    await go(page, "Install");
+    const gone = change(page, "claude", "gamma");
+    await expect(gone).toContainText("Comes out");
+    await gone.getByRole("button", { name: "Compare" }).click();
+    await expect(gone.locator(".line", { hasText: "new version" })).toBeVisible();
   });
 });
 
@@ -473,31 +675,28 @@ test.describe("one pin for multiple changes", () => {
   } });
 
   test("a proposed addition and a change require separate consent before one update", async ({ page, dotcrate }) => {
-    await approve(page);
-    await nav(page, "Sources");
-    await page.getByRole("button", { name: "Check for updates" }).click();
-    await expect(page.getByRole("button", { name: "View changes" })).toBeVisible();
-    await nav(page, "Components");
-    await page.getByLabel("Updates", { exact: true }).check();
-    const library = page.locator("ul.library");
-    await expect(library.getByRole("listitem")).toHaveCount(2);
-    await library.getByRole("listitem").filter({ hasText: "delta" }).getByRole("button", { name: "Review update" }).click();
-    const dialog = page.getByRole("dialog");
-    const mark = dialog.getByRole("button", { name: "Mark reviewed" });
-    const apply = dialog.getByRole("button", { name: "Update source" });
-    await mark.click();
-    await expect(apply).toBeDisabled();
-    await dialog.getByRole("button", { name: "Review next" }).click();
-    await mark.click();
-    await expect(apply).toBeEnabled();
-    await page.keyboard.press("Escape");
-    await expect(library.getByRole("button", { name: "Reviewed", exact: true })).toHaveCount(2);
+    await approveOnly(page, "src-a/gamma");
+    await check(page);
+    await go(page, "Components");
+    await page.getByLabel("Show", { exact: true }).selectOption("update");
+    await expect(rows(page)).toHaveCount(1);
+    const offer = page.locator('tr[data-offer="skills/src-a/delta"]');
+    await expect(offer).toContainText("New skill, not in your config yet");
+    await offer.getByRole("link", { name: "Review update" }).click();
+    await markReviewed(page, "delta");
+    // the change is next, and the source waits for it
+    await expect(apply(page)).toBeDisabled();
+    await markReviewed(page, "gamma");
+    await expect(apply(page)).toBeEnabled();
     expect(dotcrate.read("dotcrate.lock")).toContain("aaaa");
-    await library.getByRole("button", { name: "Reviewed", exact: true }).first().click();
-    await apply.click();
-    await expect(dialog).toHaveCount(0);
+    await go(page, "Components");
+    const reviewed = page.getByRole("link", { name: "Reviewed", exact: true });
+    await expect(reviewed).toHaveCount(2);
+    await reviewed.first().click();
+    await apply(page).click();
+    await expect(notice(page)).toContainText("Source updated.");
     expect(dotcrate.read("dotcrate.lock")).toContain("cccc");
-    await expect(page.getByRole("button", { name: "Preview install" })).toBeVisible();
+    await expect(dock(page).getByRole("link", { name: "Preview install" })).toBeVisible();
   });
 });
 
@@ -505,18 +704,15 @@ test.describe("selection and review", () => {
   test.use({ setup: { files: vendored({ "install.yml": "runtimes:\n  claude:\n    skills: [alpha]\n" }) } });
 
   test("selecting the first destination adds one review and clearing the last removes it", async ({ page }) => {
-    const preview = page.getByRole("button", { name: "Preview install" });
+    const preview = dock(page).getByRole("link", { name: "Preview install" });
     await expect(preview).toBeVisible();
-    await page.getByRole("button", { name: "gamma", exact: true }).click();
-    const box = page.getByRole("dialog").getByRole("checkbox", { name: "claude" });
+    const box = slot(page, "gamma", "claude");
     await box.check();
-    await page.keyboard.press("Escape");
-    await expect(page.getByRole("link", { name: "Review (1)" })).toBeVisible();
-    await page.getByRole("button", { name: "gamma", exact: true }).click();
+    await expect(dock(page).getByRole("link", { name: "Review 1" })).toBeVisible();
+    await expect(row(page, "skills/src-a/gamma").getByRole("link", { name: "Review" })).toBeVisible();
     await box.uncheck();
-    await page.keyboard.press("Escape");
     await expect(preview).toBeVisible();
-    await expect(page.getByRole("link", { name: "Review (1)" })).toHaveCount(0);
+    await expect(waits(page, "Components")).toHaveCount(0);
   });
 });
 
@@ -533,15 +729,16 @@ test.describe("conflicting addition", () => {
   } });
 
   test("reviewing an addition cannot override an installed name collision", async ({ page, dotcrate }) => {
-    await approve(page);
-    await page.getByRole("button", { name: "Check for updates" }).click();
-    await page.getByRole("listitem").filter({ hasText: "Proposed addition" }).getByRole("button", { name: "Review update" }).click();
-    const dialog = page.getByRole("dialog");
-    await dialog.getByRole("button", { name: "Mark reviewed" }).click();
-    await expect(dialog).toContainText("name collision");
-    await expect(dialog).toContainText("own/alpha");
-    await expect(dialog.getByRole("link", { name: "Resolve in Components" })).toBeVisible();
-    await expect(dialog.getByRole("button", { name: "Update source" })).toBeDisabled();
+    await approveOnly(page, "src-a/gamma");
+    await check(page);
+    await source(page, "src-a").getByRole("link", { name: "Review update" }).click();
+    await expect(page.getByTestId("changed")).toContainText("New skill, needs review");
+    await markReviewed(page, "alpha");
+    await expect(page.locator("main")).toContainText("name collision");
+    await expect(page.locator("main")).toContainText("own/alpha");
+    await expect(page.getByRole("link", { name: "Rename one of them" })).toHaveAttribute("href", "#components");
+    await expect(dock(page)).toContainText("Something in your config stands in the way.");
+    await expect(apply(page)).toBeDisabled();
     expect(dotcrate.read("dotcrate.lock")).toContain("aaaa");
   });
 });
@@ -559,14 +756,12 @@ test.describe("removed component blockers", () => {
   } });
 
   test("override and exclude blockers link to Components", async ({ page }) => {
-    await nav(page, "Sources");
-    await page.getByRole("button", { name: "Check for updates" }).click();
-    await page.getByRole("button", { name: "View changes" }).click();
-    const dialog = page.getByRole("dialog", { name: "Update source" });
-    await expect(dialog).toContainText("overrides it");
-    await expect(dialog).toContainText("exclude list names it");
-    await expect(dialog.getByRole("link", { name: "Edit override" })).toHaveAttribute("href", "#components");
-    await expect(dialog.getByRole("link", { name: "Edit selection" })).toHaveAttribute("href", "#components");
-    await expect(dialog.getByRole("button", { name: "Update source" })).toBeDisabled();
+    await check(page);
+    await source(page, "src-a").getByRole("link", { name: "Review update" }).click();
+    await expect(page.locator("main")).toContainText("overrides it");
+    await expect(page.locator("main")).toContainText("exclude list names it");
+    await expect(page.getByRole("link", { name: "Change the installed name" })).toHaveAttribute("href", "#components");
+    await expect(page.getByRole("link", { name: "Change the selection" })).toHaveAttribute("href", "#components");
+    await expect(apply(page)).toBeDisabled();
   });
 });

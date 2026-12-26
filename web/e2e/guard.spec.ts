@@ -1,13 +1,15 @@
 import { expect, test } from "./dotcrate";
+import { dock, go, notice, openDetails, openSource, row, slot } from "./steps";
 
-// Accessibility and focus invariants across drawers, notices, and tables.
+// Accessibility and focus invariants across drawers, notices, and the list.
 
 test("with a drawer open, Tab reaches the notice's Dismiss", async ({ page }) => {
+  const drawer = await openSource(page, "alpha");
+  await drawer.getByRole("button", { name: "Close" }).click();
   await page.getByRole("button", { name: "Refresh" }).click();
-  await expect(page.getByTestId("notice")).toBeVisible();
-  await page.locator("nav.nav a", { hasText: "Files" }).click();
-  await page.getByRole("button", { name: "Diff" }).first().click();
-  await expect(page.getByRole("dialog").getByRole("button", { name: "Close" })).toBeFocused();
+  await expect(notice(page)).toBeVisible();
+  await page.getByRole("button", { name: "Source", exact: true }).first().click();
+  await expect(drawer.getByRole("button", { name: "Close" })).toBeFocused();
   const dismiss = page.getByRole("button", { name: "Dismiss" });
   let reached = false;
   for (let i = 0; i < 12 && !reached; i++) {
@@ -20,28 +22,42 @@ test("with a drawer open, Tab reaches the notice's Dismiss", async ({ page }) =>
 test("the uninstall confirm button stays red under the pointer", async ({ page }) => {
   await page.getByRole("button", { name: "More actions" }).click();
   await page.getByRole("menuitem", { name: "Uninstall…" }).click();
-  const go = page.getByRole("group", { name: "Confirm uninstall" }).getByRole("button", { name: "Uninstall" });
-  const rest = await go.evaluate((el) => getComputedStyle(el).backgroundColor);
-  await go.hover();
+  const yes = page.getByRole("group", { name: "Confirm uninstall" }).getByRole("button", { name: "Uninstall" });
+  const rest = await yes.evaluate((el) => getComputedStyle(el).backgroundColor);
+  await yes.hover();
   await page.waitForTimeout(300);
-  expect(await go.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(rest);
+  expect(await yes.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(rest);
 });
 
-test("the component name stays in view while the matrix scrolls sideways", async ({ page }) => {
-  await page.setViewportSize({ width: 760, height: 900 });
-  await page.getByRole("button", { name: "Edit destinations" }).click();
-  const box = page.locator(".scroll:has(table.matrix)");
-  await box.evaluate((el) => (el.scrollLeft = el.scrollWidth));
-  const name = page.locator("table.matrix tbody td.name-col").first();
-  const [b, n] = await Promise.all([box.boundingBox(), name.boundingBox()]);
-  expect(n!.x).toBeGreaterThanOrEqual(b!.x - 1);
+test("no window is too narrow for a slot: nothing scrolls sideways, also with a column for every runtime", async ({ page }) => {
+  await page.getByRole("button", { name: "5 more runtimes" }).click();
+  for (const width of [1100, 1024, 760, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const runtime of ["claude", "codex", "pi"]) {
+      const box = slot(page, "alpha", runtime);
+      await expect(box, `${runtime} at ${width} px`).toBeInViewport({ ratio: 1 });
+      // its label is what a finger has to hit
+      const size = (await page.locator("label").filter({ has: box }).boundingBox())!;
+      expect(Math.min(size.width, size.height), `${runtime} at ${width} px`).toBeGreaterThanOrEqual(24);
+    }
+    const wide = await page.evaluate(() => [...document.querySelectorAll("*")].filter((e) => e.scrollWidth > e.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(e).overflowX)).length);
+    expect(wide, `boxes that scroll sideways at ${width} px`).toBe(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), `the page at ${width} px`).toBeLessThanOrEqual(width);
+  }
+});
+
+test("on a phone the runtimes that nothing uses can be shown and put away too", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(slot(page, "alpha", "pi")).toHaveCount(0);
+  await page.getByRole("button", { name: "5 more runtimes" }).click();
+  await expect(slot(page, "alpha", "pi")).toBeVisible();
+  await page.getByRole("button", { name: "Fewer runtimes" }).click();
+  await expect(slot(page, "alpha", "pi")).toHaveCount(0);
 });
 
 test("an open drawer holds the page behind it still", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 500 });
-  await page.locator("nav.nav a", { hasText: "Files" }).click();
-  await page.getByRole("button", { name: "Diff" }).first().click();
-  await expect(page.getByRole("dialog").getByRole("button", { name: "Close" })).toBeFocused();
+  await page.setViewportSize({ width: 1440, height: 400 });
+  await openSource(page, "alpha");
   const y = await page.evaluate(() => window.scrollY);
   await page.keyboard.press("PageDown");
   await page.keyboard.press("PageDown");
@@ -49,23 +65,9 @@ test("an open drawer holds the page behind it still", async ({ page }) => {
   expect(await page.evaluate(() => window.scrollY)).toBe(y);
 });
 
-test("Tab into the next row never leaves its checkbox under the pinned name", async ({ page }) => {
-  await page.setViewportSize({ width: 760, height: 900 });
-  await page.getByRole("button", { name: "Edit destinations" }).click();
-  const rows = page.locator("table.matrix tbody tr");
-  await rows.nth(0).locator("input[type=checkbox]").last().focus();
-  await page.keyboard.press("Tab");
-  await page.keyboard.press("Tab");
-  await page.waitForTimeout(150);
-  const edge = await page.locator("table.matrix thead th.name-col").evaluate((el) => el.getBoundingClientRect().right);
-  const left = await page.evaluate(() => (document.activeElement as HTMLElement).getBoundingClientRect().left);
-  expect(await page.evaluate(() => (document.activeElement as HTMLInputElement).type)).toBe("checkbox");
-  expect(left).toBeGreaterThanOrEqual(edge);
-});
-
 test("the skip link moves focus to the content without scrolling the title away", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 400 });
-  await page.locator("nav.nav a", { hasText: "Files" }).click();
+  await go(page, "Install");
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.getByRole("button", { name: "Skip to content" }).focus();
   await page.keyboard.press("Enter");
@@ -73,22 +75,20 @@ test("the skip link moves focus to the content without scrolling the title away"
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
 });
 
-test("Set says Reset when removing an override, and focus stays in the inspector", async ({ page }) => {
-  await page.getByRole("button", { name: "Edit destinations" }).click();
-  await page.locator("table.matrix tbody button.name").first().click();
-  const inspector = page.getByRole("dialog");
-  const name = inspector.getByLabel("Installed name");
+test("the name field gives a component its own name back, and focus stays in the details", async ({ page }) => {
+  const details = await openDetails(page, "alpha");
+  const name = details.getByLabel("Installed name");
   await name.fill("renamed");
-  await inspector.getByRole("button", { name: "Set", exact: true }).click();
-  const sub = page.locator("table.matrix .sub", { hasText: "originally" });
-  await expect(sub).toHaveCount(1);
-  await expect(page.getByTestId("notice")).toHaveCount(0);
+  await details.getByRole("button", { name: "Rename" }).click();
+  const was = row(page, "skills/own/alpha").getByText("ships as alpha");
+  await expect(was).toBeVisible();
+  await expect(notice(page)).toHaveCount(0);
   await name.fill("");
-  const reset = inspector.getByRole("button", { name: "Reset", exact: true });
-  await reset.click();
-  await expect(sub).toHaveCount(0);
-  await expect(inspector.getByRole("button", { name: "Set", exact: true })).toBeDisabled();
-  await expect.poll(() => inspector.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+  await details.getByRole("button", { name: "Use its own name" }).click();
+  await expect(was).toHaveCount(0);
+  await expect(details.getByRole("button", { name: "Rename" })).toBeDisabled();
+  await page.waitForTimeout(100); // the focus is put back after the next frame
+  expect(await details.evaluate((el) => el.contains(document.activeElement))).toBe(true);
 });
 
 test("More actions menu supports arrow keys and returns focus on Escape", async ({ page }) => {
@@ -106,21 +106,41 @@ test("More actions menu supports arrow keys and returns focus on Escape", async 
   await expect(trigger).toBeFocused();
 });
 
-test("Files tabs support keyboard arrow navigation and expose a tabpanel", async ({ page }) => {
-  await page.locator("nav.nav a", { hasText: "Files" }).click();
-  const issues = page.getByRole("tab", { name: /^Issues/ });
-  const installed = page.getByRole("tab", { name: /^Installed/ });
-  await issues.focus();
+test("the component types are tabs that the arrow keys move between", async ({ page }) => {
+  const all = page.getByRole("tab", { name: /^All/ });
+  const skills = page.getByRole("tab", { name: /^Skills/ });
+  await all.focus();
   await page.keyboard.press("ArrowRight");
-  await expect(installed).toBeFocused();
-  await expect(installed).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByRole("tabpanel")).toBeVisible();
+  await expect(skills).toBeFocused();
+  await expect(skills).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tabpanel", { name: /^Skills/ })).toBeVisible();
 });
 
-test("dark color scheme switches the canvas and grouped surfaces to dark macOS tones", async ({ page }) => {
+test("the dark colour scheme turns the floor and the boards dark blue", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "dark" });
-  const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-  const card = await page.locator(".group-card").first().evaluate((el) => getComputedStyle(el).backgroundColor);
-  expect(bg).toBe("rgb(28, 28, 30)");
-  expect(card).toBe("rgb(44, 44, 46)");
+  const floor = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  const board = await page.locator("tbody td").first().evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(floor).toBe("rgb(7, 20, 34)");
+  expect(board).toBe("rgb(14, 33, 54)");
+});
+
+test("a notice that stays covers nothing that cannot be scrolled out from under it", async ({ page, dotcrate }) => {
+  await page.setViewportSize({ width: 390, height: 440 });
+  dotcrate.write("install.yml", "runtimes: {}\n");
+  await slot(page, "beta", "claude").click();
+  const alert = page.getByRole("alert");
+  await expect(alert).toContainText("Manifest changed on disk");
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  const [last, over] = await Promise.all([slot(page, "beta", "claude").boundingBox(), alert.boundingBox()]);
+  expect(last!.y + last!.height).toBeLessThanOrEqual(over!.y);
+});
+
+test("the next step stands at the foot of every screen", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  for (const at of ["components", "sources", "runtimes", "install", "install/checks", "install/files", "add"]) {
+    await page.evaluate((h) => (location.hash = `#${h}`), at);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    const box = (await dock(page).boundingBox())!;
+    expect(box.y + box.height, at).toBe(720);
+  }
 });

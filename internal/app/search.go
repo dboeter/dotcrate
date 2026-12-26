@@ -141,8 +141,7 @@ type searcher struct {
 	lim   searchLimits
 	out   SearchView
 
-	config *os.Root // the config directory, resolved
-	real   string   // its path
+	*configRoot
 
 	bytes, entries, matches int       // used so far
 	deadline                time.Time // of the text matches
@@ -164,13 +163,10 @@ func (sc *searcher) run(repo string, overrides map[string]string) error {
 			return err
 		}
 	}
-	if sc.real, err = filepath.EvalSymlinks(repo); err != nil {
+	if sc.configRoot, err = openConfig(repo); err != nil {
 		return err
 	}
-	if sc.config, err = os.OpenRoot(sc.real); err != nil {
-		return err
-	}
-	defer func() { _ = sc.config.Close() }()
+	defer sc.close()
 
 	hits := make([]SearchHit, len(resolved))
 	described := make([]int, len(resolved)) // the line of each description match
@@ -264,21 +260,42 @@ func (sc *searcher) skip(err error) {
 	*n++
 }
 
+// configRoot opens components inside one config directory, for a reader
+// that must not leave it.
+type configRoot struct {
+	dir  *os.Root // the config directory, resolved
+	real string   // its path
+}
+
+func openConfig(repo string) (*configRoot, error) {
+	real, err := filepath.EvalSymlinks(repo)
+	if err != nil {
+		return nil, err
+	}
+	dir, err := os.OpenRoot(real)
+	if err != nil {
+		return nil, err
+	}
+	return &configRoot{dir: dir, real: real}, nil
+}
+
+func (r *configRoot) close() { _ = r.dir.Close() }
+
 // open opens the component's root. A type directory may be a link inside
 // the config (skills/ in a dotfiles setup); one that leads out of it is
 // refused, as Session.File refuses its files. os.Root then keeps every
 // later read inside, also when a directory is replaced by a link
 // meanwhile.
-func (sc *searcher) open(c components.Component) (*target, error) {
+func (r *configRoot) open(c components.Component) (*target, error) {
 	parent, err := filepath.EvalSymlinks(filepath.Dir(c.Path))
 	if err != nil {
 		return nil, err
 	}
-	rel, err := filepath.Rel(sc.real, parent)
+	rel, err := filepath.Rel(r.real, parent)
 	if err != nil || !filepath.IsLocal(rel) {
 		return nil, errOutside
 	}
-	in, err := sc.config.OpenRoot(rel)
+	in, err := r.dir.OpenRoot(rel)
 	if err != nil {
 		return nil, err
 	}
@@ -336,25 +353,36 @@ func openAs(root *os.Root, name string, typ os.FileMode) (*os.File, os.FileInfo,
 	return f, want, nil
 }
 
-// describe matches the component's description. It reads only the head
-// of the main file; the text pass reports a file it cannot read.
-func (sc *searcher) describe(t *target) (SearchMatch, bool) {
+// description reads the component's description from the first head bytes
+// of its main file, and returns those bytes with it. The description can
+// run over several lines: Text holds it as one. ok is false when the file
+// has none or cannot be read.
+func (t *target) description(head int) (d components.Description, data []byte, ok bool) {
 	f, _, err := openAs(t.root, t.main, 0)
 	if err != nil {
-		return SearchMatch{}, false
+		return d, nil, false
 	}
 	defer func() { _ = f.Close() }()
-	data, err := io.ReadAll(io.LimitReader(f, int64(sc.lim.head)))
+	data, err = io.ReadAll(io.LimitReader(f, int64(head)))
 	if err != nil || bytes.IndexByte(data, 0) >= 0 {
-		return SearchMatch{}, false
+		return d, nil, false
 	}
-	d, ok := components.DescriptionOf(data)
+	if d, ok = components.DescriptionOf(data); !ok {
+		return d, nil, false
+	}
+	d.Text = strings.Join(strings.Fields(d.Text), " ")
+	return d, data, true
+}
+
+// describe matches the component's description. The text pass reports a
+// file it cannot read.
+func (sc *searcher) describe(t *target) (SearchMatch, bool) {
+	d, data, ok := t.description(sc.lim.head)
 	if !ok {
 		return SearchMatch{}, false
 	}
-	// A description can run over several lines: match it as one, then
-	// name the line that holds the match, or the key's when none does.
-	text := strings.Join(strings.Fields(d.Text), " ")
+	// name the line that holds the match, or the key's when none does
+	text := d.Text
 	loc := sc.match.re.FindStringIndex(text)
 	if loc == nil {
 		return SearchMatch{}, false

@@ -208,7 +208,7 @@ func TestBackgroundColourPicksThePalette(t *testing.T) {
 	t.Cleanup(func() { setTheme(true) })
 	h := drive(t, newFake(), 140, 40)
 	h.press("3", "j")                // a verdict row: its detail pane is cached
-	lightAccent := "38;2;27;108;128" // #1b6c80, the GUI's accent
+	lightAccent := "38;2;27;108;128" // #1b6c80, the accent on a light ground
 	if strings.Contains(h.m.render(), lightAccent) {
 		t.Fatal("the dark default already draws the light accent")
 	}

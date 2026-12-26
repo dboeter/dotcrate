@@ -67,19 +67,20 @@ export function resumeNotice(): void {
 }
 
 /** Runs an action and reports failures; an error never escapes. */
-export async function act<T>(what: string, fn: () => Promise<T>, done?: string, failed?: () => void, action?: NoticeAction): Promise<T | undefined> {
+export async function act<T>(what: string, fn: () => Promise<T>, done?: string, failed?: (err: unknown) => void, action?: NoticeAction): Promise<T | undefined> {
   try {
     const r = await fn();
     if (done) say(done, false, action ?? null);
     return r;
   } catch (err) {
     say(`${what} failed: ${describe(err)}`, true);
-    failed?.();
+    failed?.(err);
     return undefined;
   }
 }
 
-function describe(err: unknown): string {
+/** A failure in words a person can act on. */
+export function describe(err: unknown): string {
   if (!(err instanceof ApiError)) return String(err);
   switch (err.code) {
     case "busy":

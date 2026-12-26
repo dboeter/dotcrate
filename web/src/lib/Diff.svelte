@@ -1,165 +1,203 @@
 <script lang="ts">
-  import { scrollable } from "./scrollable";
-  import type { FileDiff, FileChange } from "../api/types";
-  import type { SvelteSet } from "svelte/reactivity";
+  import { untrack } from "svelte";
+  import { SvelteSet } from "svelte/reactivity";
+  import type { DiffLine, FileDiff } from "../api/types";
+  import { countsOf, spansOf } from "./difflines";
   import Icon from "./Icon.svelte";
+  import { Folds } from "./reading.svelte";
 
-  // One file diff per entry, as FileDiff.Unified shows it (gui.md, Frontend): a CRLF
-  // line is marked, and so is a last line without an ending, so a change
-  // of line ending alone is visible. A side with a SHA-256 shows its
-  // size and hash, whatever `binary` says.
-  // `from` and `to`, when set, name the two sides compared, above the files
-  // `collapsed`, when set, makes each file with lines collapsible: it holds
-  // the paths whose lines are hidden. The path, change and sizes stay, so
-  // a collapsed file still says what changed.
-  let { files, empty = "No differences.", from, to, collapsed }: { files: FileDiff[]; empty?: string; from?: string; to?: string; collapsed?: SvelteSet<string> } = $props();
+  // The files of a comparison, open for reading. A new or removed file
+  // shows as its own text; a changed one with a few lines around each
+  // change. What is folded says how much it holds. A CRLF line is marked,
+  // and so is a last line without an ending, so a change of line ending
+  // alone is visible. A side with a SHA-256 shows its size and hash,
+  // whatever `binary` says. `from` and `to` name the two sides, and `bare`
+  // leaves out the names of the files, for a caller that shows them. A
+  // review brings its own `folds`, to say how many files are closed.
+  let { files, empty = "No differences.", from, to, bare = false, folds }: {
+    files: FileDiff[]; empty?: string; from?: string; to?: string; bare?: boolean; folds?: Folds;
+  } = $props();
 
-  function toggle(path: string) {
-    if (!collapsed) return;
-    if (collapsed.has(path)) collapsed.delete(path);
-    else collapsed.add(path);
+  const fold = $derived(folds ?? new Folds(files));
+  /** The runs of unchanged lines a person opened, by file and place. */
+  const opened = $derived.by(() => {
+    void files;
+    return untrack(() => new SvelteSet<string>());
+  });
+
+  function summary(f: FileDiff): string {
+    const { added, removed } = countsOf(f);
+    if (f.change === "added") return f.lines.length ? `new file, ${added} ${added === 1 ? "line" : "lines"}` : "new file";
+    if (f.change === "removed") return f.lines.length ? `removed, ${removed} ${removed === 1 ? "line" : "lines"}` : "removed";
+    if (f.change === "unchanged") return "no change";
+    return f.lines.length ? `+${added} −${removed}` : "changed";
   }
-
-  const tone: Record<FileChange, string> = { added: "positive", removed: "negative", changed: "accent", unchanged: "" };
 </script>
 
+{#snippet row(l: DiffLine, whole: boolean)}
+  <div class="line" class:add={l.op === "+" && !whole} class:del={l.op === "-" && !whole}>
+    {#if !whole}<span class="n num">{l.oldLine || ""}</span>{/if}<span class="n num">{(whole ? l.newLine || l.oldLine : l.newLine) || ""}</span>{#if !whole}<span class="op">{l.op}</span>{/if}<span class="text">{l.text}{#if l.eol === "crlf"}<span class="eol" title="CRLF line ending">&#x240d;</span>{/if}</span>
+  </div>
+  {#if l.eol === "none"}<p class="nonl">\ No newline at end of file</p>{/if}
+{/snippet}
+
 {#if from !== undefined || to !== undefined}
-  <p class="muted compared line-scroll" use:scrollable={"Compared files"}>old: <span class="t mono">{from || "(nothing)"}</span> · new: <span class="t mono">{to || "(nothing)"}</span></p>
+  <p class="steel small t">From {from || "nothing"} to {to || "nothing"}.</p>
 {/if}
-{#if files.length === 0}
-  <div class="empty">{empty}</div>
-{/if}
+{#if files.length === 0}<p class="steel">{empty}</p>{/if}
 <div class="files">
-{#each files as f, i (i)}
-  {@const shut = collapsed?.has(f.path) ?? false}
-  <section class="file" use:scrollable={`Diff of ${f.path}`}>
-    <div class="head">
-      {#if collapsed && f.lines.length > 0}
-        <button class="text small toggle" class:shut aria-expanded={!shut} aria-label={f.path} title={shut ? "Expand" : "Collapse"} onclick={() => toggle(f.path)}><Icon name="chevron" /></button>
+  {#each files as f, i (i)}
+    {@const shut = fold.shut.has(f.path)}
+    {@const whole = f.change === "added" || f.change === "removed"}
+    <section class="file" data-testid="file" aria-label={f.path}>
+      {#if bare}{:else if f.lines.length}
+        <button class="top" aria-expanded={!shut} onclick={() => fold.flip(f.path)}>
+          <span class="turn" class:shut><Icon name="chevron" /></span><span class="mono t path">{f.path}</span><span class="sum {f.change}">{summary(f)}</span>
+        </button>
+      {:else}
+        <div class="top"><span class="mono t path">{f.path}</span><span class="sum {f.change}">{summary(f)}</span></div>
       {/if}
-      <span class="t mono name" use:scrollable={`File ${f.path}`}>{f.path}</span>
-      <span class="pill {tone[f.change]}">{f.change}</span>
-    </div>
-    {#if f.oldSha256}
-      <div class="mono sum">old: <span class="t">{f.oldSize} bytes, SHA-256 {f.oldSha256}</span></div>
-    {/if}
-    {#if f.newSha256}
-      <div class="mono sum">new: <span class="t">{f.newSize} bytes, SHA-256 {f.newSha256}</span></div>
-    {/if}
-    {#if f.lines.length > 0 && !shut}
-      <div class="lines mono">
-        {#each f.lines as l, j (j)}
-          <div class="line" class:add={l.op === "+"} class:del={l.op === "-"}>
-            <span class="ln num">{l.oldLine || ""}</span><span class="ln num">{l.newLine || ""}</span><span class="t">{l.op}{l.text}</span>{#if l.eol === "crlf"}<span class="eol" title="CRLF line ending">&#x240d;</span>{/if}
-          </div>
-          {#if l.eol === "none"}
-            <div class="line nonl"><span class="ln"></span><span class="ln"></span><span class="t">\ No newline at end of file</span></div>
+      {#if f.oldSha256}<p class="mono t side">old: {f.oldSize} bytes, SHA-256 {f.oldSha256}</p>{/if}
+      {#if f.newSha256}<p class="mono t side">new: {f.newSize} bytes, SHA-256 {f.newSha256}</p>{/if}
+      {#if f.lines.length && !shut}
+        <div class="lines mono">
+          {#if whole}
+            {#each f.lines as l, j (j)}{@render row(l, true)}{/each}
+          {:else}
+            {#each spansOf(f.lines) as span, j (j)}
+              {#if span.folded && !opened.has(`${i}/${j}`)}
+                <button class="gap" onclick={() => opened.add(`${i}/${j}`)}>Show {span.lines.length} unchanged lines</button>
+              {:else}
+                {#each span.lines as l, k (k)}{@render row(l, false)}{/each}
+              {/if}
+            {/each}
           {/if}
-        {/each}
-      </div>
-    {/if}
-  </section>
-{/each}
+        </div>
+      {/if}
+    </section>
+  {/each}
 </div>
 
 <style>
-  /* one line that scrolls, never wraps, on a phone too */
-  .compared {
-    white-space: nowrap;
-    overflow-x: auto;
-  }
-  .file {
-    border: 1px solid var(--border);
-    border-radius: var(--radius-card);
-    background: var(--surface);
-    overflow: auto;
-  }
-  /* the files are one block, so a parent grid's gap does not add to theirs */
   .files {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
+    gap: 14px;
   }
   .files:empty {
     display: none;
   }
-  .head {
+  .file {
+    border-radius: var(--round);
+    background: var(--board);
+    outline: 1px solid var(--seam);
+  }
+  /* the name of the file stays in sight while its lines go by */
+  .top,
+  button.top:hover:not(:disabled) {
+    position: sticky;
+    top: var(--stick, 0px);
+    z-index: 1;
+    width: 100%;
+    min-height: 36px;
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 8px 12px;
-    background: var(--raised);
-    border-bottom: 1px solid var(--border);
-    position: sticky;
-    left: 0;
+    justify-content: flex-start;
+    gap: 9px;
+    padding: 5px 12px;
+    border: none;
+    border-bottom: 1px solid var(--seam);
+    border-radius: var(--round) var(--round) 0 0;
+    background: var(--inset);
+    text-align: left;
   }
-  .name {
-    font-weight: 500;
-    min-width: 0;
-    overflow-x: auto;
-    padding: 2px 8px 2px 6px;
-    margin: -2px 0 -2px -6px;
-    scrollbar-width: thin;
-  }
-  .head .pill {
+  .turn {
     flex: none;
+    transition: transform 120ms ease-out;
   }
-  /* the pill keeps the right edge: the name takes the space between */
-  .head .name {
-    flex: 1;
-  }
-  .toggle {
-    flex: none;
-    padding: 2px;
-    margin: -2px 0 -2px -4px;
-  }
-  .toggle.shut :global(.icon) {
+  .turn.shut {
     transform: rotate(-90deg);
   }
-  /* label and value stay on one line, and the rule runs the full width
-     when the file scrolls sideways */
+  .path {
+    flex: 1;
+    min-width: 0;
+    font-weight: 500;
+  }
   .sum {
+    flex: none;
+    font-size: var(--small);
+    font-weight: 400;
+    color: var(--steel);
+  }
+  .sum.removed {
+    color: var(--bad);
+  }
+  .side {
     padding: 6px 12px;
-    border-bottom: 1px solid var(--rule);
-    color: var(--muted);
-    white-space: nowrap;
-    min-width: max-content;
+    border-bottom: 1px solid var(--seam);
+    color: var(--steel);
   }
   .lines {
-    padding: 4px 0;
-    line-height: 20px;
-    min-width: max-content;
+    padding: 6px 0;
+    line-height: 19px;
   }
   .line {
     display: flex;
     padding-right: 12px;
   }
-  .ln {
-    display: inline-block;
+  .n,
+  .op {
     flex: none;
-    width: 3.5em;
-    padding-right: 8px;
+    width: 4.2em;
+    padding-right: 1em;
     text-align: right;
-    color: var(--muted);
+    color: var(--steel);
     user-select: none;
   }
+  .op {
+    width: 1.5em;
+    padding: 0;
+    text-align: left;
+    color: inherit;
+  }
+  .text {
+    flex: 1;
+    min-width: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    tab-size: 4;
+  }
   .add {
-    background: var(--add-bg);
+    background: var(--add);
   }
   .del {
-    background: var(--del-bg);
+    background: var(--del);
   }
-  /* on a phone the diff card meets the sheet edge: keep its header text on the 16px margin */
-  @media (max-width: 600px) {
-    .head,
-    .sum {
-      padding-left: 16px;
-      padding-right: 16px;
-    }
+  .gap {
+    width: 100%;
+    min-height: 26px;
+    margin: 4px 0;
+    padding: 2px 12px;
+    border: none;
+    border-radius: 0;
+    background: var(--inset);
+    color: var(--link);
+    font: 13px / 20px var(--font);
   }
   .eol,
   .nonl {
-    color: var(--warning);
+    color: var(--steel);
+  }
+  .nonl {
+    padding-left: 12px;
+  }
+  @media (max-width: 720px) {
+    .n {
+      width: 3.2em;
+      padding-right: 0.7em;
+    }
+    .line:not(:has(.op)) .n {
+      width: 3.6em;
+    }
   }
 </style>

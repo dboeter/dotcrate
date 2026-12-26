@@ -103,22 +103,22 @@ func TestVetShowsThePartsInOrder(t *testing.T) {
 	}
 }
 
-func TestVetApprovesOnlyAfterTheEndWasOnScreen(t *testing.T) {
+func TestVetApprovesAtAnyTimeAndOnePerView(t *testing.T) {
 	f := vetFake(longView(), shortView())
 	h := driveVet(t, f, 100, 30)
-	h.press("V", "y")
-	if count(f.calls, "Approve id-gamma") != 0 {
-		t.Fatal("y approved before the end was on screen")
-	}
-	h.contains("scroll to the end to approve")
-	h.press("G", "y", "y", "y")
+	h.press("V")
+	h.contains("y approve")
+	h.press("y", "y", "y") // a held key: the view does not move on by itself
 	if n := count(f.calls, "Approve id-gamma"); n != 1 {
-		t.Fatalf("Approve called %d times; want 1", n)
+		t.Fatalf("Approve called %d times at the top of a long view; want 1", n)
+	}
+	if count(f.calls, "Approve id-delta") != 0 {
+		t.Fatal("a held y approved the next component")
 	}
 	h.contains("Review 1 of 2", "Approved; n for the next component")
-	h.press("n", "y") // the short view fits: y works at once
+	h.press("n", "y")
 	if count(f.calls, "Approve id-delta") != 1 {
-		t.Fatalf("y on a view that fits did not approve: %q", f.calls)
+		t.Fatalf("y on the next view did not approve: %q", f.calls)
 	}
 	h.contains("every component this review listed is approved")
 }
@@ -126,17 +126,18 @@ func TestVetApprovesOnlyAfterTheEndWasOnScreen(t *testing.T) {
 func TestVetChangingTheViewStartsItAtTheTop(t *testing.T) {
 	a, b := longView(), longView()
 	b.ID, b.Key = "id-b", "src-a/beta"
-	f := vetFake(a, b)
-	h := driveVet(t, f, 100, 30)
-	h.press("V", "G", "n")
-	if h.m.scroll != 0 {
-		t.Fatalf("n left scroll at %d", h.m.scroll)
+	h := driveVet(t, vetFake(a, b), 100, 30)
+	h.press("V")
+	for _, key := range []string{"n", "p"} {
+		h.press("G")
+		if h.m.scroll == 0 {
+			t.Fatal("G did not scroll")
+		}
+		h.press(key)
+		if h.m.scroll != 0 {
+			t.Fatalf("%s left scroll at %d", key, h.m.scroll)
+		}
 	}
-	h.press("p", "y") // back to a view whose end was seen
-	if count(f.calls, "Approve id-gamma") != 0 {
-		t.Fatal("p kept the end as seen")
-	}
-	h.contains("scroll to the end to approve")
 }
 
 func TestVetEnterDoesNotApprove(t *testing.T) {
@@ -182,10 +183,10 @@ func TestVetDigestChangedReadsTheComponentAgain(t *testing.T) {
 	if h.m.scroll != 0 {
 		t.Fatalf("the new view starts at %d, not its top", h.m.scroll)
 	}
-	h.contains("changed since it was shown", "scroll to the end to approve")
-	h.press("y")
+	h.contains("changed since it was shown", "any other key, then y to approve")
+	h.press("y", "y")
 	if count(f.calls, "Approve id-gamma-2") != 0 {
-		t.Fatal("y approved the new view before its end was on screen")
+		t.Fatal("a y still held down approved files nobody saw")
 	}
 	h.press("G")
 	h.contains(strings.Repeat("b", 20)) // the re-read view replaced the old one
@@ -256,22 +257,17 @@ func TestVetCtrlCWhileReading(t *testing.T) {
 	}
 }
 
-func TestVetResizeCanBringTheEndIntoView(t *testing.T) {
-	f := vetFake(longView())
-	h := driveVet(t, f, 100, 30)
-	h.press("V", "y")
-	h.m.Update(tea.WindowSizeMsg{Width: 100, Height: 200})
-	h.press("y")
-	if count(f.calls, "Approve id-gamma") != 1 {
-		t.Fatalf("y after a resize that shows the end: %q", f.calls)
-	}
-
-	h = driveVet(t, vetFake(longView()), 100, 30)
+func TestVetScrollStopsAtTheLastScreenful(t *testing.T) {
+	h := driveVet(t, vetFake(longView()), 100, 30)
 	h.press("V", "G")
 	atEnd := h.screen()
 	h.press("k")
 	if h.screen() == atEnd {
 		t.Fatal("k after G did not move the view up at once")
+	}
+	h.m.Update(tea.WindowSizeMsg{Width: 100, Height: 200})
+	if h.m.scroll != 0 {
+		t.Fatalf("a window that shows the whole view leaves scroll at %d", h.m.scroll)
 	}
 }
 
@@ -333,7 +329,7 @@ func TestVetMessageKeepsTheHint(t *testing.T) {
 	h := driveVet(t, vetFake(longView()), 100, 30)
 	h.press("V")
 	h.m.say("some message")
-	h.contains("some message", "scroll to the end to approve")
+	h.contains("some message", "y approve")
 }
 
 func TestVetGateBarDropsVettedAfterApproval(t *testing.T) {
@@ -405,6 +401,10 @@ func TestVetDigestChangedReplacesOnlyTheMatchingType(t *testing.T) {
 		t.Fatalf("after the hook view was dropped: %+v, overlay %d", h.m.vet.views, h.m.overlay)
 	}
 	h.press("y")
+	if count(f.calls, "Approve id-delta") != 0 {
+		t.Fatal("a y still held down approved the component that took the place")
+	}
+	h.press("j", "y")
 	f.called(t, "Approve id-delta")
 }
 
@@ -417,22 +417,12 @@ func TestVetUnknownReviewStartsOver(t *testing.T) {
 	if count(f.calls, "Vet ") != 2 || h.m.overlay != ovVet || h.m.vet.views[0].Approved {
 		t.Fatalf("after ErrUnknownReview: calls %q, overlay %d", f.calls, h.m.overlay)
 	}
-}
-
-// On a terminal smaller than the smallest screen dotcrate draws, the last row
-// can be cut off by the terminal itself, so y waits for a bigger window.
-func TestVetNeverSeesTheEndOnATooSmallTerminal(t *testing.T) {
-	for _, size := range [][2]int{{100, 8}, {5, 30}} {
-		f := vetFake(shortView())
-		h := driveVet(t, f, size[0], size[1])
-		h.press("V", "G", "y")
-		if count(f.calls, "Approve id-delta") != 0 {
-			t.Fatalf("%dx%d: y approved on a terminal too small to show the whole screen", size[0], size[1])
-		}
-		h.m.Update(tea.WindowSizeMsg{Width: 100, Height: 60})
-		h.press("y")
-		if count(f.calls, "Approve id-delta") != 1 {
-			t.Fatalf("%dx%d: y did not work after the window grew", size[0], size[1])
-		}
+	h.press("y")
+	if n := count(f.calls, "Approve id-delta"); n != 1 {
+		t.Fatalf("a y still held down approved in the new review: %d calls", n)
+	}
+	h.press("j", "y")
+	if n := count(f.calls, "Approve id-delta"); n != 2 {
+		t.Fatalf("y after another key: %d calls, want 2", n)
 	}
 }

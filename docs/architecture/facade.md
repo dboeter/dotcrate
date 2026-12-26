@@ -30,6 +30,8 @@ flowchart LR
 | Call | Does |
 | --- | --- |
 | `Components`, `Runtimes`, `Records`, `Findings`, `PlanError`, `Status`, `Overrides`, `Sources` | read the derived state; a component reads `included`, `excluded`, `not-selected`, or `unsupported` per runtime; a record carries its renderer; a content finding in a component no runtime selects is marked `Unselected`, since it blocks no install |
+| `Components` (description) | `Description` is the frontmatter's `description` on one line, read from the first 64 KiB of the preview file on every rescan, with the readers `Search` uses, so a link is not followed and a FIFO does not block. It is empty when the file has none or cannot be read: the content gates report that file |
+| `Status` (attribution) | a verdict carries the component, the type and the runtime of the record that planned its destination. No record plans a `STALE` one, so it has no `Owner`, `Origin` or `Component`. Its `Runtime`, `Type` and `Installed` come from the path ([known locations](planning.md#known-locations)), and `ComponentID` is the one component that has that name now, or empty when there is none or more than one. `Edited` marks a `DRIFTED` file that somebody edited in its runtime, and `Adoptable` one whose edit `Adopt` takes: the plan did not move, the file comes from an own component, and its renderer can be reversed |
 | `Components` (approval) | each component also carries its identity `ID` (`<type>/<origin>/<name>`, unique where `origin/name` is not), `Selected`, and for the files in the config now `Vendored`, `Source`, `Pins` (of the `sources.yml` entry that provides it, since the entries of one source can differ), `Digest` and `Approval`: `own`, `approved`, `needs-review` or `refused` (with `Refused`). The digests and the ledger are read under the lock on every rescan and after an approval, never by the view. `Update` is `available` or `reviewed` while a staged update changes the component |
 | `PlanDigest` | a fingerprint of the complete install plan: every record, the bytes it places (a merge or seed by its source file), and every status verdict; empty when the plan does not compose |
 | `RunInstall(ctx, digest, progress)` | `RunProgress("install")` that refuses with `ErrPlanChanged`, after the fetch and checks and before the approval gate and any runtime mutation, when the plan it would apply has another `PlanDigest` than `digest` (an empty digest installs as `RunProgress` does) |
@@ -753,7 +755,7 @@ new sentinel is not in it.
 - `internal/app/app_test.go`: staging, save, conflict, refusal, run,
   diff, backup, and snapshot behaviour against a hermetic config.
 - `internal/app/adopt_test.go`: adopt (plain and renamed), its
-  refusals, and `File`'s boundary.
+  refusals, that `Adoptable` foretells both, and `File`'s boundary.
 - `internal/app/search_test.go`, `search_bench_test.go`: what a search
   reads, its limits, and fresh results after edits, adds and updates.
 - `internal/app/restore_test.go`: restore, then adopt the restored file.

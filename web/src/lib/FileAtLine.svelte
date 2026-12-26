@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { showInBox } from "./inview";
   import { aroundLine, markParts } from "./library";
   import Marked from "./Marked.svelte";
 
@@ -10,21 +11,19 @@
   // line break, or a file that changed since the search
   const found = $derived(markParts(cut.line, query).some((p) => p.match));
 
-  function bringIntoView(node: HTMLElement) {
-    (node.querySelector("mark") ?? node).scrollIntoView({ block: "center", inline: "nearest" });
-  }
+  const bringIntoView = (node: HTMLElement) => showInBox(node.querySelector("mark") ?? node);
 </script>
 
-<p class="muted">{found ? `The match is on line ${line}.` : `The match is at line ${line}.`}</p>
-<pre class="preview">{cut.before}<span class="hit-line" data-testid="matching-line" use:bringIntoView><Marked text={cut.line} {query} /></span>{cut.after}</pre>
+<p class="steel small">{found ? `The match is on line ${line}.` : `The match is at line ${line}.`}</p>
+<pre>{cut.before}<span class="hit" data-testid="matching-line" use:bringIntoView><Marked text={cut.line} {query} /></span>{cut.after}</pre>
 
 <style>
-  .preview {
-    font-size: 12.5px;
+  pre {
+    width: 100%;
     line-height: 19px;
   }
-  .hit-line {
-    background: var(--active);
-    box-shadow: -3px 0 0 var(--accent);
+  .hit {
+    background: var(--load-wash);
+    box-shadow: -4px 0 0 var(--load-edge);
   }
 </style>

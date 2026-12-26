@@ -1,0 +1,44 @@
+package adapters
+
+import (
+	"path/filepath"
+	"testing"
+
+	"github.com/dboeter/dotcrate/internal/components"
+)
+
+// Every destination of every runtime leads back to that runtime, and a
+// component's file to the name it was installed under.
+func TestPlaceOfFindsEveryDestination(t *testing.T) {
+	home := t.TempDir()
+	for _, rt := range Runtimes() {
+		for _, l := range rt.Locations(home) {
+			if l.Unsupported != "" {
+				if p, ok := PlaceOf(home, l.Path); ok {
+					t.Errorf("%s: %s is not managed, got %+v", rt.Name, l.Path, p)
+				}
+				continue
+			}
+			want, path := Place{Runtime: rt.Name}, l.Path
+			if l.Directory() {
+				base := l.EntryBase("some-name")
+				_, file, _ := l.EntryName(base)
+				path = filepath.Join(l.Path, base, filepath.FromSlash(file))
+				want.Name = "some-name"
+				for _, typ := range components.Types {
+					if locationKinds[typ] == l.Kind {
+						want.Type = typ
+					}
+				}
+			}
+			if got, ok := PlaceOf(home, path); !ok || got != want {
+				t.Errorf("PlaceOf(%s) = %+v, %v, want %+v", path, got, ok, want)
+			}
+		}
+	}
+	for _, path := range []string{filepath.Join(home, "notes.md"), filepath.Join(home, ".claude"), home} {
+		if p, ok := PlaceOf(home, path); ok {
+			t.Errorf("PlaceOf(%s) = %+v, want none", path, p)
+		}
+	}
+}

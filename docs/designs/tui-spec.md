@@ -328,8 +328,7 @@ its own.
 ### 6. TUI layout and state machine
 
 The Bubble Tea root model `tui.Model` is a single state machine with five
-top-level tabs switched by number keys `1` through `5`, in the GUI's sidebar
-order, so a number names the same screen in both interfaces. `Tab` and
+top-level tabs switched by number keys `1` through `5`. `Tab` and
 `Shift+Tab` move focus between the panes of the current tab. A persistent
 top bar shows the config directory, a `● unsaved: <file>` badge when staged
 manifests differ from disk, and the repo lock state; the tab bar carries
@@ -790,10 +789,11 @@ keeps the one-line summary until the next action.
 **Vet.** `V` on any tab, or from the run log after install refused an
 unapproved vendored component, opens one review per component, full width,
 in `dotcrate vet`'s order. Rows wrap and are never cut; a continuation row starts
-with `↪`. `y` approves only after the last row has been on screen since the
-view was shown, never on `Enter`, and does not move on by itself; `n` and `p`
-change view, each starting at its top again. Without a terminal the review
-shows but cannot approve, and the footer says why.
+with `↪`. `y` approves at any time, never on `Enter`, and does not move on by
+itself; `n` and `p` change view, each starting at its top again. When the files
+changed since the view was shown, the new ones take their place, and `y` there
+waits for another key first. Without a terminal the review shows but cannot
+approve, and the footer says why.
 
 ```text
   Vet 1 of 2: demo-owner-productivity/teach (skills)

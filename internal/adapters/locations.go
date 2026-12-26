@@ -142,6 +142,51 @@ func (l Location) EntryBase(name string) string {
 	return strings.Replace(dir, "*", name, 1)
 }
 
+// Place is what a destination is to the runtime that reads it. Name is
+// the installed name of the component it belongs to, of type Type; both
+// are empty for a file of the runtime itself, such as its settings.
+type Place struct {
+	Runtime string
+	Type    components.Type
+	Name    string
+}
+
+// PlaceOf returns the place of a destination under home. ok is false for
+// a path no runtime reads. It decides by the path alone, so it also
+// answers for a file no plan has any more.
+func PlaceOf(home, path string) (p Place, ok bool) {
+	for _, rt := range Runtimes() {
+		for _, l := range rt.Locations(home) {
+			if l.Unsupported != "" {
+				continue
+			}
+			if !l.Directory() {
+				if path == l.Path {
+					return Place{Runtime: rt.Name}, true
+				}
+				continue
+			}
+			rel, inside := strings.CutPrefix(path, l.Path+string(filepath.Separator))
+			if !inside {
+				continue
+			}
+			base, _, _ := strings.Cut(rel, string(filepath.Separator))
+			name, _, _ := l.EntryName(base)
+			return Place{Runtime: rt.Name, Type: typeOfKind(l.Kind), Name: name}, true
+		}
+	}
+	return Place{}, false
+}
+
+func typeOfKind(kind LocationKind) components.Type {
+	for t, k := range locationKinds {
+		if k == kind {
+			return t
+		}
+	}
+	return ""
+}
+
 // ConfigLocation is where a config keeps its own components of type t,
 // in the form every import ends in.
 func ConfigLocation(repoRoot string, t components.Type) Location {

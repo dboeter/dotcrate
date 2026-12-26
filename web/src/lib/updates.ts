@@ -1,6 +1,7 @@
 import type { Client } from "../api/client";
 import type { Ref, Source } from "../api/types";
 import { act, say } from "./notice.svelte";
+import { href, parseRoute } from "./route";
 import { plural } from "./session";
 
 export async function checkUpdates(client: Client, source?: Source) {
@@ -21,7 +22,8 @@ export async function checkUpdates(client: Client, source?: Source) {
     if (failed) parts.push(`${plural(failed, "source check")} failed.`);
     if (available) parts.push(`${plural(available, "source update")} available. Your config is unchanged.`);
     if (postponed) parts.push(`${plural(postponed, "update")} still postponed.`);
-    say(parts.join(" ") || "Sources are up to date.", failed > 0, { label: "View sources", run: () => { location.hash = "#sources"; } });
+    const there = parseRoute(location.hash).screen === "sources";
+    say(parts.join(" ") || "Sources are up to date.", failed > 0, there ? null : { label: "See sources", run: () => { location.hash = href("sources"); } });
   });
 }
 

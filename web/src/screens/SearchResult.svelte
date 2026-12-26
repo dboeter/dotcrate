@@ -5,8 +5,8 @@
   import { plural } from "../lib/session";
   import NameNotes from "./NameNotes.svelte";
 
-  // What a search adds to a component's row: where the component comes
-  // from, which names it shares, and the places that match.
+  // What a search adds under a component: where it comes from, which
+  // names it shares, and the places that match.
   let { component, names, namesKnown, hit, query, onopen }: {
     component: Component;
     names: SameNames;
@@ -23,85 +23,63 @@
   // a name match needs no line of its own: the row shows both names
   const places = $derived(hit?.matches.filter((m) => m.path) ?? []);
   const shown = $derived(all ? places : places.slice(0, few));
+  const pins = $derived(component.pins.map((p) => p.slice(0, 12)).join(", "));
 </script>
 
 <div class="result">
-  <p class="source muted">
-    {#if component.vendored}
-      Vendored from <span class="t">{component.source || component.origin}</span>,
-      {#if component.pins.length}pinned at {#each component.pins as pin, i (pin)}{i ? ", " : ""}<span class="mono t" title={pin}>{pin.slice(0, 12)}</span>{/each}{:else}<span class="warning">not pinned</span>{/if}
-    {:else}
-      Own component
-    {/if}
-  </p>
+  <p class="steel small t" title={component.pins.join(", ")}>{component.vendored ? `Borrowed from ${component.source || component.origin}, ${pins ? `pinned at ${pins}` : "not pinned"}` : "Your own component"}</p>
   <NameNotes {component} {names} {namesKnown} />
   {#if shown.length}
     <ul aria-label={`Matches in ${component.installed.label}`}>
       {#each shown as m, i (i)}
-        <li>
-          <button class="match" title="Open the file at this line" onclick={() => onopen(m)}>
-            <span class="place mono">{m.file}:{m.line}{m.field === "description" ? " · description" : ""}</span>
-            <span class="excerpt"><Marked text={m.excerpt} {query} /></span>
+        <li data-row>
+          <button class="match" data-cell data-col="name" tabindex="-1" title="Open the file at this line" onclick={() => onopen(m)}>
+            <span class="where mono">{m.file}:{m.line}</span>
+            <span class="t"><Marked text={m.excerpt} {query} /></span>
           </button>
         </li>
       {/each}
     </ul>
   {/if}
   {#if places.length > few}
-    <button class="text small" aria-expanded={all} onclick={() => (all = !all)}>
+    <button class="plain small" aria-expanded={all} onclick={() => (all = !all)}>
       {all ? "Show fewer matches" : `Show ${plural(places.length - few, "more match", "more matches")}`}
     </button>
   {/if}
-  {#if hit?.more}<p class="muted">This component has more matches than are listed here.</p>{/if}
+  {#if hit?.more}<p class="steel small">This component has more matches than are listed here.</p>{/if}
 </div>
 
 <style>
   .result {
-    grid-column: 1 / -1;
     display: grid;
-    gap: 6px;
-    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 5px;
     justify-items: start;
   }
-  p {
-    font-size: var(--fs-small);
-  }
-  .source {
-    overflow-wrap: anywhere;
-  }
-  .source .t {
-    white-space: pre-wrap;
-  }
   ul {
-    list-style: none;
+    width: 100%;
     margin: 0;
     padding: 0;
-    width: 100%;
     display: grid;
     gap: 2px;
+    list-style: none;
   }
   .match {
     width: 100%;
-    height: auto;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    justify-content: stretch;
-    justify-items: start;
-    gap: 1px;
-    padding: 5px 9px;
-    border-color: transparent;
-    background: var(--raised);
-    box-shadow: none;
+    min-height: 0;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 0 14px;
+    padding: 4px 9px;
+    border: none;
+    background: var(--inset);
     font-weight: 400;
     text-align: left;
-    white-space: pre-wrap;
+  }
+  .where {
+    line-height: 21px;
+    color: var(--steel);
     overflow-wrap: anywhere;
-  }
-  .place {
-    color: var(--muted);
-    font-size: 12px;
-  }
-  .excerpt {
-    color: var(--text);
   }
 </style>

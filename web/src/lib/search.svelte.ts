@@ -53,8 +53,9 @@ export class LibrarySearch {
     if (query) this.later(query);
   }
 
-  /** Cancels what is still under way. */
+  /** Cancels what is still under way; the same wish then asks again. */
   stop(): void {
+    if (this.pending) this.revision = -1;
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer = null;
     this.request?.abort();

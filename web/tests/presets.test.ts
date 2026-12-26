@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Runtime, State } from "../src/api/types";
 import { state as answer } from "../src/api/golden/state";
-import { listed, presetEffect, reason } from "../src/lib/presets";
+import { listed, presetEffect, presetUse, whySelected } from "../src/lib/presets";
 
 const golden = answer.state;
 const ref = (label: string) => ({ label, ref: `r-${label}` });
@@ -32,10 +32,11 @@ describe("presets", () => {
 
   it("says why a runtime has a component", () => {
     const [claude, , pi] = session.runtimes;
-    expect(reason(session, claude!, "skills")).toBe("preset shared, also used by codex");
-    expect(reason(session, claude!, "agents")).toBe("all agents");
-    expect(reason(session, pi!, "skills")).toBe("its own list");
-    expect(reason(session, pi!, "hooks")).toBe("nothing selected");
+    expect(whySelected(session, claude!, "skills")).toBe("Preset shared selects it, for codex too");
+    expect(whySelected(session, claude!, "agents")).toBe("claude takes all agent definitions");
+    expect(whySelected(session, pi!, "skills")).toBe("Picked by name");
+    expect(presetUse(session, claude!, "skills")).toBe("preset shared, also used by codex");
+    expect(presetUse(session, pi!, "skills")).toBe("");
   });
 
   it("shows what a runtime gains and loses by taking a preset", () => {

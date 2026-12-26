@@ -98,6 +98,20 @@ func (s *Session) Adopt(dest string) (string, error) {
 	return rel, err
 }
 
+// adoptable reports whether Adopt can write an edit of the file that r
+// installs back into the config. What Adopt checks on disk on top of
+// this stays its own refusal.
+func adoptable(r plan.Record) bool {
+	if r.Kind != plan.KindRender || r.From.Origin != components.OriginOwn {
+		return false
+	}
+	switch r.Renderer {
+	case "identity", "skill-name", "agent-name":
+		return true
+	}
+	return false
+}
+
 // resolvesUnder reports whether path, symlinks resolved, lies under
 // the config's dir (resolved too).
 func (s *Session) resolvesUnder(path, dir string) (bool, error) {

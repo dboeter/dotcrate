@@ -13,6 +13,7 @@ export const state: StateResponse = {
         "type": "skills",
         "origin": "own",
         "name": "hello",
+        "description": "Says hello. Use when someone arrives.",
         "key": {
           "label": "own/hello",
           "ref": "b3duL2hlbGxv"
@@ -52,6 +53,7 @@ export const state: StateResponse = {
         "type": "skills",
         "origin": "src-a",
         "name": "x",
+        "description": "",
         "key": {
           "label": "src-a/x",
           "ref": "c3JjLWEveA"
@@ -88,6 +90,7 @@ export const state: StateResponse = {
         "type": "skills",
         "origin": "src-a",
         "name": "y",
+        "description": "",
         "key": {
           "label": "src-a/y",
           "ref": "c3JjLWEveQ"
@@ -122,6 +125,7 @@ export const state: StateResponse = {
         "type": "agents",
         "origin": "src-b",
         "name": "z",
+        "description": "",
         "key": {
           "label": "src-b/z",
           "ref": "c3JjLWIveg"
@@ -317,6 +321,7 @@ export const state: StateResponse = {
       {
         "code": "OK",
         "owner": "claude",
+        "runtime": "claude",
         "destination": {
           "label": "/home/u/.claude/skills/hi/SKILL.md",
           "ref": "L2hvbWUvdS8uY2xhdWRlL3NraWxscy9oaS9TS0lMTC5tZA"
@@ -325,13 +330,17 @@ export const state: StateResponse = {
         "reason": "",
         "action": "",
         "componentId": "skills/own/hello",
+        "type": "skills",
         "origin": "own",
         "component": "hello",
-        "installed": "hi"
+        "installed": "hi",
+        "edited": false,
+        "adoptable": false
       },
       {
         "code": "MISSING",
         "owner": "claude",
+        "runtime": "claude",
         "destination": {
           "label": "/home/u/.claude/skills/hi/notes.md",
           "ref": "L2hvbWUvdS8uY2xhdWRlL3NraWxscy9oaS9ub3Rlcy5tZA"
@@ -340,13 +349,17 @@ export const state: StateResponse = {
         "reason": "",
         "action": "",
         "componentId": "skills/own/hello",
+        "type": "skills",
         "origin": "own",
         "component": "hello",
-        "installed": "hi"
+        "installed": "hi",
+        "edited": false,
+        "adoptable": false
       },
       {
         "code": "DRIFTED",
         "owner": "claude",
+        "runtime": "claude",
         "destination": {
           "label": "/home/u/.claude/agents/scout.md",
           "ref": "L2hvbWUvdS8uY2xhdWRlL2FnZW50cy9zY291dC5tZA"
@@ -355,13 +368,17 @@ export const state: StateResponse = {
         "reason": "",
         "action": "",
         "componentId": "agents/own/scout",
+        "type": "agents",
         "origin": "own",
         "component": "scout",
-        "installed": "scout"
+        "installed": "scout",
+        "edited": true,
+        "adoptable": true
       },
       {
         "code": "STALE",
         "owner": "",
+        "runtime": "claude",
         "destination": {
           "label": "/home/u/.claude/skills/old/SKILL.md",
           "ref": "L2hvbWUvdS8uY2xhdWRlL3NraWxscy9vbGQvU0tJTEwubWQ"
@@ -370,13 +387,17 @@ export const state: StateResponse = {
         "reason": "",
         "action": "release",
         "componentId": "",
+        "type": "skills",
         "origin": "",
         "component": "",
-        "installed": ""
+        "installed": "old",
+        "edited": false,
+        "adoptable": false
       },
       {
         "code": "STALE",
         "owner": "",
+        "runtime": "claude",
         "destination": {
           "label": "/home/u/.claude/skills/unedited/SKILL.md",
           "ref": "L2hvbWUvdS8uY2xhdWRlL3NraWxscy91bmVkaXRlZC9TS0lMTC5tZA"
@@ -385,13 +406,17 @@ export const state: StateResponse = {
         "reason": "",
         "action": "delete",
         "componentId": "",
+        "type": "skills",
         "origin": "",
         "component": "",
-        "installed": ""
+        "installed": "unedited",
+        "edited": false,
+        "adoptable": false
       },
       {
         "code": "STALE",
         "owner": "",
+        "runtime": "claude",
         "destination": {
           "label": "/home/u/.claude/skills/gone/SKILL.md",
           "ref": "L2hvbWUvdS8uY2xhdWRlL3NraWxscy9nb25lL1NLSUxMLm1k"
@@ -400,13 +425,17 @@ export const state: StateResponse = {
         "reason": "",
         "action": "none",
         "componentId": "",
+        "type": "skills",
         "origin": "",
         "component": "",
-        "installed": ""
+        "installed": "gone",
+        "edited": false,
+        "adoptable": false
       },
       {
         "code": "STALE",
         "owner": "",
+        "runtime": "claude",
         "destination": {
           "label": "/home/u/.claude/skills/renamed/SKILL.md",
           "ref": "L2hvbWUvdS8uY2xhdWRlL3NraWxscy9yZW5hbWVkL1NLSUxMLm1k"
@@ -415,28 +444,36 @@ export const state: StateResponse = {
         "reason": "",
         "action": "retire",
         "componentId": "",
+        "type": "skills",
         "origin": "",
         "component": "",
-        "installed": ""
+        "installed": "renamed",
+        "edited": false,
+        "adoptable": false
       },
       {
         "code": "STALE",
         "owner": "",
+        "runtime": "claude",
         "destination": {
-          "label": "/home/u/.claude/skills/linked/SKILL.md",
-          "ref": "L2hvbWUvdS8uY2xhdWRlL3NraWxscy9saW5rZWQvU0tJTEwubWQ"
+          "label": "/home/u/.claude/hooks/linked/HOOK.md",
+          "ref": "L2hvbWUvdS8uY2xhdWRlL2hvb2tzL2xpbmtlZC9IT09LLm1k"
         },
         "key": "",
         "reason": "",
         "action": "release-other",
         "componentId": "",
+        "type": "hooks",
         "origin": "",
         "component": "",
-        "installed": ""
+        "installed": "linked",
+        "edited": false,
+        "adoptable": false
       },
       {
         "code": "STALE",
         "owner": "",
+        "runtime": "claude",
         "destination": {
           "label": "/home/u/.claude/skills/locked/SKILL.md",
           "ref": "L2hvbWUvdS8uY2xhdWRlL3NraWxscy9sb2NrZWQvU0tJTEwubWQ"
@@ -445,13 +482,17 @@ export const state: StateResponse = {
         "reason": "",
         "action": "refuse",
         "componentId": "",
+        "type": "skills",
         "origin": "",
         "component": "",
-        "installed": ""
+        "installed": "locked",
+        "edited": false,
+        "adoptable": false
       },
       {
         "code": "INVALID",
         "owner": "claude",
+        "runtime": "claude",
         "destination": {
           "label": "/home/u/.claude/settings.json",
           "ref": "L2hvbWUvdS8uY2xhdWRlL3NldHRpbmdzLmpzb24"
@@ -460,9 +501,12 @@ export const state: StateResponse = {
         "reason": "not an object\nfix the file",
         "action": "",
         "componentId": "",
+        "type": "",
         "origin": "",
         "component": "",
-        "installed": ""
+        "installed": "",
+        "edited": false,
+        "adoptable": false
       }
     ],
     "overrides": [

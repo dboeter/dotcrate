@@ -74,6 +74,24 @@ describe("LibrarySearch", () => {
     expect(c.calls).toHaveLength(1);
   });
 
+  test("a search stopped before its answer is asked again by the same wish; an answered one is not", async () => {
+    const c = new Manual();
+    const s = new LibrarySearch(c);
+    s.want("needle", 1);
+    await rest();
+    s.stop();
+    s.want("needle", 1);
+    await rest();
+    expect(c.calls).toHaveLength(2);
+    c.calls[1]!.resolve(answer("needle"));
+    await rest();
+    s.stop();
+    s.want("needle", 1);
+    await rest();
+    expect(c.calls).toHaveLength(2);
+    expect(s.result?.query).toBe("needle");
+  });
+
   test("a new revision searches again and keeps the old answer on screen meanwhile", async () => {
     const c = new Manual();
     const s = new LibrarySearch(c);
@@ -148,7 +166,7 @@ describe("client.search", () => {
 });
 
 const component = (type: string, origin: string, name: string, installed = name): Component => ({
-  id: `${type}/${origin}/${name}`, type, origin, name, installed: { label: installed, ref: btoa(installed) },
+  id: `${type}/${origin}/${name}`, type, origin, name, description: "", installed: { label: installed, ref: btoa(installed) },
   key: { label: `${origin}/${name}`, ref: "" }, preview: { label: "", ref: "" }, vendored: origin !== "own",
   source: origin === "own" ? "" : origin, pins: [], approval: "own", refused: "", digest: "", selected: false, update: "", runtimes: {}, tags: [], tagId: { label: "", ref: "" },
 });
