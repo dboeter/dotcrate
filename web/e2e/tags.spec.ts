@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./dotcrate";
-import { openDetails, row, rows } from "./steps";
+import { openDetails, row, rows, secondTab } from "./steps";
 
 // Tags on the Components screen (docs/architecture/gui.md, Tags): they
 // find components and change nothing else.
@@ -120,15 +120,10 @@ test.describe("with tags that change elsewhere", () => {
     expect(dotcrate.read("tags.yml")).toContain("skills/own/alpha: [by-hand, x, y]");
   });
 
-  test("a save in another tab is not overwritten", async ({ page, dotcrate, context }) => {
+  test("a save in another tab is not overwritten", async ({ page, dotcrate }) => {
     const { field, save, details } = await open(page);
     await field.fill("x, mine");
-    const other = await context.newPage();
-    const key = await page.evaluate(() => JSON.stringify(Object.entries(sessionStorage)));
-    await other.addInitScript((entries) => {
-      for (const [k, v] of JSON.parse(entries) as [string, string][]) sessionStorage.setItem(k, v);
-    }, key);
-    await other.goto(page.url());
+    const other = await secondTab(page);
     const there = await open(other);
     await there.field.fill("x, theirs");
     await there.save.click();

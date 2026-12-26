@@ -134,6 +134,8 @@ describe("what the next install does", () => {
       ),
     ).toBe(5);
     expect(count(verdict("STALE", "", "", "", { destination: ref("/old/a.md"), action: "delete" }), verdict("STALE", "", "", "", { destination: ref("/old/b.md"), action: "delete" }))).toBe(1);
+    // what stops the install is in the list too
+    expect(count(verdict("INVALID", "claude", "a", "SKILL.md"), verdict("INVALID", "codex", "a", "SKILL.md"))).toBe(1);
     // alone, the index is the one thing to install
     expect(count(verdict("DRIFTED", "shared", "", "skill-index.txt", { runtime: "" }))).toBe(1);
     expect(count()).toBe(0);

@@ -21,7 +21,7 @@
   let { client, view, session, source, wanted }: { client: Client; view: View; session: State; source: string; wanted: string } = $props();
 
   const shell = useShell();
-  const update = $derived(session.updates.find((u) => u.id && u.source.ref === source) ?? null);
+  const update = $derived(session.updates.find((u) => u.id && !u.postponed && u.source.ref === source) ?? null);
   const busy = $derived(!!view.job || view.startingJob);
   const readable = (c: UpdateComponent) => c.change !== "removed";
   const open = $derived(update?.components.filter((c) => c.approval === "needs-review") ?? []);

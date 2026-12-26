@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import type { JobsResponse } from "../src/api/types";
 import { expect, test } from "./dotcrate";
-import { approve, approveOnly, change, check, dock, go, install, installShown, markReviewed, notice, openDetails, row, rows, slot, source, waits } from "./steps";
+import { approve, approveOnly, change, check, dock, go, install, installShown, markReviewed, notice, openDetails, row, rows, secondTab, slot, source, waits } from "./steps";
 
 const gamma = "upstream/src-a/skills/gamma";
 
@@ -104,6 +104,14 @@ test.describe("review", () => {
     await dock(page).getByRole("button", { name: "Reload the review" }).click();
     await expect(page.getByTestId("review")).toContainText("src-a/gamma");
     await approve(page, "src-a/gamma");
+  });
+
+  test("a review of what the config no longer selects says so, and a reload reads the config again", async ({ page, dotcrate }) => {
+    dotcrate.write("install.yml", "runtimes:\n  claude:\n    skills: []\n");
+    await dock(page).getByRole("link", { name: "Review 1" }).click();
+    await expect(page.getByText("The review could not be loaded: your config changed after this page read it")).toBeVisible();
+    await dock(page).getByRole("button", { name: "Reload the review" }).click();
+    await expect(page.getByRole("heading", { name: "Nothing to review" })).toBeVisible();
   });
 
   test("a component that can never be approved can still be reviewed to read the refusal", async ({ page, dotcrate }) => {
@@ -359,6 +367,24 @@ test.describe("browse and add", () => {
     await page.getByRole("link", { name: "Add a repository" }).first().click();
     await expect(page.getByRole("heading", { name: "Add from a repository" })).toBeVisible();
     await expect(page.getByText("a skill from the remote")).toHaveCount(0);
+  });
+
+  test("what an add would do is asked again after another tab changed the config", async ({ page, dotcrate }) => {
+    await go(page, "Sources");
+    await page.getByRole("link", { name: "Add a repository" }).first().click();
+    await page.getByLabel("Git URL").fill(dotcrate.remote);
+    await page.getByRole("button", { name: "Browse" }).click();
+    await expect(page.getByText("a skill from the remote")).toBeVisible();
+    const other = await secondTab(page);
+    await go(other, "Components");
+    const box = slot(other, "beta", "claude");
+    const was = await box.isChecked();
+    await box.click();
+    await expect(box).toBeChecked({ checked: !was });
+
+    await page.getByRole("checkbox", { name: "pick skills/b" }).check();
+    await expect(page.getByTestId("plan")).toHaveText(/^1 component picked: creates source /);
+    await expect(dock(page).getByRole("button", { name: "Add 1 component" })).toBeEnabled();
   });
 });
 

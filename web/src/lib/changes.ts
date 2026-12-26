@@ -179,12 +179,14 @@ export const stopping = (changes: Change[]): number => changes.flatMap((c) => c.
 function tally(changes: Change[]) {
   const effects = new Map<string, Change["effect"]>();
   for (const c of changes) {
-    if (!c.type || (c.effect !== "add" && c.effect !== "change" && c.effect !== "remove")) continue;
+    if (!c.type || c.effect === "keep" || c.effect === "gone") continue;
+    // the collision gate allows a type only one component of a name, so there is no plan with two
     const id = `${c.type}\n${c.name}`;
     effects.set(id, (effects.get(id) ?? c.effect) === c.effect ? c.effect : "change");
   }
   const components = (effect: Change["effect"]) => [...effects.values()].filter((e) => e === effect).length;
   return {
+    components: effects.size,
     added: components("add"),
     changed: components("change"),
     removed: components("remove"),
@@ -195,10 +197,10 @@ function tally(changes: Change[]) {
   };
 }
 
-/** How many changes there are, as the sentence adds them up. */
+/** How many changes there are, as the sentence adds them up, with those that stop the install. */
 export function countOf(changes: Change[]): number {
   const t = tally(changes);
-  const n = t.added + t.changed + t.removed + t.kept + t.own + (t.strays ? 1 : 0);
+  const n = t.components + t.kept + t.own + (t.strays ? 1 : 0);
   return n || (t.index ? 1 : 0);
 }
 

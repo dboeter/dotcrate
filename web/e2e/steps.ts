@@ -40,6 +40,17 @@ export async function approve(page: Page, key: string): Promise<void> {
   await expect(notice(page)).toContainText(`Approved ${key}.`);
 }
 
+/** Opens what a page shows in a second tab, as a person does with its address. */
+export async function secondTab(page: Page): Promise<Page> {
+  const other = await page.context().newPage();
+  const key = await page.evaluate(() => JSON.stringify(Object.entries(sessionStorage)));
+  await other.addInitScript((entries) => {
+    for (const [k, v] of JSON.parse(entries) as [string, string][]) sessionStorage.setItem(k, v);
+  }, key);
+  await other.goto(page.url());
+  return other;
+}
+
 /** Opens the review from the next step and approves the only component in it. */
 export async function approveOnly(page: Page, key: string): Promise<void> {
   await go(page, "Components");

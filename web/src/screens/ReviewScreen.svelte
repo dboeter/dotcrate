@@ -51,6 +51,8 @@
     await act("Load the review", () => client.vet(needsReview(c) ? undefined : c.key), undefined, (err) => (failure = describe(err)));
     const result = client.finished.vet;
     if (result?.error && result !== before) failure = result.error.message;
+    // the server reads the config on disk: it can be deselected there, or approved from a terminal
+    else if (!failure && !review) failure = "your config changed after this page read it";
   }
   $effect(() => {
     if (!current || review || view.job || view.startingJob || !view.ready || asked === key) return;

@@ -37,8 +37,8 @@
   const free = $derived(shown.filter(pickable));
   const paths = $derived(candidates.filter((c) => picked.includes(c.path.ref)).map((c) => c.path));
 
-  // --- what an add would do, asked again whenever the picks or the name change ---
-  const inputs = $derived(JSON.stringify([browse?.id ?? "", draft.name.trim(), picked]));
+  // --- what an add would do, asked again whenever the picks, the name or the config change, and when the server is back ---
+  const inputs = $derived(JSON.stringify([browse?.id ?? "", draft.name.trim(), picked, view.shown, view.offline]));
   let answer = $state.raw<{ inputs: string; lines: AddLine[]; error: string } | null>(null);
   const plan = $derived(answer?.inputs === inputs ? answer : null);
   $effect(() => {

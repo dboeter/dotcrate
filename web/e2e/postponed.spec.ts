@@ -119,6 +119,9 @@ test("a postponed update changes nothing, survives a restart and is checked agai
   await go(page, "Components");
   await expect(row(page, "skills/src-a/gamma")).toBeVisible();
   await expect(page.getByRole("link", { name: "Review update" })).toHaveCount(0);
+  // nor does the address it had
+  await page.evaluate((at) => (location.hash = at), `#update/${Buffer.from("src-a").toString("base64url")}`);
+  await expect(page.getByText("No update is waiting for this source.")).toBeVisible();
 
   // resuming approves nothing: the review starts from the beginning
   await go(page, "Sources");
