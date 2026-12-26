@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Client } from "../api/client";
   import type { DiffResponse, PlanRecord, Ref, State, Verdict } from "../api/types";
-  import { effectOf, outcome, shortName } from "../lib/changes";
+  import { effectOf, outcome, placeOf, shortName, titleOf, type Place } from "../lib/changes";
   import Diff from "../lib/Diff.svelte";
   import Drawer from "../lib/Drawer.svelte";
   import { packsOf, recordFinder } from "../lib/files";
@@ -17,14 +17,28 @@
   let { client, view, session, runtime }: { client: Client; view: View; session: State; runtime: string } = $props();
 
   const prefixes = $derived(shortPaths(session));
-  // the skill index belongs to no runtime, and comes last
-  const owners = $derived([...new Set(session.status.map((v) => v.runtime))].sort((a, b) => Number(!a) - Number(!b)));
+  const owners = $derived([...new Set(session.status.map((v) => v.runtime))]);
   const only = $derived(owners.includes(runtime) ? runtime : "");
   let query = $state("");
   const typed = $derived(query.trim().toLowerCase());
   const shown = $derived(
     session.status.filter((v) => (!only || v.runtime === only) && (!typed || pathHas(v.destination.label, typed, prefixes) || v.installed.toLowerCase().includes(typed))),
   );
+
+  const rank: Record<Place, number> = { runtime: 0, elsewhere: 1, index: 2 };
+  const sections = $derived.by(() => {
+    const out: { title: string; place: Place; files: Verdict[] }[] = [];
+    for (const v of shown) {
+      const place = placeOf(v);
+      const title = titleOf(place, v.runtime);
+      const section = out.find((s) => s.title === title);
+      if (section) section.files.push(v);
+      else out.push({ title, place, files: [v] });
+    }
+    return out.sort((a, b) => rank[a.place] - rank[b.place]);
+  });
+  /** The files that belong to no component. */
+  const loose: Record<Place, string> = { runtime: "Instructions and settings", elsewhere: "Left by an earlier install", index: "The index" };
 
   const recordOf = $derived(recordFinder(session));
 
@@ -61,14 +75,13 @@
     <span class="steel num">{shown.length === session.status.length ? plural(shown.length, "entry", "entries") : `${shown.length} of ${session.status.length} entries`}</span>
   </div>
 
-  {#each owners.filter((o) => shown.some((v) => v.runtime === o)) as owner (owner)}
-    {@const here = shown.filter((v) => v.runtime === owner)}
-    <section class="board pad" aria-label={owner || "Skill index"}>
-      <h2 class:stencil={owner}>{owner || "DotCrate's own skill index"}</h2>
-      {#each packsOf(here) as pack (pack.id)}
+  {#each sections as { title, place, files } (title)}
+    <section class="board pad" aria-label={title}>
+      <h2 class:stencil={place === "runtime"}>{title}</h2>
+      {#each packsOf(files) as pack (pack.id)}
         <details use:openWhen={!!typed || !pack.type}>
           <summary>
-            <span class="t name">{pack.name || (owner ? "Instructions and settings" : "The index")}</span>
+            <span class="t name">{pack.name || loose[place]}</span>
             <span class="steel small">{pack.type ? `${typeName(pack.type)}, ` : ""}{plural(pack.files.length, "file")}</span>
             {#if differ(pack.files)}<span class="differs small">{differ(pack.files)} not as planned</span>{/if}
           </summary>
@@ -85,7 +98,7 @@
                 </span>
                 <span class="do">
                   {#if effectOf(v) && effectOf(v) !== "blocked"}<button class="plain small" onclick={() => compare(v.destination)}>Compare</button>{/if}
-                  {#if r && owner}<button class="plain small" onclick={() => showSource(r.source)}>Source</button>{/if}
+                  {#if r && place === "runtime"}<button class="plain small" onclick={() => showSource(r.source)}>Source</button>{/if}
                   <button class="plain small" onclick={() => (backups = v.destination)}>Backups</button>
                 </span>
               </li>

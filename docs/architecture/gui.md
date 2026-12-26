@@ -419,7 +419,9 @@ runtime selects stays in the checks and blocks nothing.
   component, with its source, comparison and backups. A filter and the
   address (`#install/files/claude`) narrow it.
 
-`outcome` in `changes.ts` words each verdict by its `action`, so an edited
+A file that no runtime reads stands apart (`placeOf`): DotCrate's own skill
+index, or a file that an earlier install put where no runtime looks now, shown
+with its whole path. `outcome` words each verdict by its `action`, so an edited
 file reads as one that stays, not as a removal. The view keeps the digest of
 the plan it showed. When the plan changes under it, **Install** gives way to
 **Show the new plan**. The server compares the digest again under the config

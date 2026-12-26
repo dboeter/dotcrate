@@ -24,19 +24,37 @@ export function effectOf(v: Verdict): Effect | "" {
   }
 }
 
+/**
+ * Who reads a file: a runtime; DotCrate itself, which keeps an index of the
+ * skills; or nobody any more, when only an earlier install knew the place.
+ */
+export type Place = "runtime" | "index" | "elsewhere";
+
+/** What the files of a place stand under: the name of the runtime, or what they are. */
+export function titleOf(place: Place, runtime: string): string {
+  return { runtime, index: "DotCrate's own skill index", elsewhere: "Files outside your runtimes" }[place];
+}
+
+export function placeOf(v: Verdict): Place {
+  if (v.runtime) return "runtime";
+  // the plan has one file without a runtime; an old index has only its name to go by
+  return v.code !== "STALE" || /[\\/]skill-index\.txt$/.test(v.destination.label) ? "index" : "elsewhere";
+}
+
 export interface FileEffect {
   verdict: Verdict;
   effect: Effect;
 }
 
-/** What install does on one runtime with one component, or with one file of the runtime itself. */
+/** What install does on one runtime with one component, or with one file of the runtime itself. The files elsewhere are one change. */
 export interface Change {
   key: string;
-  /** Empty for DotCrate's own skill index. */
+  place: Place;
+  /** Empty in any other place than a runtime. */
   runtime: string;
   /** Empty for a file no component decides. */
   type: ComponentType | "";
-  /** The installed name of the component, else the name of the file. */
+  /** The installed name of the component, else the name of the file; empty for the files elsewhere. */
   name: string;
   /** Empty when the config no longer has the component. */
   componentId: string;
@@ -77,6 +95,8 @@ export function outcome(v: Verdict): string {
 }
 
 function groupKey(v: Verdict): string {
+  // nothing says which of these belong together
+  if (placeOf(v) === "elsewhere") return "elsewhere";
   return JSON.stringify(v.installed ? [v.runtime, v.type, v.installed] : [v.runtime, v.destination.ref]);
 }
 
@@ -114,20 +134,21 @@ export function changesOf(s: State): Change[] {
     });
     const first = all[0];
     if (!files.length || !first) continue;
+    const place = placeOf(first);
     out.push({
       key,
+      place,
       runtime: first.runtime,
       type: first.installed ? first.type : "",
-      name: first.installed || baseName(first.destination.label),
+      name: place === "elsewhere" ? "" : first.installed || baseName(first.destination.label),
       componentId: all.find((v) => v.componentId)?.componentId ?? "",
       effect: overall(all, files),
       files,
     });
   }
-  if (!s.components.some((c) => c.selected) && out.every((c) => !c.runtime)) return [];
+  if (!s.components.some((c) => c.selected) && out.every((c) => c.place === "index")) return [];
   const order = s.runtimes.map((r) => r.name);
-  // the skill index follows the components, so it comes last
-  const rank = (c: Change) => (c.runtime ? order.indexOf(c.runtime) : order.length);
+  const rank = (c: Change) => ({ runtime: order.indexOf(c.runtime), elsewhere: order.length, index: order.length + 1 })[c.place];
   return out.sort((a, b) => rank(a) - rank(b));
 }
 
@@ -158,9 +179,11 @@ export function sentence(changes: Change[]): string {
   say("removes", count("remove"), "component", "components");
   const own = changes.filter((c) => !c.type && c.runtime && c.effect !== "gone").length;
   if (own) parts.push(`updates ${plural(own, "runtime file")}`);
+  const strays = changes.flatMap((c) => (c.place === "elsewhere" ? c.files : [])).filter((f) => f.effect === "remove").length;
+  if (strays) parts.push(`removes ${plural(strays, "file")} outside your runtimes`);
   if (parts.length) return `The next install ${parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0]}.`;
   const kept = count("keep");
   if (kept) return `The next install stops managing ${plural(kept, "edited copy", "edited copies")}, which ${kept === 1 ? "stays" : "stay"}.`;
-  if (changes.some((c) => !c.runtime && c.effect !== "gone")) return "The next install updates DotCrate's own skill index.";
+  if (changes.some((c) => c.place === "index" && c.effect !== "gone")) return "The next install updates DotCrate's own skill index.";
   return changes.length ? "The next install only tidies its records." : "";
 }

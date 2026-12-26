@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "./dotcrate";
 import { approveOnly, change, changesOn, check, dock, go, install, installShown, notice, rows, source } from "./steps";
@@ -44,6 +44,29 @@ test.describe("a plan over two runtimes", () => {
     expect(installed(".claude/skills/gone/SKILL.md")).toBe(false);
     expect(installed(".codex/skills/alpha/SKILL.md")).toBe(true);
     expect(readFileSync(join(dotcrate.home, ".codex/skills/beta/SKILL.md"), "utf8")).toContain("changed");
+  });
+
+  test("a file where no runtime looks any more has a place of its own, with its whole path", async ({ page, dotcrate }) => {
+    // as if an earlier version had installed gone somewhere else
+    dotcrate.cli("install");
+    const at = (rel: string) => join(dotcrate.home, rel);
+    mkdirSync(at(".claude/former"));
+    renameSync(at(".claude/skills/gone"), at(".claude/former/gone"));
+    const record = at(".dotcrate/state.json");
+    writeFileSync(record, readFileSync(record, "utf8").replaceAll("/.claude/skills/gone/", "/.claude/former/gone/"));
+    await page.getByRole("button", { name: "Refresh" }).click();
+
+    await expect(dock(page)).toContainText("The next install adds 1 component and removes 1 file outside your runtimes.");
+    await go(page, "Install");
+    const outside = changesOn(page, "Files outside your runtimes");
+    await expect(outside).toContainText("~/.claude/former/gone/SKILL.md");
+    await expect(outside).toContainText("Comes out");
+    await page.getByRole("link", { name: /^All files/ }).click();
+    await expect(page.getByRole("region", { name: "Files outside your runtimes" })).toContainText("~/.claude/former/gone/SKILL.md");
+
+    await install(page);
+    expect(existsSync(at(".claude/former/gone/SKILL.md"))).toBe(false);
+    expect(existsSync(at(".claude/skills/gone/SKILL.md"))).toBe(true);
   });
 
   test("an edited file that is deselected stays, and the preview says so", async ({ page, dotcrate }) => {

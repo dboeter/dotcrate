@@ -164,12 +164,14 @@ type FindingView struct {
 //
 // No record plans a STALE destination, so it has no Owner, Origin or
 // Component. The path alone says whose it was: Runtime reads it, and a
-// component's file has the Type and the Installed name it had there.
+// component's file has the Type and the Installed name it had there. A
+// path no runtime reads has none of these: an older version, or another
+// home directory, put a file there.
 // ComponentID is then the component that has this name now, and empty
 // when the config has none or several.
 type VerdictView struct {
 	Code, Owner, Destination     string
-	Runtime                      string      // the runtime that reads the destination, empty for DotCrate's own skill index
+	Runtime                      string      // the runtime that reads the destination, empty when none does, as for DotCrate's own skill index
 	Key, Reason                  string      // owned path of a settings file; why it is INVALID
 	Action                       core.Action // what install does with a STALE one, else empty
 	ComponentID                  string      // "<type>/<origin>/<name>", empty for a destination no component decides

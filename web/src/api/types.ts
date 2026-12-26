@@ -205,7 +205,7 @@ export interface Finding {
 export interface Verdict {
   code: VerdictCode;
   owner: string;
-  /** The runtime that reads the destination; empty for DotCrate's own skill index. */
+  /** The runtime that reads the destination; empty for DotCrate's own skill index, and for a STALE one where no runtime looks now. */
   runtime: string;
   destination: Ref;
   key: string;

@@ -115,6 +115,29 @@ describe("what the next install does", () => {
   });
 });
 
+describe("files no runtime reads", () => {
+  const stray = (path: string, action: Verdict["action"], key = "") => verdict("STALE", "", "", "", { destination: ref(path), action, key });
+  const index = verdict("DRIFTED", "shared", "", "skill-index.txt", { runtime: "" });
+  const strays = [stray("/old/.claude/skills/a/SKILL.md", "delete"), stray("/old/.claude/CLAUDE.md", "delete"), stray("/old/.claude/settings.json", "release", "/model")];
+
+  it("are one change of their own, not a part of DotCrate's index", () => {
+    const all = changesOf(session([index, ...strays, verdict("MISSING", "claude", "a", "SKILL.md")]));
+    expect(all.map((c) => [c.place, c.runtime, c.effect, c.files.length])).toEqual([
+      ["runtime", "claude", "add", 1],
+      ["elsewhere", "", "remove", 3],
+      ["index", "", "change", 1],
+    ]);
+    expect(sentence(all)).toBe("The next install adds 1 component and removes 2 files outside your runtimes.");
+  });
+
+  it("are a reason to install when nothing is selected, which the index alone is not", () => {
+    const idle = answer.state.components.map((c) => ({ ...c, selected: false }));
+    const oldIndex = stray("/home/u/.dotcrate/skill-index.txt", "delete");
+    expect(changesOf(session([oldIndex], { components: idle }))).toEqual([]);
+    expect(changesOf(session([oldIndex, ...strays], { components: idle })).map((c) => c.place)).toEqual(["elsewhere", "index"]);
+  });
+});
+
 describe("the grid", () => {
   const component = (name: string, runtimes: Component["runtimes"]): Component => ({ ...answer.state.components[0]!, id: `skills/own/${name}`, name, installed: ref(name), runtimes });
 

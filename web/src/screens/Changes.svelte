@@ -1,13 +1,14 @@
 <script lang="ts">
   import type { Client } from "../api/client";
   import type { DiffResponse, Ref, Runtime, State, Verdict } from "../api/types";
-  import { byOutcome, outcome, shortName, type Change, type FileEffect } from "../lib/changes";
+  import { byOutcome, outcome, shortName, titleOf, type Change, type FileEffect, type Place } from "../lib/changes";
   import Diff from "../lib/Diff.svelte";
   import type { LibraryView } from "../lib/libraryview.svelte";
   import { act, say } from "../lib/notice.svelte";
+  import Path from "../lib/Path.svelte";
   import { presetUse } from "../lib/presets";
   import { href } from "../lib/route";
-  import { capital, needsReview, plural, typeName, typesOf } from "../lib/session";
+  import { capital, needsReview, plural, shortPaths, typeName, typesOf } from "../lib/session";
   import { regainFocus } from "../lib/trap";
   import type { View } from "../lib/view";
 
@@ -29,24 +30,28 @@
   };
 
   interface Group {
-    runtime: string;
+    /** The runtime, or what the files are when no runtime reads them. */
+    title: string;
+    place: Place;
     rt: Runtime | undefined;
     rows: Change[];
     /** New components by type, when there are so many that a row for each says nothing more. */
     fresh: { name: string; changes: Change[] }[];
-    /** Files the runtime no longer has, of which install only drops the record. */
+    /** Files that are not there any more, of which install only drops the record. */
     gone: number;
   }
   const order: Change["effect"][] = ["blocked", "change", "remove", "keep", "add"];
   const groups = $derived.by<Group[]>(() => {
     const types = typesOf(session);
-    return [...new Set(changes.map((c) => c.runtime))].map((runtime) => {
-      const here = changes.filter((c) => c.runtime === runtime);
+    const under = (c: Change) => titleOf(c.place, c.runtime);
+    return [...new Set(changes.map(under))].map((title) => {
+      const here = changes.filter((c) => under(c) === title);
       const added = here.filter((c) => c.type && c.effect === "add");
       const fresh = added.length > 6 ? added : [];
       return {
-        runtime,
-        rt: session.runtimes.find((r) => r.name === runtime),
+        title,
+        place: here[0]?.place ?? "runtime",
+        rt: session.runtimes.find((r) => r.name === title),
         rows: here.filter((c) => !fresh.includes(c) && c.effect !== "gone").sort((a, b) => order.indexOf(a.effect) - order.indexOf(b.effect)),
         fresh: types
           .map((t) => ({ t, changes: fresh.filter((c) => c.type === t) }))
@@ -65,6 +70,7 @@
   const adoptable = (v: Verdict) => v.code === "DRIFTED" && !v.key && v.origin === "own";
   const canAdopt = $derived(session.status.some(adoptable));
   const same = $derived(session.status.filter((v) => v.code === "OK").length);
+  const prefixes = $derived(shortPaths(session));
 
   function details(c: Change) {
     library.open = c.componentId;
@@ -98,9 +104,9 @@
   {@const v = f.verdict}
   <li data-testid="entry">
     <div class="row">
-      {#if c.type}<span class="mono t">{shortName(v.destination.label, c.name)}</span>{/if}
+      {#if c.type}<span class="mono t">{shortName(v.destination.label, c.name)}</span>{:else if !c.name}<Path label={v.destination.label} {prefixes} />{/if}
       {#if v.key}<span class="mono t">{`key ${v.key}`}</span>{/if}
-      <span class="steel small t" class:bad={f.effect === "blocked"}>{c.type || v.key ? outcome(v) : capital(outcome(v))}</span>
+      <span class="steel small t" class:bad={f.effect === "blocked"}>{c.name && !c.type && !v.key ? capital(outcome(v)) : outcome(v)}</span>
       {#if f.effect !== "blocked" && f.effect !== "gone"}<button class="compact" aria-expanded={shown?.of === idOf(v)} onclick={() => compare(v)}>Compare</button>{/if}
       {#if adoptable(v)}<button class="compact" disabled={!!view.job} onclick={() => adopt(v.destination)}>Adopt</button>{/if}
     </div>
@@ -116,11 +122,12 @@
   <p class="steel intro">Did you edit an installed file yourself? Adopt copies it back into your config, so the next install keeps your edit.</p>
 {/if}
 
-{#each groups as g (g.runtime)}
-  <section class="board pad" aria-label={g.runtime || "Skill index"} data-testid="runtime-changes">
+{#each groups as g (g.title)}
+  <section class="board pad" aria-label={g.title} data-testid="runtime-changes">
     <header>
-      <h2 class:stencil={g.runtime}>{g.runtime || "DotCrate's own skill index"}</h2>
-      {#if g.rt && !g.rt.installed}<span class="steel small">There is no {g.runtime} folder in your home directory yet.</span>{/if}
+      <h2 class:stencil={g.place === "runtime"}>{g.title}</h2>
+      {#if g.place === "elsewhere"}<span class="steel small">DotCrate installed them earlier, where no runtime looks now.</span>{/if}
+      {#if g.rt && !g.rt.installed}<span class="steel small">There is no {g.title} folder in your home directory yet.</span>{/if}
       {#if g.rt?.lists.skills?.preset}<span class="steel small">Skills: {presetUse(session, g.rt, "skills")}</span>{/if}
     </header>
 
@@ -131,11 +138,13 @@
             <span class="crate {c.effect}" aria-hidden="true"></span>
             <span class="verb" class:bad={c.effect === "blocked"}>{verbs[c.effect]}</span>
             <div class="what">
-              <p>
-                {@render name(c)}
-                {#if c.type}<span class="steel small">{typeName(c.type)}</span>{/if}
-                {#if waits(c)}<a class="small" href={href("review", c.componentId)}>Needs your review first</a>{/if}
-              </p>
+              {#if c.name}
+                <p>
+                  {@render name(c)}
+                  {#if c.type}<span class="steel small">{typeName(c.type)}</span>{/if}
+                  {#if waits(c)}<a class="small" href={href("review", c.componentId)}>Needs your review first</a>{/if}
+                </p>
+              {/if}
               <ul class="files">
                 {#each byOutcome(c.files) as run (run.text)}
                   {#if run.files.length > 4 || (c.type && c.effect === "add")}
@@ -174,7 +183,7 @@
       </div>
     {/each}
 
-    {#if g.gone}<p class="steel small">{plural(g.gone, "file")} {g.gone === 1 ? "is" : "are"} already gone from the runtime. Install only drops the record.</p>{/if}
+    {#if g.gone}<p class="steel small">{plural(g.gone, "file")} {g.gone === 1 ? "is" : "are"} already gone. Install only drops the record.</p>{/if}
   </section>
 {/each}
 
@@ -233,6 +242,10 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 8px;
     padding: 5px 0 0;
+  }
+  /* without a name above them, the files start on the line of the word */
+  .files:first-child > li:first-child {
+    padding-top: 0;
   }
   .files .row {
     gap: 4px 12px;
