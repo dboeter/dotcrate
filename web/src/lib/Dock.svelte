@@ -30,7 +30,7 @@
   const focusOnShow = (node: HTMLElement) => node.focus();
 </script>
 
-<section class="dock navy" aria-label="Next step" use:height>
+<section class="dock navy" aria-label="Next step" tabindex="-1" use:height>
   <div class="inner">
     {#if view.closing}
       <p class="say bad">dotcrate-ui is stopping. Start it again to continue.</p>
@@ -83,6 +83,9 @@
     bottom: 0;
     z-index: 15;
     margin-top: auto;
+  }
+  .dock:focus {
+    outline: none;
   }
   .inner {
     display: flex;

@@ -2,6 +2,7 @@
   import type { Client } from "../api/client";
   import type { HistoryEntry, HistoryResponse, Revision, State } from "../api/types";
   import Drawer from "../lib/Drawer.svelte";
+  import { openWhen } from "../lib/fold";
   import { entryTitle, samePins, shortPins, when } from "../lib/history";
   import { href } from "../lib/route";
   import { plural } from "../lib/session";
@@ -70,7 +71,7 @@
           {#if e.note}<p class="t">Your reason: {e.note}</p>{/if}
           {#if e.error}<p class="bad t">{e.error}</p>{/if}
           {#if e.components.length}
-            <details open={e.components.length < 6}>
+            <details use:openWhen={e.components.length < 6}>
               <summary class="small">{plural(e.components.length, "component")}</summary>
               <ul>
                 {#each e.components as c (c.id)}

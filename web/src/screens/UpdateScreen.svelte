@@ -4,6 +4,7 @@
   import Dock from "../lib/Dock.svelte";
   import { readOn } from "../lib/ending";
   import { samePins } from "../lib/history";
+  import { tellsMore } from "../lib/jobs";
   import { act, say } from "../lib/notice.svelte";
   import { listed } from "../lib/presets";
   import { href } from "../lib/route";
@@ -68,7 +69,7 @@
         window.scrollTo(0, 0);
       }
     } else asked = "";
-    regainFocus();
+    regainFocus(document.querySelector<HTMLElement>(".dock"));
   }
 
   let note = $state("");
@@ -98,8 +99,9 @@
     const missing = result.report?.unrecorded ? ` The source history could not record this${reason ? ` or your reason: “${reason}”` : ""}.` : "";
     const report = { label: "View report", run: () => shell.openReport() };
     if (result.error) {
-      say(result.error.message + missing, true, result.report ? report : null);
-      if (result.report) shell.openReport();
+      const more = tellsMore(result.report);
+      say(result.error.message + missing, true, more ? report : null);
+      if (more) shell.openReport();
       return;
     }
     location.hash = href("components");

@@ -36,9 +36,9 @@ export function ruleOf(list: List | undefined): string {
   return list.names.length ? `${list.names.length} picked` : "none";
 }
 
-/** The runtimes worth a column, and those that are neither on this machine nor used by the config. */
-export function shownRuntimes(s: State): { shown: Runtime[]; idle: Runtime[] } {
-  const used = (r: Runtime) => r.installed || s.components.some((c) => c.runtimes[r.name] === "included");
+/** The runtimes worth a column, and those that are neither on this machine nor used by the config. `kept` names more that have one. */
+export function shownRuntimes(s: State, kept: string[] = []): { shown: Runtime[]; idle: Runtime[] } {
+  const used = (r: Runtime) => r.installed || kept.includes(r.name) || s.components.some((c) => c.runtimes[r.name] === "included");
   const shown = s.runtimes.filter(used);
   if (!shown.length) return { shown: s.runtimes, idle: [] };
   return { shown, idle: s.runtimes.filter((r) => !used(r)) };

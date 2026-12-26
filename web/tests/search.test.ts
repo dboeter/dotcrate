@@ -74,6 +74,24 @@ describe("LibrarySearch", () => {
     expect(c.calls).toHaveLength(1);
   });
 
+  test("a search stopped before its answer is asked again by the same wish; an answered one is not", async () => {
+    const c = new Manual();
+    const s = new LibrarySearch(c);
+    s.want("needle", 1);
+    await rest();
+    s.stop();
+    s.want("needle", 1);
+    await rest();
+    expect(c.calls).toHaveLength(2);
+    c.calls[1]!.resolve(answer("needle"));
+    await rest();
+    s.stop();
+    s.want("needle", 1);
+    await rest();
+    expect(c.calls).toHaveLength(2);
+    expect(s.result?.query).toBe("needle");
+  });
+
   test("a new revision searches again and keeps the old answer on screen meanwhile", async () => {
     const c = new Manual();
     const s = new LibrarySearch(c);

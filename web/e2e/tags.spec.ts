@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./dotcrate";
+import { openDetails, row, rows } from "./steps";
 
 // Tags on the Components screen (docs/architecture/gui.md, Tags): they
 // find components and change nothing else.
@@ -12,8 +13,7 @@ const files = {
   "install.yml": "# kept\nruntimes:\n  claude:\n    skills: [alpha, beta]\n",
 };
 
-const rows = (page: Page) => page.locator("ul.library > li");
-const names = (page: Page) => rows(page).locator(".identity .name");
+const names = (page: Page) => rows(page).locator("[data-name]");
 const filter = (page: Page) => page.getByRole("combobox", { name: "Tag", exact: true });
 /** The plan and the components without their tags, from the answer that act causes. */
 async function decided(page: Page, path: string, act: () => Promise<void>): Promise<string> {
@@ -31,26 +31,23 @@ test.describe("without tags", () => {
     await expect(filter(page)).toHaveCount(0);
     const before = dotcrate.read("install.yml");
 
-    await page.getByRole("button", { name: "alpha", exact: true }).click();
-    const details = page.getByRole("dialog", { name: "alpha" });
+    const details = await openDetails(page, "alpha");
     const save = details.getByRole("button", { name: "Save tags" });
     await expect(save).toBeDisabled();
     await details.getByRole("textbox", { name: "Tags" }).fill("Writing, drafts");
     await save.click();
     await expect(details.getByRole("textbox", { name: "Tags" })).toHaveValue("drafts, writing");
     await expect(save).toBeDisabled();
-    await page.keyboard.press("Escape");
-    await expect(rows(page).first()).toContainText("Tags: drafts, writing");
+    await expect(row(page, "skills/own/alpha").locator(".tag")).toHaveText(["drafts", "writing"]);
     expect(dotcrate.read("tags.yml")).toContain("skills/own/alpha: [drafts, writing]");
     expect(dotcrate.read("install.yml")).toBe(before);
 
     // a tag in use is one click for the next component
-    await page.getByRole("button", { name: "beta", exact: true }).click();
-    const next = page.getByRole("dialog", { name: "beta" });
+    const next = await openDetails(page, "beta");
     await next.getByRole("button", { name: "writing", exact: true }).click();
     await next.getByRole("button", { name: "Save tags" }).click();
     await expect(next.getByRole("button", { name: "Save tags" })).toBeDisabled();
-    await page.keyboard.press("Escape");
+    await expect(next.getByRole("textbox", { name: "Tags" })).toBeFocused();
 
     await filter(page).selectOption({ label: "writing (2)" });
     await expect(names(page)).toHaveText(["alpha", "beta"]);
@@ -59,7 +56,7 @@ test.describe("without tags", () => {
 
     // a search that the tag filter narrows says so, and can undo it
     await page.getByRole("searchbox", { name: "Search components" }).fill("for tests");
-    await expect(page.locator(".search-status")).toContainText("2 more matches are hidden by the filters.");
+    await expect(page.getByTestId("search-status")).toContainText("2 more matches are hidden by the filters.");
     await page.getByRole("button", { name: "Show all matches" }).click();
     await expect(filter(page)).toHaveValue("");
     await expect(rows(page)).toHaveCount(3);
@@ -87,8 +84,7 @@ test.describe("with a tags.yml that cannot be read", () => {
     await expect(page.getByText("Tags are not shown, because tags.yml cannot be read")).toBeVisible();
     await expect(rows(page)).toHaveCount(3);
     await expect(filter(page)).toHaveCount(0);
-    await page.getByRole("button", { name: "alpha", exact: true }).click();
-    const details = page.getByRole("dialog", { name: "alpha" });
+    const details = await openDetails(page, "alpha");
     await details.getByRole("textbox", { name: "Tags" }).fill("x");
     await details.getByRole("button", { name: "Save tags" }).click();
     await expect(page.getByText(/correct the file first/).first()).toBeVisible();
@@ -101,8 +97,7 @@ test.describe("with tags that change elsewhere", () => {
   test.use({ setup: { files: { ...files, "tags.yml": `tags:\n  skills/own/alpha: [x]\n  skills/own/beta: [${long}]\n` } } });
 
   const open = async (page: Page) => {
-    await page.getByRole("button", { name: "alpha", exact: true }).click();
-    const details = page.getByRole("dialog", { name: "alpha" });
+    const details = await openDetails(page, "alpha");
     return { field: details.getByRole("textbox", { name: "Tags" }), save: details.getByRole("button", { name: "Save tags" }), details };
   };
 

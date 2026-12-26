@@ -5,6 +5,7 @@
   import Diff from "../lib/Diff.svelte";
   import Drawer from "../lib/Drawer.svelte";
   import { packsOf, recordFinder } from "../lib/files";
+  import { openWhen } from "../lib/fold";
   import { act } from "../lib/notice.svelte";
   import Path from "../lib/Path.svelte";
   import { href } from "../lib/route";
@@ -16,7 +17,8 @@
   let { client, view, session, runtime }: { client: Client; view: View; session: State; runtime: string } = $props();
 
   const prefixes = $derived(shortPaths(session));
-  const owners = $derived([...new Set(session.status.map((v) => v.runtime))]);
+  // the skill index belongs to no runtime, and comes last
+  const owners = $derived([...new Set(session.status.map((v) => v.runtime))].sort((a, b) => Number(!a) - Number(!b)));
   const only = $derived(owners.includes(runtime) ? runtime : "");
   let query = $state("");
   const typed = $derived(query.trim().toLowerCase());
@@ -64,7 +66,7 @@
     <section class="board pad" aria-label={owner || "Skill index"}>
       <h2 class:stencil={owner}>{owner || "DotCrate's own skill index"}</h2>
       {#each packsOf(here) as pack (pack.id)}
-        <details open={!!typed || !pack.type}>
+        <details use:openWhen={!!typed || !pack.type}>
           <summary>
             <span class="t name">{pack.name || (owner ? "Instructions and settings" : "The index")}</span>
             <span class="steel small">{pack.type ? `${typeName(pack.type)}, ` : ""}{plural(pack.files.length, "file")}</span>
@@ -83,7 +85,7 @@
                 </span>
                 <span class="do">
                   {#if effectOf(v) && effectOf(v) !== "blocked"}<button class="plain small" onclick={() => compare(v.destination)}>Compare</button>{/if}
-                  {#if r}<button class="plain small" onclick={() => showSource(r.source)}>Source</button>{/if}
+                  {#if r && owner}<button class="plain small" onclick={() => showSource(r.source)}>Source</button>{/if}
                   <button class="plain small" onclick={() => (backups = v.destination)}>Backups</button>
                 </span>
               </li>

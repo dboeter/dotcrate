@@ -1,4 +1,4 @@
-import type { JobInfo, Verb } from "../api/types";
+import type { JobInfo, Report, Verb } from "../api/types";
 
 /** What a finished run is called in its report and notice. */
 export const verbName: Record<Verb, string> = {
@@ -20,6 +20,11 @@ const doing: Record<string, string> = {
   add: "Adding components",
   vet: "Loading the review",
 };
+
+/** Whether a report holds more than the error that came with it. */
+export function tellsMore(r: Report | undefined): boolean {
+  return !!r && !!(r.changes.length || r.findings.length || r.lines.length || r.unrecorded);
+}
 
 /** What a job is doing, for the dock. */
 export function jobLabel(info: JobInfo | null): string {

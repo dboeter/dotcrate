@@ -2,10 +2,12 @@
   import { tick } from "svelte";
   import type { Client } from "./api/client";
   import type { Verb } from "./api/types";
+  import { AddDraft } from "./lib/adddraft.svelte";
   import { changesOf } from "./lib/changes";
+  import Dock from "./lib/Dock.svelte";
   import Drawer from "./lib/Drawer.svelte";
   import Icon from "./lib/Icon.svelte";
-  import { verbName } from "./lib/jobs";
+  import { tellsMore, verbName } from "./lib/jobs";
   import { LibraryView } from "./lib/libraryview.svelte";
   import Menu from "./lib/Menu.svelte";
   import { act, dismiss, notice, pauseNotice, resumeNotice, say } from "./lib/notice.svelte";
@@ -13,7 +15,7 @@
   import Report from "./lib/Report.svelte";
   import { href, parseRoute, type Screen } from "./lib/route";
   import { blockingErrors, shortPaths, unapproved } from "./lib/session";
-  import { provideShell } from "./lib/shell";
+  import { provideShell, type Ending } from "./lib/shell";
   import { regainFocus } from "./lib/trap";
   import { checkUpdates } from "./lib/updates";
   import { viewOf, type View } from "./lib/view";
@@ -33,6 +35,7 @@
   let uninstalling = $state(false);
   /** Filters, open details and place in the list: they outlive the screen. */
   const library = new LibraryView();
+  const draft = new AddDraft();
 
   const session = $derived(view?.state ?? null);
   const job = $derived(view?.job ?? null);
@@ -86,31 +89,32 @@
     return off;
   });
 
-  async function run(verb: Verb, planDigest?: string): Promise<boolean> {
-    if (!client) return false;
+  async function run(verb: Verb, planDigest?: string): Promise<Ending> {
+    if (!client) return "refused";
     const label = verbName[verb];
     const before = client.finished.run;
     let failed = false;
     await act(label, () => client.run(verb, planDigest), undefined, () => (failed = true));
     const result = client.finished.run;
-    if (failed || !result || result === before) return false;
+    if (failed || !result || result === before) return "refused";
     const report = { label: "View report", run: () => (reportOpen = true) };
     if (result.error?.code === "plan_changed") {
       // nothing ran, so there is no report: the new plan is what to look at
       say("Nothing was installed, because the plan changed after you opened it.", true);
-      return false;
+      return "refused";
     }
     if (result.error) {
-      say(`${label} failed: ${result.error.message}`, true, report);
-      reportOpen = true;
-      return false;
+      const more = tellsMore(result.report);
+      say(`${label} failed: ${result.error.message}`, true, more ? report : null);
+      reportOpen = more;
+      return "failed";
     }
     if (verb === "check") reportOpen = true;
     const done: Record<Verb, string> = {
       install: "Installed.", uninstall: "Uninstalled.", check: "Check finished.", update: "Sources updated.", "apply-update": "Source updated.",
     };
     say(done[verb], false, verb === "check" ? null : report);
-    return true;
+    return "done";
   }
 
   provideShell({
@@ -174,8 +178,10 @@
     </header>
 
     <main class="content" tabindex="-1">
+      <button class="skip" onclick={() => document.querySelector<HTMLElement>(".dock")?.focus({ preventScroll: true })}>Skip to the next step</button>
       {#if !session}
-        <p class="empty">Reading your config…</p>
+        <p class="empty">{job ? "Your config shows here when the running task ends." : "Reading your config…"}</p>
+        <Dock {client} {view} />
       {:else if route.screen === "components"}
         <Components {client} {view} {session} {library} />
       {:else if route.screen === "review"}
@@ -187,7 +193,7 @@
       {:else if route.screen === "update"}
         <UpdateScreen {client} {view} {session} source={route.args[0] ?? ""} wanted={route.args[1] ?? ""} />
       {:else if route.screen === "add"}
-        <AddScreen {client} {view} {library} />
+        <AddScreen {client} {view} {library} {draft} />
       {:else}
         <Runtimes {client} {view} {session} {library} />
       {/if}

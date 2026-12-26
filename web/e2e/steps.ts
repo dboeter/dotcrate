@@ -14,12 +14,18 @@ export async function go(page: Page, name: Section): Promise<void> {
   await expect(page.getByRole("heading", { level: 1, name, exact: true })).toBeVisible();
 }
 
+/** What the link to a section says waits there, such as "2 need review"; nothing when nothing does. */
+export const waits = (page: Page, name: Section) => tab(page, name).locator(".count");
+
 /** The components in the list, by id: `<type>/<origin>/<name>`. */
 export const rows = (page: Page) => page.locator("tr[data-id]");
 export const row = (page: Page, id: string) => page.locator(`tr[data-id="${id}"]`);
 /** What a search adds under a component. */
 export const found = (page: Page, id: string) => page.locator(`tr[data-found="${id}"]`);
 export const slot = (page: Page, name: string, runtime: string) => page.getByRole("checkbox", { name: `${name} on ${runtime}`, exact: true });
+
+/** What a runtime takes of one type, as the head of its column says it; it opens the actions. */
+export const rule = (page: Page, types: string, runtime: string) => page.getByRole("button", { name: new RegExp(`^${types} on ${runtime}:`) });
 
 export async function openDetails(page: Page, name: string): Promise<Locator> {
   await page.getByRole("button", { name, exact: true }).click();
@@ -62,6 +68,17 @@ export async function install(page: Page): Promise<void> {
   await installShown(page);
 }
 
+/** Opens the file behind the first installed file of a component, from the list of all files. */
+export async function openSource(page: Page, name: string): Promise<Locator> {
+  await go(page, "Install");
+  await page.getByRole("link", { name: /^All files/ }).click();
+  await page.locator("summary", { hasText: name }).first().click();
+  await page.getByRole("button", { name: "Source", exact: true }).first().click();
+  const drawer = page.getByRole("dialog", { name: /^Source file:/ });
+  await expect(drawer.getByRole("button", { name: "Close" })).toBeFocused();
+  return drawer;
+}
+
 /** Checks every source and waits for the answer. */
 export async function check(page: Page): Promise<void> {
   await go(page, "Sources");
@@ -71,10 +88,10 @@ export async function check(page: Page): Promise<void> {
 /** One source on the Sources screen. */
 export const source = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
 
-/** Marks the change on screen as reviewed. */
-export async function markReviewed(page: Page): Promise<void> {
-  const mark = dock(page).getByRole("button", { name: "Mark reviewed" });
-  await expect(mark).toBeVisible();
+/** Reads the change of one component in the update on screen to its end and marks it reviewed. */
+export async function markReviewed(page: Page, name: string): Promise<void> {
+  await expect(page.getByTestId("review").getByRole("heading", { level: 2 })).toHaveText(new RegExp(`/${name}$`));
   await readToEnd(page);
-  await mark.click();
+  await dock(page).getByRole("button", { name: "Mark reviewed" }).click();
+  await expect(page.getByTestId("changed").filter({ has: page.getByText(name, { exact: true }) })).toContainText(", reviewed");
 }

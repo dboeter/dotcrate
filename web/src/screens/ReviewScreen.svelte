@@ -13,7 +13,7 @@
   // The borrowed components that wait for approval, one after the other.
   let { client, view, session, wanted }: { client: Client; view: View; session: State; wanted: string } = $props();
 
-  /** Approved on this visit: they stay in the list, so it does not jump. */
+  /** Approved on this visit: they stay in the list, so it does not jump. One that changed since asks for a new review. */
   let done = $state.raw<string[]>([]);
   const queue = $derived(session.components.filter((c) => needsReview(c) || done.includes(c.id) || c.id === wanted));
   const waiting = $derived(queue.filter(needsReview));
@@ -49,7 +49,7 @@
   const phase = $derived.by(() => {
     if (!review || !current) return "loading";
     if (review.refused) return "refused";
-    if (review.approved || done.includes(current.id)) return "approved";
+    if (review.approved || current.approval === "approved") return "approved";
     if (outdated === review.id || view.reviews.get(review.id) === "gone") return "outdated";
     return ended === review.id ? "ready" : "reading";
   });
@@ -77,7 +77,8 @@
       goTo(then);
       window.scrollTo(0, 0);
     }
-    regainFocus();
+    // the next one is approved from the same place
+    regainFocus(document.querySelector<HTMLElement>(".dock"));
   }
 </script>
 
@@ -108,7 +109,7 @@
               <a href={href("review", c.id)} aria-current={c.id === current.id ? "true" : undefined} onclick={(e) => { e.preventDefault(); goTo(c); window.scrollTo(0, 0); }}>
                 <span class="t">{c.installed.label}</span>
                 <span class="steel small">
-                  {#if done.includes(c.id) || c.approval === "approved"}<span class="good">Approved</span>{:else if c.approval === "refused"}<span class="bad">Cannot be approved</span>{:else}{capital(typeName(c.type))} from {c.source || c.origin}{/if}
+                  {#if c.approval === "approved"}<span class="good">Approved</span>{:else if c.approval === "refused"}<span class="bad">Cannot be approved</span>{:else}{capital(typeName(c.type))} from {c.source || c.origin}{/if}
                 </span>
               </a>
             </li>

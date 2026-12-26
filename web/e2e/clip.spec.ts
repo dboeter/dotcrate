@@ -4,7 +4,7 @@ import { expect, test } from "./dotcrate";
 // Frontend). On a phone a long one may scroll inside its box; the page must
 // never cut it off.
 
-const screens = ["components", "sources", "review", "files"];
+const screens = ["components", "sources", "runtimes", "review", "install", "install/checks", "install/files/claude", "add"];
 
 test.use({
   setup: {
@@ -21,14 +21,13 @@ test.use({
 });
 
 test("on a phone no text is cut off or squeezed to nothing: what is wider than the screen scrolls", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.evaluate(() => (location.hash = "#review"));
-  await page.getByRole("button", { name: "Review", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Approve src-a/a-skill-whose-directory-name-is-far-wider-than-a-phone" })).toBeVisible();
-  await page.keyboard.press("Escape");
-  for (const s of screens) {
+  for (const width of [390, 320]) for (const s of screens) {
+    await page.setViewportSize({ width, height: 844 });
     await page.evaluate((h) => (location.hash = `#${h}`), s);
     await expect(page.locator("main h1")).toBeVisible();
+    if (s === "review") await expect(page.getByTestId("file")).toBeVisible();
+    // the folded lists hold long names too
+    await page.evaluate(() => document.querySelectorAll("main details").forEach((d) => ((d as HTMLDetailsElement).open = true)));
     const cut = await page.evaluate(() => {
       const main = document.querySelector("main")!;
       const edge = main.getBoundingClientRect().right;
@@ -55,6 +54,6 @@ test("on a phone no text is cut off or squeezed to nothing: what is wider than t
       }
       return bad;
     });
-    expect(cut, `cut off on ${s}`).toEqual([]);
+    expect(cut, `cut off on ${s} at ${width} px`).toEqual([]);
   }
 });

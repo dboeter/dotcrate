@@ -10,8 +10,13 @@
   // line break, or a file that changed since the search
   const found = $derived(markParts(cut.line, query).some((p) => p.match));
 
+  /** Scrolls the panel around the file and nothing else: scrollIntoView would move the list beside it too. */
   function bringIntoView(node: HTMLElement) {
-    (node.querySelector("mark") ?? node).scrollIntoView({ block: "center", inline: "nearest" });
+    let box = node.parentElement;
+    while (box && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
+    if (!box) return;
+    const line = (node.querySelector("mark") ?? node).getBoundingClientRect();
+    box.scrollTop += line.top - box.getBoundingClientRect().top - box.clientHeight / 2;
   }
 </script>
 

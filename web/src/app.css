@@ -133,8 +133,16 @@ html.held {
 
 html {
   scrollbar-color: var(--edge) transparent;
-  /* what takes the focus never ends up under the rail, a table head or the dock */
-  scroll-padding-block: calc(var(--rail-h) + 48px) calc(var(--dock-h, 60px) + 12px);
+}
+
+/* What takes the focus never ends up under the rail, a table head or the
+   dock. The controls of those bars are always in sight: room around them
+   too would make the page jump at each Tab into a bar. */
+.page :is(a, button, input, select, textarea, summary) {
+  scroll-margin-block: calc(var(--rail-h) + 60px) calc(var(--dock-h, 60px) + 12px);
+}
+.page .details :is(a, button, input, select, textarea, summary) {
+  scroll-margin-block: 12px;
 }
 
 html,

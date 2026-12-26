@@ -3,6 +3,7 @@
   import type { ComponentType, Preset, Runtime, State } from "../api/types";
   import { changesOf } from "../lib/changes";
   import Dock from "../lib/Dock.svelte";
+  import { openWhen } from "../lib/fold";
   import { shownRuntimes } from "../lib/grid";
   import type { LibraryView } from "../lib/libraryview.svelte";
   import Path from "../lib/Path.svelte";
@@ -110,7 +111,7 @@
           {#if p.problem}<p class="bad t">{p.problem}</p>{/if}
           <p class="t">{takes(p)}</p>
           {#if p.selects.length}
-            <details open={p.selects.length < 13}>
+            <details use:openWhen={p.selects.length < 13}>
               <summary>{plural(p.selects.length, "skill")}</summary>
               <p class="steel t">{p.selects.map((s) => s.label).join(", ")}</p>
             </details>

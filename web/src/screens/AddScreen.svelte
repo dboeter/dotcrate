@@ -3,6 +3,7 @@
   import type { AddLine, Candidate } from "../api/types";
   import Dock from "../lib/Dock.svelte";
   import Drawer from "../lib/Drawer.svelte";
+  import type { AddDraft } from "../lib/adddraft.svelte";
   import type { LibraryView } from "../lib/libraryview.svelte";
   import { act, say } from "../lib/notice.svelte";
   import { listed } from "../lib/presets";
@@ -13,42 +14,36 @@
 
   // Borrow components from a repository: read what it offers, pick, add.
   // Nothing is written before the last step.
-  let { client, view, library }: { client: Client; view: View; library: LibraryView } = $props();
+  let { client, view, library, draft }: { client: Client; view: View; library: LibraryView; draft: AddDraft } = $props();
 
   const browse = $derived(view.finished.browse?.browse ?? null);
   const failure = $derived(view.finished.browse?.error?.message ?? "");
   const busy = $derived(!!view.job || view.startingJob);
   const reading = $derived(view.job?.info?.kind === "browse");
 
-  let url = $state("");
-  let gitRef = $state("");
-  let name = $state("");
-  let filter = $state("");
-  let picked = $state.raw<string[]>([]);
-  // the picks belong to one answer of the server
-  let from = $state("");
+  const picked = $derived(draft.picked);
   $effect.pre(() => {
     const id = browse?.id ?? "";
-    if (id === from) return;
-    from = id;
-    picked = [];
-    name = filter = "";
-    if (browse && !browse.source) [url, gitRef] = [browse.url, browse.gitRef];
+    if (id === draft.from) return;
+    draft.from = id;
+    draft.picked = [];
+    draft.name = draft.filter = "";
+    if (browse && !browse.source) [draft.url, draft.gitRef] = [browse.url, browse.gitRef];
   });
 
   const pickable = (c: Candidate) => !c.problem && !c.vendored;
   const candidates = $derived(browse?.candidates ?? []);
-  const shown = $derived(candidates.filter((c) => [c.name, c.description, c.path.label].some((t) => t.toLowerCase().includes(filter.trim().toLowerCase()))));
+  const shown = $derived(candidates.filter((c) => [c.name, c.description, c.path.label].some((t) => t.toLowerCase().includes(draft.filter.trim().toLowerCase()))));
   const free = $derived(shown.filter(pickable));
   const paths = $derived(candidates.filter((c) => picked.includes(c.path.ref)).map((c) => c.path));
-  const pick = (c: Candidate, on: boolean) => (picked = on ? [...picked, c.path.ref] : picked.filter((p) => p !== c.path.ref));
+  const pick = (c: Candidate, on: boolean) => (draft.picked = on ? [...picked, c.path.ref] : picked.filter((p) => p !== c.path.ref));
 
   // --- what an add would do, asked again whenever the picks or the name change ---
-  const inputs = $derived(JSON.stringify([browse?.id ?? "", name.trim(), picked]));
+  const inputs = $derived(JSON.stringify([browse?.id ?? "", draft.name.trim(), picked]));
   let answer = $state.raw<{ inputs: string; lines: AddLine[]; error: string } | null>(null);
   const plan = $derived(answer?.inputs === inputs ? answer : null);
   $effect(() => {
-    const [b, key, want, as] = [browse, inputs, paths, name.trim()];
+    const [b, key, want, as] = [browse, inputs, paths, draft.name.trim()];
     if (!b || !want.length || busy || plan) return;
     let late = false;
     const timer = setTimeout(() => {
@@ -80,10 +75,12 @@
 
   async function add() {
     const b = browse;
+    // the add ends the offer, and with it the picks
+    const added = plural(paths.length, "component");
     const target = plan?.lines[0]?.source ?? "";
     if (!b || !paths.length) return;
     let refused = false;
-    await act("Add", () => client.add(b.id, name.trim(), paths), undefined, () => (refused = true));
+    await act("Add", () => client.add(b.id, draft.name.trim(), paths), undefined, () => (refused = true));
     if (refused) return;
     failedAdd = !!client.finished.add?.error;
     if (failedAdd) return;
@@ -93,7 +90,7 @@
     library.origin = target;
     location.hash = href("components");
     const waiting = client.state ? unapproved(client.state) : 0;
-    say(`Added ${plural(paths.length, "component")}.`, false, waiting ? { label: `Review ${waiting}`, run: () => (location.hash = href("review")) } : null);
+    say(`Added ${added}.`, false, waiting ? { label: `Review ${waiting}`, run: () => (location.hash = href("review")) } : null);
   }
 </script>
 
@@ -108,12 +105,12 @@
     onsubmit={(e) => {
       e.preventDefault();
       failedAdd = false;
-      void act("Read the repository", () => client.browse({ url: url.trim(), gitRef: gitRef.trim() }));
+      void act("Read the repository", () => client.browse({ url: draft.url.trim(), gitRef: draft.gitRef.trim() }));
     }}
   >
-    <label class="field">Git URL <input type="text" bind:value={url} placeholder="https://github.com/owner/repo" /></label>
-    <label class="field">Branch, tag or commit <input type="text" bind:value={gitRef} placeholder="the default branch" /></label>
-    <button type="submit" class:primary={!browse} disabled={!url.trim() || busy}>Browse</button>
+    <label class="field">Git URL <input type="text" bind:value={draft.url} placeholder="https://github.com/owner/repo" /></label>
+    <label class="field">Branch, tag or commit <input type="text" bind:value={draft.gitRef} placeholder="the default branch" /></label>
+    <button type="submit" class:primary={!browse} disabled={!draft.url.trim() || busy}>Browse</button>
   </form>
 
   {#if failedAdd && view.finished.add}
@@ -130,10 +127,10 @@
         <strong>{browse.source || browse.url}</strong> at {browse.gitRef} <span class="steel">(<span class="mono">{browse.commit.slice(0, 10)}</span>)</span> offers {plural(candidates.length, "component")}.
         {#if browse.vendored.length}You already borrow from it, as {listed(browse.vendored)}.{/if}
       </p>
-      {#if candidates.length > 8}<input type="search" placeholder="Filter by name or description" aria-label="Filter the offer" bind:value={filter} />{/if}
+      {#if candidates.length > 8}<input type="search" placeholder="Filter by name or description" aria-label="Filter the offer" bind:value={draft.filter} />{/if}
       {#if free.length > 1}
         {@const all = free.every((c) => picked.includes(c.path.ref))}
-        <button class="plain" onclick={() => (picked = all ? [] : [...new Set([...picked, ...free.map((c) => c.path.ref)])])}>{all ? "Pick none" : `Pick all ${free.length}`}</button>
+        <button class="plain" onclick={() => (draft.picked = all ? [] : [...new Set([...picked, ...free.map((c) => c.path.ref)])])}>{all ? "Pick none" : `Pick all ${free.length}`}</button>
       {/if}
     </div>
     {#if !candidates.length}
@@ -167,7 +164,7 @@
       {#if paths.length}{plural(paths.length, "component")} picked: <span class="aside t">{outcome}</span>{:else}Pick what you want to borrow.{/if}
     </p>
     <div class="do">
-      <label class="as">Source name <input type="text" bind:value={name} placeholder={browse.name} /></label>
+      <label class="as">Source name <input type="text" bind:value={draft.name} placeholder={browse.name} /></label>
       <button class="primary" disabled={!paths.length || !plan || !!plan.error || !plan.lines.length} onclick={add}>{paths.length ? `Add ${plural(paths.length, "component")}` : "Add"}</button>
     </div>
   </Dock>

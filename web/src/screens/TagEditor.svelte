@@ -17,6 +17,7 @@
   let shown = $state.raw(untrack(() => component.tags));
   let text = $state(untrack(() => component.tags.join(", ")));
   let lost = $state("");
+  let field = $state<HTMLInputElement | null>(null);
   $effect.pre(() => {
     const stored = component.tags;
     untrack(() => {
@@ -37,14 +38,14 @@
   async function save() {
     lost = "";
     if (await act("Save tags", () => client.setTags(component.tagId, typed, shown))) lost = "";
-    regainFocus();
+    regainFocus(field);
   }
 </script>
 
 <section>
   <h3>Tags</h3>
   <form class="row" onsubmit={(e) => { e.preventDefault(); void save(); }}>
-    <input type="text" aria-label="Tags" placeholder="writing, planning" bind:value={text} />
+    <input type="text" aria-label="Tags" placeholder="writing, planning" bind:this={field} bind:value={text} />
     <button type="submit" disabled={!!view.job || !changed}>Save tags</button>
   </form>
   {#if lost}

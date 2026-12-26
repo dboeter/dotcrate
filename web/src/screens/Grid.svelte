@@ -341,6 +341,7 @@
     border: 1px solid var(--edge);
     border-radius: 2px;
     font-size: 12.5px;
+    overflow-wrap: anywhere;
     color: var(--ink);
   }
   td.origin {

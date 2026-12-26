@@ -46,7 +46,8 @@
   }
 
   async function install() {
-    if (await shell.run("install", seen)) see();
+    // what a run leaves behind is the reader's own change, also when it failed halfway
+    if ((await shell.run("install", seen)) !== "refused") see();
   }
 </script>
 

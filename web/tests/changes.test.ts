@@ -155,6 +155,8 @@ describe("the grid", () => {
     });
     const { shown, idle } = shownRuntimes(s);
     expect([shown.map((r) => r.name), idle.map((r) => r.name)]).toEqual([["claude", "codex"], ["pi"]]);
+    // a click that empties a column does not take it away
+    expect(shownRuntimes(s, idle.map((r) => r.name)).idle).toEqual([]);
     // with nothing installed and nothing chosen there is nothing to set apart
     const fresh = shownRuntimes(session([], { runtimes: [runtime("claude", false), runtime("pi", false)], components: [] }));
     expect([fresh.shown.length, fresh.idle.length]).toEqual([2, 0]);

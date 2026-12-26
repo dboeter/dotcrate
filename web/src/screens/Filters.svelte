@@ -124,6 +124,7 @@
   }
   .narrow {
     flex: 1 1 520px;
+    min-width: 0;
     display: flex;
     flex-wrap: wrap;
     align-items: center;

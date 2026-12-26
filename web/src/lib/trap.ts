@@ -19,13 +19,17 @@ const stack: { node: HTMLElement }[] = [];
 const handled = new WeakSet<Event>();
 
 /** Puts focus back where the keyboard was working after its control went
- *  away: the innermost open panel, else the screen. */
-export function regainFocus(): void {
+ *  away: `near` it, else the innermost open panel, else the screen. */
+export function regainFocus(near?: HTMLElement | null): void {
   // after the next frame, so a button the action disabled shows as such
   requestAnimationFrame(() => {
     const usable = (el: Element | null): el is HTMLElement => el instanceof HTMLElement && el.isConnected && !el.hasAttribute("disabled") && el.getClientRects().length > 0;
     const a = document.activeElement;
     if (a !== document.body && usable(a)) return;
+    if (near && usable(near)) {
+      near.focus({ preventScroll: true });
+      return;
+    }
     const top = stack[stack.length - 1];
     const auto = top?.node.querySelector<HTMLElement>("[data-autofocus]") ?? null;
     const target = top ? (usable(auto) ? auto : [...top.node.querySelectorAll<HTMLElement>(focusable)].find(usable)) : document.querySelector<HTMLElement>(".content");

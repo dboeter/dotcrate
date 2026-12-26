@@ -1,14 +1,16 @@
+import { appendFileSync, chmodSync, existsSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test } from "./dotcrate";
+import { change, dock, go, install, installShown, notice, openDetails, slot, waits } from "./steps";
 
-test("opens on Components, shows drift status, and install brings files in sync", async ({ page }) => {
+test("opens on Components, says what the next install does, and install brings files in sync", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Components", level: 1 })).toBeVisible();
-  await expect(page.getByText(/installed files? differ from your config/)).toBeVisible();
+  await expect(dock(page)).toContainText("The next install adds 2 components.");
 
-  await page.getByRole("button", { name: "Preview install" }).first().click();
-  await page.getByRole("button", { name: "Install", exact: true }).click();
-  await expect(page.getByTestId("notice")).toContainText("Installed.");
-  await expect(page.getByText(/^All \d+ installed files? match your config\.$/)).toBeVisible();
-  await expect(page.getByText("In sync")).toBeVisible();
+  await install(page);
+  await expect(page.getByText(/^All \d+ installed files? match your config\./)).toBeVisible();
+  await expect(dock(page)).toContainText("Everything matches your config.");
+  await expect(waits(page, "Install")).toHaveCount(0);
 });
 
 test.describe("approvals", () => {
@@ -25,27 +27,29 @@ test.describe("approvals", () => {
     },
   });
 
-  test("the toolbar prompts for review before install, and clicking Review opens it", async ({ page }) => {
-    await expect(page.getByText("1 vendored component waiting for review before install.")).toBeVisible();
-    await page.getByRole("link", { name: "Review (1)" }).click();
-    await expect(page.getByText("Needs review ×")).toBeVisible();
-    await page.getByRole("button", { name: "Review", exact: true }).click();
-    await expect(page.getByRole("dialog", { name: "Review" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Approve src-a/gamma" })).toBeVisible();
+  test("the next step is the review before it is the install, and it opens the review", async ({ page }) => {
+    await expect(dock(page)).toContainText("1 borrowed component needs your review before anything installs.");
+    // the install says the same, and offers no install
+    await go(page, "Install");
+    await expect(change(page, "claude", "gamma").getByRole("link", { name: "Needs your review first" })).toBeVisible();
+    await expect(dock(page).getByRole("button", { name: "Install", exact: true })).toHaveCount(0);
+    await dock(page).getByRole("link", { name: "Review 1" }).click();
+    await expect(page.getByTestId("review")).toContainText("src-a/gamma");
+    await expect(dock(page).getByRole("button", { name: "Approve src-a/gamma" })).toBeVisible();
   });
 
   test("editing a source's git ref takes focus, and Escape or Cancel gives it back to Change", async ({ page }) => {
-    await page.evaluate(() => (location.hash = "#sources"));
-    const change = page.getByRole("button", { name: "Change", exact: true });
+    await go(page, "Sources");
+    const ref = page.getByRole("button", { name: "Change", exact: true });
     const field = page.getByRole("textbox", { name: "git ref of src-a" });
-    await change.click();
+    await ref.click();
     await expect(field).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(field).toBeHidden();
-    await expect(change).toBeFocused();
-    await change.click();
+    await expect(ref).toBeFocused();
+    await ref.click();
     await page.getByRole("button", { name: "Cancel" }).click();
-    await expect(change).toBeFocused();
+    await expect(ref).toBeFocused();
   });
 });
 
@@ -65,49 +69,63 @@ test("uninstall asks once more before it runs", async ({ page }) => {
   await expect(page.getByText("Remove every file DotCrate installed?")).toHaveCount(0);
 });
 
-test("on a narrow screen Escape closes the file preview alone, then the inspector", async ({ page }) => {
+test("on a narrow screen Escape closes the comparison alone, then the details", async ({ page, dotcrate }) => {
+  dotcrate.cli("install");
+  appendFileSync(join(dotcrate.home, ".claude/skills/alpha/SKILL.md"), "edited in place\n");
+  await page.getByRole("button", { name: "Refresh" }).click();
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole("button", { name: "alpha", exact: true }).click();
-  const inspector = page.getByRole("dialog", { name: /^alpha:/ });
-  await inspector.getByRole("button", { name: "Preview file" }).click();
-  const preview = page.getByRole("dialog", { name: /^Preview:/ });
-  await expect(preview).toBeVisible();
+  const details = await openDetails(page, "alpha");
+  await expect(details).toHaveRole("dialog");
+  await details.getByRole("button", { name: "SKILL.md" }).click();
+  const drawer = page.getByRole("dialog", { name: /^What the next install changes/ });
+  await expect(drawer).toContainText("edited in place");
   await page.keyboard.press("Escape");
-  await expect(preview).toHaveCount(0);
-  await expect(inspector).toBeVisible();
+  await expect(drawer).toHaveCount(0);
+  await expect(details).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(inspector).toHaveCount(0);
+  await expect(details).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "alpha", exact: true })).toBeFocused();
 });
 
-test("the files filter finds a path as the list shows it, from ~", async ({ page }) => {
+test("the files filter finds a path as the list shows it, from ~, at the address an old bookmark holds", async ({ page }) => {
   await page.evaluate(() => (location.hash = "#files"));
-  await page.getByLabel("Filter by path").fill("~/.claude/skills/alpha");
-  await expect(page.getByRole("row").filter({ hasText: "alpha" }).first()).toBeVisible();
-  await expect(page.getByText("No files match this filter.")).toHaveCount(0);
+  await page.getByLabel("Filter the files").fill("~/.claude/skills/alpha");
+  await expect(page.getByTestId("file-row")).toHaveCount(1);
+  await expect(page.getByTestId("file-row")).toContainText("SKILL.md");
+  await page.getByLabel("Filter the files").fill("no such path");
+  await expect(page.getByText("No files match this filter.")).toBeVisible();
+});
+
+test("a fold the reader opened stays open when the config is read again", async ({ page }) => {
+  await page.evaluate(() => (location.hash = "#install/files"));
+  await page.locator("summary", { hasText: "alpha" }).click();
+  const file = page.getByTestId("file-row").filter({ hasText: "SKILL.md" }).first();
+  await expect(file).toBeVisible();
+  await page.getByRole("button", { name: "Refresh" }).click();
+  await expect(notice(page)).toContainText("Reloaded the config.");
+  await expect(file).toBeVisible();
 });
 
 test("a notice never moves the row just clicked", async ({ page }) => {
-  await page.getByRole("button", { name: "Edit destinations" }).click();
-  const box = page.getByRole("checkbox", { name: "alpha on claude" });
+  const box = slot(page, "alpha", "claude");
   const before = (await box.boundingBox())!.y;
   await box.click();
-  await expect(page.getByTestId("notice")).toHaveCount(0);
+  await expect(notice(page)).toHaveCount(0);
   await page.getByRole("button", { name: "Refresh" }).click();
-  await expect(page.getByTestId("notice")).toBeVisible();
+  await expect(notice(page)).toBeVisible();
   expect((await box.boundingBox())!.y).toBe(before);
 });
 
-test("closed inspector stays closed when the filter that hid the row is cleared", async ({ page }) => {
-  await page.getByRole("button", { name: "alpha", exact: true }).click();
-  const inspector = page.getByRole("dialog", { name: /^alpha:/ });
-  await expect(inspector).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(inspector).toHaveCount(0);
+test("closed details stay closed when the filter that hid the row is cleared", async ({ page }) => {
+  const details = await openDetails(page, "alpha");
+  await details.getByRole("button", { name: "Close details" }).click();
+  await expect(details).toHaveCount(0);
   const filter = page.getByLabel("Search components");
   await filter.fill("beta");
+  await expect(page.getByRole("button", { name: "alpha", exact: true })).toHaveCount(0);
   await filter.fill("");
   await expect(page.getByRole("button", { name: "alpha", exact: true })).toBeVisible();
-  await expect(inspector).toHaveCount(0);
+  await expect(details).toHaveCount(0);
 });
 
 test.describe("an error in a component nothing selects", () => {
@@ -122,13 +140,14 @@ test.describe("an error in a component nothing selects", () => {
     },
   });
 
-  test("is listed in Files checks, marked not selected, and blocks no install", async ({ page }) => {
-    await expect(page.getByRole("link", { name: "Fix errors" })).toHaveCount(0);
-    await page.getByRole("link", { name: /^Files/ }).click();
-    await expect(page.getByText("not selected", { exact: true })).toBeVisible();
-    await page.getByRole("button", { name: "Preview install" }).first().click();
-    await page.getByRole("button", { name: "Install", exact: true }).first().click();
-    await expect(page.getByTestId("notice")).toContainText("Installed.");
+  test("is listed in the checks, marked not selected, and blocks no install", async ({ page }) => {
+    await expect(dock(page).getByRole("link", { name: "Preview install" })).toBeVisible();
+    await go(page, "Install");
+    await page.getByRole("link", { name: /^Checks/ }).click();
+    await expect(page.getByTestId("findings")).toContainText("not selected on any runtime, so it does not block install");
+    await expect(page.getByText("Nothing here blocks an install.")).toBeVisible();
+    await page.getByRole("link", { name: /^Changes/ }).click();
+    await installShown(page);
   });
 });
 
@@ -142,24 +161,37 @@ test.describe("a stale override for a removed component", () => {
     },
   });
 
-  test("can be removed from Files Issues to repair the config", async ({ page, dotcrate }) => {
-    await expect(page.getByRole("link", { name: "Fix errors" })).toBeVisible();
-    await page.getByRole("link", { name: "Fix errors" }).click();
-    await expect(page.getByRole("heading", { name: "Stale overrides" })).toBeVisible();
-    await expect(page.getByRole("cell", { name: "own/deleted", exact: true })).toBeVisible();
+  test("can be removed from the checks to repair the config", async ({ page, dotcrate }) => {
+    await dock(page).getByRole("link", { name: "See the error" }).click();
+    const gone = page.getByRole("heading", { name: "Names for components that are gone" });
+    await expect(gone).toBeVisible();
+    await expect(page.locator("main")).toContainText("own/deleted installs as renamed");
     await page.getByRole("button", { name: "Remove", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "Stale overrides" })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Preview install", exact: true }).first()).toBeVisible();
+    await expect(gone).toHaveCount(0);
+    await expect(dock(page).getByRole("link", { name: "Preview install" })).toBeVisible();
     expect(dotcrate.read("install.yml")).not.toContain("own/deleted");
   });
 });
 
 test("installation refuses files changed since the preview", async ({ page, dotcrate }) => {
-  await page.getByRole("button", { name: "Preview install" }).click();
-  const dialog = page.getByRole("dialog", { name: "Preview install" });
-  await expect(dialog).toContainText("alpha");
+  await go(page, "Install");
+  await expect(change(page, "claude", "alpha")).toBeVisible();
   dotcrate.write("skills/alpha/SKILL.md", dotcrate.read("skills/alpha/SKILL.md") + "\nChanged after preview\n");
-  await dialog.getByRole("button", { name: "Install", exact: true }).click();
-  await expect(page.getByTestId("notice")).toContainText("Install failed");
-  await expect(page.getByTestId("report")).toContainText(/plan|preview/i);
+  await dock(page).getByRole("button", { name: "Install", exact: true }).click();
+  await expect(notice(page)).toContainText("Nothing was installed, because the plan changed after you opened it.");
+  await expect(dock(page)).toContainText("The plan changed after you opened it.");
+  expect(existsSync(join(dotcrate.home, ".claude/skills"))).toBe(false);
+});
+
+test("an install that cannot write says so, and the page still knows what is left to do", async ({ page, dotcrate }) => {
+  const runtime = join(dotcrate.home, ".claude");
+  chmodSync(runtime, 0o555);
+  await go(page, "Install");
+  await dock(page).getByRole("button", { name: "Install", exact: true }).click();
+  await expect(notice(page)).toContainText(/^Install failed: .*permission denied/);
+  chmodSync(runtime, 0o755);
+  if (await page.getByTestId("report").count()) await page.keyboard.press("Escape");
+  await expect(change(page, "claude", "alpha")).toBeVisible();
+  await installShown(page);
+  await expect(page.getByRole("heading", { name: "Nothing to install" })).toBeVisible();
 });

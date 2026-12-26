@@ -27,7 +27,11 @@
   const type = $derived(types.includes(library.type) ? library.type : "");
   const changes = $derived(changesOf(session));
   const cell = $derived(cellsOf(changes));
-  const runtimes = $derived(shownRuntimes(session));
+  const runtimes = $derived(shownRuntimes(session, library.kept));
+  $effect.pre(() => {
+    const names = runtimes.shown.map((r) => r.name);
+    if (names.some((n) => !library.kept.includes(n))) library.kept = [...new Set([...library.kept, ...names])];
+  });
   const columns = $derived(library.idle ? session.runtimes : runtimes.shown);
 
   // --- search ---
@@ -35,7 +39,7 @@
   // server; its hits join the list when they arrive. Both only narrow the
   // list: the reviews and the plan come from the whole session.
   const typed = $derived(library.query.trim());
-  const search = untrack(() => new LibrarySearch(client));
+  const search = untrack(() => (library.search ??= new LibrarySearch(client)));
   // its own value: the view is a new object on every event of the client
   const revision = $derived(view.shown);
   $effect(() => {
@@ -169,8 +173,8 @@
       {/if}
     </div>
     {#if open}
-      <Inspector {client} {view} {session} component={open} {cell} {changes} names={namesOf(open)} {namesKnown}
-        place={place?.id === open.id ? place : null} docked={wide.current} ontoggle={toggle} onclose={closeDetails} />
+      <Inspector {client} {view} {session} component={open} {runtimes} {cell} {changes} names={namesOf(open)} {namesKnown}
+        place={place?.id === open.id ? place : null} docked={wide.current} ontoggle={toggle} onown={() => (place = null)} onclose={closeDetails} />
     {/if}
   </div>
 </div>

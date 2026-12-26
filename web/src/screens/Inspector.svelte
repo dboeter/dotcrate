@@ -6,7 +6,7 @@
   import Diff from "../lib/Diff.svelte";
   import Drawer from "../lib/Drawer.svelte";
   import FileAtLine from "../lib/FileAtLine.svelte";
-  import { cellText, shownRuntimes, type Cell } from "../lib/grid";
+  import { cellText, type Cell } from "../lib/grid";
   import Icon from "../lib/Icon.svelte";
   import type { SameNames } from "../lib/library";
   import { act } from "../lib/notice.svelte";
@@ -21,11 +21,13 @@
 
   // Everything about one component. On a wide window it stands beside the
   // list, which stays usable; on a narrow one it covers the page.
-  let { client, view, session, component: c, cell, changes, names, namesKnown, place, docked, ontoggle, onclose }: {
+  let { client, view, session, component: c, runtimes, cell, changes, names, namesKnown, place, docked, ontoggle, onown, onclose }: {
     client: Client;
     view: View;
     session: State;
     component: Component;
+    /** The runtimes with a column, and those nothing uses. */
+    runtimes: { shown: Runtime[]; idle: Runtime[] };
     cell: (c: Component, runtime: string) => Cell;
     changes: Change[];
     names: SameNames;
@@ -34,6 +36,8 @@
     place: { match: SearchMatch; query: string } | null;
     docked: boolean;
     ontoggle: (rt: Runtime, c: Component, box: HTMLInputElement) => void;
+    /** Leaves the place a search found for the component's own file. */
+    onown: () => void;
     onclose: () => void;
   } = $props();
 
@@ -59,8 +63,6 @@
     return () => (late = true);
   });
 
-  const used = $derived(shownRuntimes(session));
-
   // --- what differs on a runtime ---
   const filesOn = (runtime: string) => changes.find((x) => x.runtime === runtime && x.componentId === c.id)?.files ?? [];
   const word: Record<Effect, string> = { add: "new", replace: "differs", remove: "goes", keep: "edited, stays", gone: "already gone", blocked: "cannot be handled" };
@@ -74,6 +76,7 @@
   // --- the installed name ---
   const override = $derived(session.overrides.find((o) => o.key.ref === c.key.ref)?.installed ?? "");
   let rename = $state("");
+  let nameField = $state<HTMLInputElement | null>(null);
   $effect.pre(() => {
     void c.id;
     rename = untrack(() => override);
@@ -81,7 +84,7 @@
   async function setName() {
     const name = rename.trim();
     await act("Rename component", () => client.setOverride(c.key, name));
-    regainFocus();
+    regainFocus(nameField);
   }
 
   const blocking = $derived(needsReview(c));
@@ -166,13 +169,13 @@
     <section>
       <h3>Runtimes</h3>
       <ul class="runtimes">
-        {#each used.shown as rt (rt.name)}{@render slot(rt)}{/each}
+        {#each runtimes.shown as rt (rt.name)}{@render slot(rt)}{/each}
       </ul>
-      {#if used.idle.length}
-        <details open={used.idle.some((rt) => c.runtimes[rt.name] === "included")}>
-          <summary class="small">{plural(used.idle.length, "more runtime")}, not in use</summary>
+      {#if runtimes.idle.length}
+        <details>
+          <summary class="small">{plural(runtimes.idle.length, "more runtime")}, not in use</summary>
           <ul class="runtimes">
-            {#each used.idle as rt (rt.name)}{@render slot(rt)}{/each}
+            {#each runtimes.idle as rt (rt.name)}{@render slot(rt)}{/each}
           </ul>
         </details>
       {/if}
@@ -200,7 +203,7 @@
           void setName();
         }}
       >
-        <input type="text" aria-label="Installed name" bind:value={rename} placeholder={c.name} />
+        <input type="text" aria-label="Installed name" bind:this={nameField} bind:value={rename} placeholder={c.name} />
         <button type="submit" disabled={!!view.job || rename.trim() === override}>{rename.trim() || !override ? "Rename" : "Use its own name"}</button>
       </form>
     </section>
@@ -209,7 +212,7 @@
 
     <section>
       <h3><span class="t">{place?.match.file ?? shortName(c.preview.label, c.name)}</span></h3>
-      {#if place?.match.path}<button class="plain small" onclick={onclose}>Close the match</button>{/if}
+      {#if place?.match.path}<button class="plain small" onclick={onown}>Show its own file</button>{/if}
       {#if !shown}
         <p class="steel small">{view.job ? "Shown when the running task ends." : "Reading the file…"}</p>
       {:else if shown.error}

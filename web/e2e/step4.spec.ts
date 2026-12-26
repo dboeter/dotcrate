@@ -1,8 +1,8 @@
 import { expect, test } from "./dotcrate";
+import { install, notice, rule, slot } from "./steps";
 
 test("toggle a component saves immediately and installs cleanly", async ({ page, dotcrate }) => {
-  await page.getByRole("button", { name: "Edit destinations" }).click();
-  const box = page.getByRole("checkbox", { name: "alpha on claude" });
+  const box = slot(page, "alpha", "claude");
   await expect(box).toBeChecked();
   await box.uncheck();
   await expect(box).not.toBeChecked();
@@ -13,33 +13,34 @@ test("toggle a component saves immediately and installs cleanly", async ({ page,
   expect(dotcrate.read("install.yml")).toContain("# header kept");
 
   // Install is the one explicit apply step.
-  await page.getByRole("button", { name: "Preview install" }).first().click();
-  await page.getByRole("button", { name: "Install", exact: true }).click();
-  await expect(page.getByTestId("notice")).toContainText("Installed.");
+  await install(page);
   await page.getByRole("button", { name: "View report" }).click();
-  await expect(page.getByTestId("report")).toContainText("install");
-  await expect(page.getByTestId("report")).toContainText("done");
+  await expect(page.getByTestId("report")).toContainText("Install done");
 });
 
 test("unchecking the last selected component on an all-list works cleanly, and Select all stays available after re-ticking", async ({ page, dotcrate }) => {
-  await page.getByRole("button", { name: "Edit destinations" }).click();
-  const a = page.getByRole("checkbox", { name: "alpha on claude" });
-  const b = page.getByRole("checkbox", { name: "beta on claude" });
+  const a = slot(page, "alpha", "claude");
+  const b = slot(page, "beta", "claude");
   // Click both in sequence without waiting for the first save to settle.
   await a.click();
   await b.click();
   await expect(a).not.toBeChecked();
   await expect(b).not.toBeChecked();
-  await expect(page.getByTestId("notice")).toHaveCount(0);
+  await expect(notice(page)).toHaveCount(0);
   await expect.poll(() => dotcrate.read("install.yml")).toContain("skills: []");
 
-  // Re-ticking both leaves a literal list, so Select all stays enabled to return to all: true.
+  // Re-ticking both leaves a literal list, so Select all stays available to return to all: true.
   await a.check();
   await b.check();
-  const selectAll = page.locator(".matrix th.rt", { hasText: "claude" }).getByRole("button", { name: "Select all" });
-  await expect(selectAll).toBeEnabled();
-  await selectAll.click();
-  await expect(selectAll).toBeDisabled();
+  const head = rule(page, "Skills", "claude");
+  await expect(head).toHaveAccessibleName("Skills on claude: 2 picked");
+  await head.click();
+  const all = page.getByRole("menuitem", { name: "Select all skills" });
+  await expect(all).toBeEnabled();
+  await all.click();
+  await expect(head).toHaveAccessibleName("Skills on claude: all");
+  await head.click();
+  await expect(all).toBeDisabled();
 });
 
 test("Ctrl-C stops an idle server immediately", async ({ dotcrate }) => {
