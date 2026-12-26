@@ -1,6 +1,6 @@
 import type { State } from "../api/types";
 import { changesOf, sentence } from "./changes";
-import { plural } from "./session";
+import { errorCount, plural } from "./session";
 
 /** The one thing to do next, which the dock names on every screen. */
 export interface Step {
@@ -18,16 +18,19 @@ export function nextStep(s: State): Step {
     case "unsaved":
       return { kind: "unsaved", tone: "bad", count, text: `${need.text}.` };
     case "plan":
-      return { kind: "plan", tone: "bad", count, text: "Your config has an error, so there is nothing to install yet." };
-    case "check":
-      return { kind: "check", tone: "bad", count, text: `${plural(count, "check error")} ${count === 1 ? "blocks" : "block"} install.` };
+    case "check": {
+      const errors = errorCount(s) || count;
+      return { kind: need.kind, tone: "bad", count: errors, text: `${plural(errors, "error")} in your config ${errors === 1 ? "blocks" : "block"} install.` };
+    }
     case "review":
       return {
         kind: "review", tone: "pending", count,
         text: `${plural(count, "borrowed component")} ${count === 1 ? "needs" : "need"} your review before anything installs.`,
       };
-    case "drift":
-      return { kind: "install", tone: "pending", count, text: sentence(changesOf(s)) || `${need.text}.` };
+    case "drift": {
+      const changes = changesOf(s);
+      if (changes.length) return { kind: "install", tone: "pending", count, text: sentence(changes) };
+    }
   }
   if (!s.components.length) return { kind: "start", tone: "quiet", count, text: "This config has no components yet." };
   if (!s.components.some((c) => c.selected)) return { kind: "choose", tone: "quiet", count, text: "Nothing is selected yet. Choose where each component goes." };

@@ -2,7 +2,7 @@ import type { Component, List, Runtime, State } from "../api/types";
 import type { Change } from "./changes";
 
 /** What a slot of the grid shows for one component on one runtime. */
-export type Cell = "in" | "add" | "change" | "remove" | "keep" | "off" | "unsupported";
+export type Cell = "in" | "add" | "change" | "remove" | "keep" | "off" | "chosen" | "unsupported";
 
 export const cellText: Record<Cell, string> = {
   in: "In place",
@@ -11,14 +11,17 @@ export const cellText: Record<Cell, string> = {
   remove: "Comes out with the next install",
   keep: "Not selected; an edited copy stays",
   off: "Not selected",
+  chosen: "Selected",
   unsupported: "Not supported",
 };
 
-export function cellsOf(changes: Change[]): (c: Component, runtime: string) => Cell {
+/** Without a plan, nobody knows how a selected component stands on its runtimes. */
+export function cellsOf(changes: Change[], planned = true): (c: Component, runtime: string) => Cell {
   const effects = new Map(changes.filter((x) => x.componentId).map((x) => [`${x.runtime}\n${x.componentId}`, x.effect]));
   return (c, runtime) => {
     const state = c.runtimes[runtime] ?? "unsupported";
     if (state === "unsupported") return state;
+    if (!planned) return state === "included" ? "chosen" : "off";
     const effect = effects.get(`${runtime}\n${c.id}`);
     if (state === "included") {
       if (!effect) return "in";

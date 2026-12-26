@@ -5,13 +5,16 @@ import { nextStep } from "../src/lib/next";
 
 const need = (kind: Need["kind"], count = 1): Need => ({ kind, count, text: `${kind} text` });
 const own = { ...answer.state.components[0]!, selected: true };
-const session = (needs: Need[], more: Partial<State> = {}): State => ({ ...answer.state, components: [own], status: [], needs, ...more });
+const session = (needs: Need[], more: Partial<State> = {}): State => ({ ...answer.state, components: [own], status: [], findings: [], overrides: [], planError: "", needs, ...more });
 
 describe("the next step", () => {
   it("takes the most urgent need, and an unpinned source is never the step", () => {
     expect(nextStep(session([need("plan"), need("check"), need("review")])).kind).toBe("plan");
-    expect(nextStep(session([need("check", 2), need("review")]))).toMatchObject({ kind: "check", tone: "bad", text: "2 check errors block install." });
-    expect(nextStep(session([need("check")])).text).toBe("1 check error blocks install.");
+    expect(nextStep(session([need("check", 2), need("review")]))).toMatchObject({ kind: "check", tone: "bad", count: 2, text: "2 errors in your config block install." });
+    expect(nextStep(session([need("check")])).text).toBe("1 error in your config blocks install.");
+    // the page counts each error once, also when the server names one twice
+    const typo = { gate: "plan", level: "error" as const, message: "unknown skill", path: null, unselected: false };
+    expect(nextStep(session([need("plan"), need("check", 2)], { planError: "unknown skill", findings: [typo] }))).toMatchObject({ kind: "plan", count: 1 });
     expect(nextStep(session([need("unpinned")])).kind).toBe("done");
   });
 
@@ -31,6 +34,13 @@ describe("the next step", () => {
     expect(nextStep(session([], { components: [] }))).toMatchObject({ kind: "start", tone: "quiet" });
     expect(nextStep(session([], { components: [{ ...own, selected: false }] }))).toMatchObject({ kind: "choose", tone: "quiet" });
     expect(nextStep(session([]))).toMatchObject({ kind: "done", tone: "good", text: "Everything matches your config." });
+  });
+
+  it("starts an empty config or selection with a choice, although the skill index is not written yet", () => {
+    const index = { ...answer.state.status[1]!, code: "MISSING" as const, runtime: "", type: "" as const, installed: "", componentId: "" };
+    expect(nextStep(session([need("drift")], { status: [index], components: [] })).kind).toBe("start");
+    expect(nextStep(session([need("drift")], { status: [index], components: [{ ...own, selected: false }] })).kind).toBe("choose");
+    expect(nextStep(session([need("drift")], { status: [index] })).kind).toBe("install");
   });
 
   it("repeats the server's words for edits that were not saved", () => {

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { showInBox } from "./inview";
   import { aroundLine, markParts } from "./library";
   import Marked from "./Marked.svelte";
 
@@ -10,14 +11,7 @@
   // line break, or a file that changed since the search
   const found = $derived(markParts(cut.line, query).some((p) => p.match));
 
-  /** Scrolls the panel around the file and nothing else: scrollIntoView would move the list beside it too. */
-  function bringIntoView(node: HTMLElement) {
-    let box = node.parentElement;
-    while (box && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
-    if (!box) return;
-    const line = (node.querySelector("mark") ?? node).getBoundingClientRect();
-    box.scrollTop += line.top - box.getBoundingClientRect().top - box.clientHeight / 2;
-  }
+  const bringIntoView = (node: HTMLElement) => showInBox(node.querySelector("mark") ?? node);
 </script>
 
 <p class="steel small">{found ? `The match is on line ${line}.` : `The match is at line ${line}.`}</p>

@@ -9,7 +9,7 @@
   import { nextStep } from "../lib/next";
   import { act } from "../lib/notice.svelte";
   import { href } from "../lib/route";
-  import { blockingErrors, checkNotes, plural } from "../lib/session";
+  import { checkNotes, errorCount, plural } from "../lib/session";
   import { useShell } from "../lib/shell";
   import type { View } from "../lib/view";
   import AllFiles from "./AllFiles.svelte";
@@ -24,7 +24,7 @@
   const step = $derived(nextStep(session));
   const changes = $derived(changesOf(session));
   const busy = $derived(!!view.job || view.startingJob);
-  const errors = $derived(blockingErrors(session) + (session.planError ? 1 : 0));
+  const errors = $derived(errorCount(session));
 
   // Install applies the plan the reader saw. Another tab or a file on disk
   // can bring a new one, and that one has to be shown before it installs.

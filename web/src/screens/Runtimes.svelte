@@ -88,15 +88,14 @@
         {#if files(rt)}<p><a href={href("install", "files", rt.name)}>See its files</a></p>{/if}
       </section>
     {/each}
+    {#if split.idle.length}
+      <section class="board pad">
+        <h2>Not in use</h2>
+        <p>DotCrate can also install into {listed(split.idle.map((r) => r.name))}. {split.idle.length === 1 ? "It has" : "They have"} no folder in your home directory, and nothing selects {split.idle.length === 1 ? "it" : "them"}.</p>
+        <p><button class="plain" onclick={choose}>Choose components for {split.idle.length === 1 ? "it" : "them"}</button></p>
+      </section>
+    {/if}
   </div>
-
-  {#if split.idle.length}
-    <section class="board pad idle">
-      <h2>Not in use</h2>
-      <p>DotCrate can also install into {listed(split.idle.map((r) => r.name))}. {split.idle.length === 1 ? "It has" : "They have"} no folder in your home directory, and nothing selects {split.idle.length === 1 ? "it" : "them"}.</p>
-      <p><button class="plain" onclick={choose}>Choose components for {split.idle.length === 1 ? "it" : "them"}</button></p>
-    </section>
-  {/if}
 
   {#if session.presets.length}
     <h2 class="presets">Presets</h2>
@@ -168,11 +167,6 @@
   }
   td.num {
     white-space: nowrap;
-  }
-  .idle {
-    margin-top: 16px;
-    max-width: 80ch;
-    gap: 6px;
   }
   .presets {
     margin-top: 28px;

@@ -43,22 +43,43 @@ export function unapproved(s: State): number {
   return s.components.filter(needsReview).length;
 }
 
-/**
- * Check errors in selected components that block install. An error in a
- * component no runtime selects stays listed in Files, but install never reads it.
- */
-export function blockingErrors(s: State): number {
-  return s.findings.filter((f) => f.level === "error" && !f.unselected).length;
-}
-
-/** What the checks noted, without the reminders to review: a review is work of its own. */
-export function checkNotes(s: State): Finding[] {
-  return s.findings.filter((f) => !(f.gate === "vetted" && f.level === "warning"));
-}
-
 /** Installed names for components the config no longer has. They keep the plan from composing. */
 export function goneOverrides(s: State): Override[] {
   return s.overrides.filter((o) => !s.components.some((c) => c.key.ref === o.key.ref));
+}
+
+/** Whether a message is about an override of a component that is gone: the page lists those with a way to remove them. */
+function ofGone(s: State): (message: string) => boolean {
+  const keys = goneOverrides(s).map((o) => `override key "${o.key.label}"`);
+  return (message) => keys.some((k) => message.includes(k));
+}
+
+/** Why there is no plan; empty when there is one, or when the names of gone components are the whole reason. */
+export function planProblem(s: State): string {
+  return ofGone(s)(s.planError) ? "" : s.planError;
+}
+
+const inside = (path: string, dir: string) => path === dir || path.startsWith(`${dir}/`) || path.startsWith(`${dir}\\`);
+
+/** Whether an error only says that a component cannot be approved, and another error names the file in it that is the reason. */
+function saidOfFile(f: Finding, all: Finding[]): boolean {
+  const dir = f.gate === "vetted" ? f.path?.label : undefined;
+  return !!dir && all.some((o) => o.gate !== "vetted" && o.level === "error" && !!o.path && inside(o.path.label, dir));
+}
+
+/** What the checks noted and the page says nowhere else: a review is work of its own, and the plan's error has its own place. */
+export function checkNotes(s: State): Finding[] {
+  const gone = ofGone(s);
+  const elsewhere = (f: Finding) => (f.gate === "vetted" && f.level === "warning") || (!!s.planError && f.message === s.planError) || gone(f.message);
+  return s.findings.filter((f) => !elsewhere(f) && !saidOfFile(f, s.findings));
+}
+
+/**
+ * What has to be fixed before an install, each error once. An error in a
+ * component no runtime selects is listed too, but install never reads it.
+ */
+export function errorCount(s: State): number {
+  return checkNotes(s).filter((f) => f.level === "error" && !f.unselected).length + goneOverrides(s).length + (planProblem(s) ? 1 : 0);
 }
 
 /** Paths shown whole, with the config and home prefixes in grey: for review surfaces. */

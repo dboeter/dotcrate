@@ -3,7 +3,7 @@
   import type { Ref, State } from "../api/types";
   import Findings from "../lib/Findings.svelte";
   import { act, say } from "../lib/notice.svelte";
-  import { blockingErrors, checkNotes, goneOverrides, shortPaths } from "../lib/session";
+  import { checkNotes, goneOverrides, planProblem, shortPaths } from "../lib/session";
   import { regainFocus } from "../lib/trap";
   import type { View } from "../lib/view";
 
@@ -13,7 +13,8 @@
 
   const notes = $derived(checkNotes(session));
   const gone = $derived(goneOverrides(session));
-  const errors = $derived(blockingErrors(session));
+  const blocks = $derived(notes.some((f) => f.level === "error" && !f.unselected));
+  const problem = $derived(planProblem(session));
 
   async function drop(key: Ref) {
     if (await act("Remove the name", () => client.setOverride(key, ""))) say(`Removed the name for ${key.label}.`);
@@ -21,17 +22,17 @@
   }
 </script>
 
-{#if session.planError}
+{#if problem}
   <section class="callout bad">
     <h2>Your config has an error</h2>
-    <pre>{session.planError}</pre>
+    <pre>{problem}</pre>
   </section>
 {/if}
 
 {#if gone.length}
   <section class="board pad">
     <h2>Names for components that are gone</h2>
-    <p class="steel"><code>install.yml</code> gives these components another installed name, but your config no longer has them.</p>
+    <p class="steel"><code>install.yml</code> gives these components another installed name, but your config no longer has them. That blocks install.</p>
     <ul>
       {#each gone as o (o.key.ref)}
         <li class="row">
@@ -45,7 +46,7 @@
 
 {#if notes.length || !session.planError}
   <section class="board pad">
-    {#if notes.length}<p class="steel">{errors ? "Fix the errors in your config, then check again." : "Nothing here blocks an install."}</p>{/if}
+    {#if notes.length}<p class="steel">{blocks ? "Fix these errors in your config, then check again." : "Nothing in this list blocks an install."}</p>{/if}
     <Findings findings={notes} prefixes={shortPaths(session)} />
   </section>
 {/if}

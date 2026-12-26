@@ -93,7 +93,11 @@ function overall(all: Verdict[], files: FileEffect[]): Change["effect"] {
   return only("keep", "gone") ? "keep" : "remove";
 }
 
-/** What the next install does, by runtime in the order of the state, and within it by component. */
+/**
+ * What the next install does, by runtime in the order of the state, and
+ * within it by component. DotCrate's own skill index follows the
+ * components: with nothing selected it is no reason to install.
+ */
 export function changesOf(s: State): Change[] {
   const groups = new Map<string, Verdict[]>();
   for (const v of s.status) {
@@ -120,6 +124,7 @@ export function changesOf(s: State): Change[] {
       files,
     });
   }
+  if (!s.components.some((c) => c.selected) && out.every((c) => !c.runtime)) return [];
   const order = s.runtimes.map((r) => r.name);
   // the skill index follows the components, so it comes last
   const rank = (c: Change) => (c.runtime ? order.indexOf(c.runtime) : order.length);

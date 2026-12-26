@@ -9,7 +9,6 @@
   import { overridesApply, sameNames } from "../lib/library";
   import type { LibraryView, Show } from "../lib/libraryview.svelte";
   import { act, say } from "../lib/notice.svelte";
-  import { href } from "../lib/route";
   import { LibrarySearch } from "../lib/search.svelte";
   import { needsReview, typeName, typesOf } from "../lib/session";
   import { matchesTag, untagged } from "../lib/tags";
@@ -19,6 +18,7 @@
   import Inspector from "./Inspector.svelte";
   import PresetToggle from "./PresetToggle.svelte";
   import SearchStatus from "./SearchStatus.svelte";
+  import Start from "./Start.svelte";
   import TagNotes from "./TagNotes.svelte";
 
   let { client, view, session, library }: { client: Client; view: View; session: State; library: LibraryView } = $props();
@@ -26,7 +26,7 @@
   const types = $derived(typesOf(session));
   const type = $derived(types.includes(library.type) ? library.type : "");
   const changes = $derived(changesOf(session));
-  const cell = $derived(cellsOf(changes));
+  const cell = $derived(cellsOf(changes, !session.planError));
   const runtimes = $derived(shownRuntimes(session, library.kept));
   $effect.pre(() => {
     const names = runtimes.shown.map((r) => r.name);
@@ -141,43 +141,45 @@
   }
 </script>
 
-<div class="page">
-  <Filters {session} {library} {types} {type} {tag} />
-  <TagNotes {client} {view} tags={session.tags} />
-  {#if typed}
-    <SearchStatus {search} {session} shown={rows.length + offers.length} {hidden} waiting={!!view.job} onshowall={() => library.clear()} />
-  {/if}
+{#if !session.components.length && !session.updates.some((u) => u.components.length)}
+  <div class="page">
+    <h1>Components</h1>
+    <Start configDir={session.configDir} />
+  </div>
+{:else}
+  <div class="page">
+    <Filters {session} {library} {types} {type} {tag} />
+    <TagNotes {client} {view} tags={session.tags} />
+    {#if typed}
+      <SearchStatus {search} {session} shown={rows.length + offers.length} {hidden} waiting={!!view.job} onshowall={() => library.clear()} />
+    {/if}
 
-  <div class="work" class:split={open && wide.current}>
-    <div class="list" id="components-panel" role="tabpanel" aria-labelledby={`type-${type}`}>
-      {#if !session.components.length && !offers.length}
-        <div class="board empty">
-          <p>Put your own components under <span class="mono t">{session.configDir}</span>, in <code>skills/</code>, <code>agents/</code> or <code>hooks/</code>, and choose Refresh.</p>
-          <p>Or <a href={href("add")}>add a repository</a> to borrow them from someone else.</p>
-        </div>
-      {:else if !rows.length && !offers.length}
-        <div class="board empty">
-          <p>
-            {#if typed && search.pending}No names match so far. The files are still being searched.
-            {:else if typed}No component matches this search{library.filtered ? " and the filters" : ""}.
-            {:else}No component matches these filters.{/if}
-          </p>
-          <button class="plain" onclick={() => { library.clear(); library.query = ""; }}>Clear {typed ? "the search and filters" : "the filters"}</button>
-        </div>
-      {:else}
-        <Grid
-          {session} {rows} {offers} {types} {columns} idle={runtimes.idle} {library} {cell} busy={!!view.job}
-          query={typed} found={search.result?.query ?? ""} {hits} {namesOf} {namesKnown}
-          ontoggle={toggle} ondetails={details} onall={selectAll} onnone={selectNone}
-        />
+    <div class="work" class:split={open && wide.current}>
+      <div class="list" id="components-panel" role="tabpanel" aria-labelledby={`type-${type}`}>
+        {#if !rows.length && !offers.length}
+          <div class="board empty">
+            <p>
+              {#if typed && search.pending}No names match so far. The files are still being searched.
+              {:else if typed}No component matches this search{library.filtered ? " and the filters" : ""}.
+              {:else}No component matches these filters.{/if}
+            </p>
+            <button class="plain" onclick={() => { library.clear(); library.query = ""; }}>Clear {typed ? "the search and filters" : "the filters"}</button>
+          </div>
+        {:else}
+          <Grid
+            {session} {rows} {offers} {types} {columns} idle={runtimes.idle} {library} {cell} busy={!!view.job}
+            query={typed} found={search.result?.query ?? ""} {hits} {namesOf} {namesKnown}
+            ontoggle={toggle} ondetails={details} onall={selectAll} onnone={selectNone}
+          />
+        {/if}
+      </div>
+      {#if open}
+        <Inspector {client} {view} {session} component={open} {runtimes} {cell} {changes} names={namesOf(open)} {namesKnown}
+          place={place?.id === open.id ? place : null} docked={wide.current} ontoggle={toggle} onown={() => (place = null)} onclose={closeDetails} />
       {/if}
     </div>
-    {#if open}
-      <Inspector {client} {view} {session} component={open} {runtimes} {cell} {changes} names={namesOf(open)} {namesKnown}
-        place={place?.id === open.id ? place : null} docked={wide.current} ontoggle={toggle} onown={() => (place = null)} onclose={closeDetails} />
-    {/if}
   </div>
-</div>
+{/if}
 
 <Dock {client} {view} />
 

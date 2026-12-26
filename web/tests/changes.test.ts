@@ -136,6 +136,12 @@ describe("the grid", () => {
     expect(["claude", "codex", "pi"].map((r) => cell(b, r))).toEqual(["remove", "keep", "off"]);
   });
 
+  it("claims nothing about a selected component while there is no plan", () => {
+    const cell = cellsOf([], false);
+    const a = component("a", { claude: "included", codex: "not-selected", opencode: "unsupported" });
+    expect(["claude", "codex", "opencode"].map((r) => cell(a, r))).toEqual(["chosen", "off", "unsupported"]);
+  });
+
   it("says a list's rule in two words or three", () => {
     const list = (mode: "all" | "list" | "none", names: string[] = [], exclude: string[] = [], preset = "") => ({ mode, names: names.map(ref), exclude: exclude.map(ref), preset });
     expect(ruleOf(list("all"))).toBe("all");

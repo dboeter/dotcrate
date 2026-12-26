@@ -133,8 +133,7 @@ const (
 	tabSources               // 5: sources and pins, overrides, change review
 )
 
-// tabNames is in the GUI's sidebar order, so a number names the same
-// screen in both interfaces.
+// tabNames is in the order of the number keys.
 var tabNames = []string{"Overview", "Components", "Status", "Plan & check", "Sources"}
 
 // tabLabel is a tab as the tab bar shows it: its key and its name.

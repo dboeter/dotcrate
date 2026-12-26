@@ -145,7 +145,7 @@ test.describe("an error in a component nothing selects", () => {
     await go(page, "Install");
     await page.getByRole("link", { name: /^Checks/ }).click();
     await expect(page.getByTestId("findings")).toContainText("not selected on any runtime, so it does not block install");
-    await expect(page.getByText("Nothing here blocks an install.")).toBeVisible();
+    await expect(page.getByText("Nothing in this list blocks an install.")).toBeVisible();
     await page.getByRole("link", { name: /^Changes/ }).click();
     await installShown(page);
   });

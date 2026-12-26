@@ -1,5 +1,5 @@
 import { expect, test } from "./dotcrate";
-import { dock, go, notice, openDetails, openSource, row, slot } from "./steps";
+import { dock, go, notice, openDetails, openSource, readToEnd, row, slot } from "./steps";
 
 // Accessibility and focus invariants across drawers, notices, and the list.
 
@@ -113,6 +113,17 @@ test("the dark colour scheme turns the floor and the boards dark blue", async ({
   const board = await page.locator("tbody td").first().evaluate((el) => getComputedStyle(el).backgroundColor);
   expect(floor).toBe("rgb(7, 20, 34)");
   expect(board).toBe("rgb(14, 33, 54)");
+});
+
+test("a notice that stays covers nothing that cannot be scrolled out from under it", async ({ page, dotcrate }) => {
+  await page.setViewportSize({ width: 390, height: 440 });
+  dotcrate.write("install.yml", "runtimes: {}\n");
+  await slot(page, "beta", "claude").click();
+  const alert = page.getByRole("alert");
+  await expect(alert).toContainText("Manifest changed on disk");
+  await readToEnd(page);
+  const [last, over] = await Promise.all([slot(page, "beta", "claude").boundingBox(), alert.boundingBox()]);
+  expect(last!.y + last!.height).toBeLessThanOrEqual(over!.y);
 });
 
 test("the next step stands at the foot of every screen", async ({ page }) => {

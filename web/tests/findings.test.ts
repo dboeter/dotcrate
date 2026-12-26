@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { Finding } from "../src/api/types";
+import { state as answer } from "../src/api/golden/state";
+import type { Finding, State } from "../src/api/types";
 import { groupFindings } from "../src/lib/findings";
+import { checkNotes, errorCount, planProblem } from "../src/lib/session";
 
 const finding = (level: Finding["level"], message: string, path: string, unselected = false): Finding => ({
   gate: "static", level, message, path: path ? { label: path, ref: path } : null, unselected,
@@ -42,5 +44,43 @@ describe("check notes", () => {
       ["warning", "line 3: eval", false, []],
       ["warning", "line 3 is long", false, [["a.md", 0]]],
     ]);
+  });
+});
+
+describe("the errors of a config", () => {
+  const session = (more: Partial<State>): State => ({ ...answer.state, components: [], overrides: [], findings: [], planError: "", ...more });
+
+  it("tells one error once, although the checks repeat the plan's", () => {
+    const typo = 'planner claude: skills: include list names unknown skill "betta"';
+    const s = session({ planError: typo, findings: [finding("error", typo, "compose"), finding("error", "junk", "x"), finding("error", "junk", "y", true), finding("warning", "code file", "a.py")] });
+    expect(planProblem(s)).toBe(typo);
+    expect(checkNotes(s).map((f) => f.message)).toEqual(["junk", "junk", "code file"]);
+    expect(errorCount(s)).toBe(2);
+  });
+
+  it("counts a name for a component that is gone instead of the errors it causes", () => {
+    const cause = 'override key "own/compass" matches no discovered component (want origin/name)';
+    const names = ["own/compass", "own/lantern"].map((label) => ({ key: { label, ref: label }, installed: "north" }));
+    const s = session({ planError: `planner claude: ${cause}`, overrides: names, findings: [finding("error", cause, "install.yml"), finding("error", `planner claude: ${cause}`, "compose")] });
+    expect(planProblem(s)).toBe("");
+    expect(checkNotes(s)).toEqual([]);
+    expect(errorCount(s)).toBe(2);
+  });
+
+  it("names the file that keeps a component from approval, not the refusal too", () => {
+    const refusal = (path: string): Finding => ({ ...finding("error", "kit/lamp cannot be approved: unexpected file type", path), gate: "vetted" });
+    const junk = finding("error", "unexpected file type", "/c/upstream/kit/lamp/core.bin");
+    const s = session({ findings: [junk, refusal("/c/upstream/kit/lamp")] });
+    expect(checkNotes(s)).toEqual([junk]);
+    expect(errorCount(s)).toBe(1);
+    // a refusal no other check explains stands on its own, also beside a component whose name starts the same
+    expect(errorCount(session({ findings: [junk, refusal("/c/upstream/kit/lam")] }))).toBe(2);
+    expect(errorCount(session({ findings: [refusal("/c/upstream/kit/lamp")] }))).toBe(1);
+  });
+
+  it("leaves a review to the reviews", () => {
+    const reminder: Finding = { ...finding("warning", "needs review", ""), gate: "vetted" };
+    expect(checkNotes(session({ findings: [reminder] }))).toEqual([]);
+    expect(errorCount(session({}))).toBe(0);
   });
 });

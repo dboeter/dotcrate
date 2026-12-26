@@ -135,6 +135,9 @@
     border-radius: 50%;
     background: var(--load);
   }
+  .inner :global(.good) {
+    color: inherit;
+  }
   .inner :global(.good)::before {
     background: var(--rail-steel);
   }

@@ -14,7 +14,7 @@
   import Path from "./lib/Path.svelte";
   import Report from "./lib/Report.svelte";
   import { href, parseRoute, type Screen } from "./lib/route";
-  import { blockingErrors, shortPaths, unapproved } from "./lib/session";
+  import { errorCount, shortPaths, unapproved } from "./lib/session";
   import { provideShell, type Ending } from "./lib/shell";
   import { regainFocus } from "./lib/trap";
   import { checkUpdates } from "./lib/updates";
@@ -51,7 +51,7 @@
     if (!session) return [];
     const reviews = unapproved(session);
     const updates = session.updates.filter((u) => u.result === "available" && !u.postponed).length;
-    const errors = blockingErrors(session) + (session.planError ? 1 : 0);
+    const errors = errorCount(session);
     const changes = changesOf(session).length;
     return [
       { screen: "components", title: "Components", count: reviews, means: `${reviews === 1 ? "needs" : "need"} review`, bad: false },

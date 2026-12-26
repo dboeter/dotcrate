@@ -4,6 +4,7 @@
   import Dock from "../lib/Dock.svelte";
   import { readOn } from "../lib/ending";
   import { samePins } from "../lib/history";
+  import { onItem } from "../lib/inview";
   import { tellsMore } from "../lib/jobs";
   import { act, say } from "../lib/notice.svelte";
   import { listed } from "../lib/presets";
@@ -151,7 +152,7 @@
             <ol>
               {#each update.components as c (c.id)}
                 <li data-testid="changed">
-                  <svelte:element this={readable(c) ? "a" : "div"} class="item" href={readable(c) ? href("update", source, c.id) : undefined} aria-current={c.id === current?.id ? "true" : undefined}
+                  <svelte:element this={readable(c) ? "a" : "div"} use:onItem={c.id === current?.id} class="item" href={readable(c) ? href("update", source, c.id) : undefined} aria-current={c.id === current?.id ? "true" : undefined}
                     onclick={readable(c) ? (e: MouseEvent) => { e.preventDefault(); goTo(c); window.scrollTo(0, 0); } : undefined} role={readable(c) ? "link" : "note"}>
                     <span class="t">{c.name}</span>
                     <span class="steel small">{changes[c.change]} {typeName(c.type)}, {standing[c.approval]}</span>
@@ -230,7 +231,7 @@
   }
   /* in one column the files come before the decision about them */
   @media (max-width: 900px) {
-    .queue {
+    .desk > .queue {
       display: contents;
     }
     .later {

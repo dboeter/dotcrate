@@ -3,6 +3,7 @@
   import type { Component, Review, State } from "../api/types";
   import Dock from "../lib/Dock.svelte";
   import { readOn } from "../lib/ending";
+  import { onItem } from "../lib/inview";
   import { act, say } from "../lib/notice.svelte";
   import { href } from "../lib/route";
   import { capital, needsReview, plural, typeName } from "../lib/session";
@@ -106,7 +107,7 @@
         <ol>
           {#each queue as c (c.id)}
             <li>
-              <a href={href("review", c.id)} aria-current={c.id === current.id ? "true" : undefined} onclick={(e) => { e.preventDefault(); goTo(c); window.scrollTo(0, 0); }}>
+              <a use:onItem={c.id === current.id} href={href("review", c.id)} aria-current={c.id === current.id ? "true" : undefined} onclick={(e) => { e.preventDefault(); goTo(c); window.scrollTo(0, 0); }}>
                 <span class="t">{c.installed.label}</span>
                 <span class="steel small">
                   {#if c.approval === "approved"}<span class="good">Approved</span>{:else if c.approval === "refused"}<span class="bad">Cannot be approved</span>{:else}{capital(typeName(c.type))} from {c.source || c.origin}{/if}

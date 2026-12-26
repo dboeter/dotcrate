@@ -418,6 +418,7 @@ label.field .steel {
   transition: transform 130ms ease-out;
 }
 .crate.in,
+.crate.chosen,
 .crate.change,
 input.crate:is(.remove, .keep):checked {
   border-color: var(--ink);
@@ -444,7 +445,7 @@ input.crate.off:checked::before {
   transform: none;
 }
 .crate.remove,
-input.crate:is(.in, .change):not(:checked) {
+input.crate:is(.in, .chosen, .change):not(:checked) {
   border: 2px dashed var(--load-edge);
   background: none;
 }
@@ -473,7 +474,8 @@ input.crate:not(:checked)::before {
   width: 100%;
   max-width: 1560px;
   margin: 0 auto;
-  padding: 20px var(--gutter) 40px;
+  /* a notice floats over the end of the page: the last button can be scrolled out from under it */
+  padding: 20px var(--gutter) 104px;
 }
 /* the same left edge as every page, with lines that stay readable */
 .page.reading > * {

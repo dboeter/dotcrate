@@ -16,8 +16,7 @@ import (
 	"github.com/dboeter/dotcrate/internal/textfmt"
 )
 
-// The Overview answers what the GUI's home screen answers
-// (web/src/screens/Overview.svelte): is what the config says installed
+// The Overview answers two questions: is what the config says installed
 // in every runtime, and what needs the operator next? Its one list is
 // what needs doing; Enter opens the view where each item is done.
 
@@ -104,7 +103,6 @@ func (m *Model) needs() []need {
 	return out
 }
 
-// lede is the screen's answer in one sentence, in the GUI's order.
 // lede is the Overview's one-sentence answer and its colour, apart so
 // each row of the wrapped sentence gets the colour.
 func (m *Model) lede() (string, lipgloss.Style) {
