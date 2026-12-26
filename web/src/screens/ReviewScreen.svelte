@@ -3,8 +3,8 @@
   import type { Component, Review, State } from "../api/types";
   import Dock from "../lib/Dock.svelte";
   import { onItem } from "../lib/inview";
-  import { act, say } from "../lib/notice.svelte";
-  import { ReadingState } from "../lib/reading.svelte";
+  import { act, describe, say } from "../lib/notice.svelte";
+  import { endsReview, ReadingState } from "../lib/reading.svelte";
   import { href } from "../lib/route";
   import { canReview, capital, needsReview, plural, typeName } from "../lib/session";
   import { regainFocus } from "../lib/trap";
@@ -41,14 +41,22 @@
   });
   /** The component the last load was for, so that a failure is shown and not repeated. */
   let asked = $state("");
+  /** Why that load failed. */
+  let failure = $state("");
   const key = $derived(current ? `${current.id} ${current.digest}` : "");
-  $effect(() => {
-    const c = current;
-    if (!c || review || view.job || view.startingJob || !view.ready || asked === key) return;
+  async function load(c: Component) {
     asked = key;
-    void act("Load the review", () => client.vet(needsReview(c) ? undefined : c.key));
+    failure = "";
+    const before = client.finished.vet;
+    await act("Load the review", () => client.vet(needsReview(c) ? undefined : c.key), undefined, (err) => (failure = describe(err)));
+    const result = client.finished.vet;
+    if (result?.error && result !== before) failure = result.error.message;
+  }
+  $effect(() => {
+    if (!current || review || view.job || view.startingJob || !view.ready || asked === key) return;
+    void load(current);
   });
-  const problem = $derived(loaded?.error && asked === key ? loaded.error.message : "");
+  const problem = $derived(asked === key ? failure : "");
 
   const reading = $derived(review ? new ReadingState(review) : null);
   /** The review whose approval was refused: its files changed, or the server no longer knows it. */
@@ -66,9 +74,7 @@
 
   async function reload() {
     await act("Refresh", () => client.refresh());
-    asked = "";
-    const c = current;
-    if (c) await act("Load the review", () => client.vet(needsReview(c) ? undefined : c.key));
+    if (current) await load(current);
   }
 
   // the address is replaced, so Back leaves the queue instead of walking it
@@ -80,7 +86,9 @@
     const [c, r, then] = [current, review, next];
     if (!c || !r || sending) return;
     sending = true;
-    const ok = await act(`Approve ${r.key.label}`, () => client.approve(r.id), undefined, () => (outdated = r.id));
+    const ok = await act(`Approve ${r.key.label}`, () => client.approve(r.id), undefined, (err) => {
+      if (endsReview(err)) outdated = r.id;
+    });
     sending = false;
     if (ok) {
       done = [...done, c.id];

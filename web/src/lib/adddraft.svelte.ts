@@ -7,4 +7,10 @@ export class AddDraft {
   picked = $state.raw<string[]>([]);
   /** The answer of the server that the picks belong to. */
   from = $state("");
+
+  /** Picks these, or puts them back. The other picks stay, also those a filter hides. */
+  pick(refs: string[], on: boolean): void {
+    const others = this.picked.filter((p) => !refs.includes(p));
+    this.picked = on ? [...others, ...refs] : others;
+  }
 }

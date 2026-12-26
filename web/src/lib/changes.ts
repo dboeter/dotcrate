@@ -63,11 +63,14 @@ export interface Change {
   files: FileEffect[];
 }
 
-const baseName = (path: string) => path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
+// the server sends the paths of its own system, so a Windows path has no slash
+const separatorOf = (path: string) => (path.includes("/") ? "/" : "\\");
+const baseName = (path: string) => path.slice(path.lastIndexOf(separatorOf(path)) + 1);
 
 /** A file's path inside its component, or its name when it stands on its own. */
 export function shortName(path: string, installed: string): string {
-  const at = installed ? path.lastIndexOf(`/${installed}/`) : -1;
+  const separator = separatorOf(path);
+  const at = installed ? path.lastIndexOf(separator + installed + separator) : -1;
   return at < 0 ? baseName(path) : path.slice(at + installed.length + 2);
 }
 
@@ -168,14 +171,24 @@ export function byOutcome(files: FileEffect[]): { text: string; files: FileEffec
 /** The files that keep install from starting: it checks them all before it writes one. */
 export const stopping = (changes: Change[]): number => changes.flatMap((c) => c.files).filter((f) => f.effect === "blocked").length;
 
-/** The changes as a reader counts them: one component on three runtimes is one component. */
+/**
+ * The changes as a reader counts them: one component on three runtimes is
+ * one component. It is new, or removed, only when it is so on each of them.
+ * The edited copy that stays on a runtime is a thing of its own.
+ */
 function tally(changes: Change[]) {
-  const components = (effect: Change["effect"]) => new Set(changes.filter((c) => c.type && c.effect === effect).map((c) => `${c.type}\n${c.name}`)).size;
+  const effects = new Map<string, Change["effect"]>();
+  for (const c of changes) {
+    if (!c.type || (c.effect !== "add" && c.effect !== "change" && c.effect !== "remove")) continue;
+    const id = `${c.type}\n${c.name}`;
+    effects.set(id, (effects.get(id) ?? c.effect) === c.effect ? c.effect : "change");
+  }
+  const components = (effect: Change["effect"]) => [...effects.values()].filter((e) => e === effect).length;
   return {
     added: components("add"),
     changed: components("change"),
     removed: components("remove"),
-    kept: components("keep"),
+    kept: changes.filter((c) => c.type && c.effect === "keep").length,
     own: changes.filter((c) => !c.type && c.runtime && c.effect !== "gone").length,
     strays: changes.flatMap((c) => (c.place === "elsewhere" ? c.files : [])).filter((f) => f.effect === "remove").length,
     index: changes.some((c) => c.place === "index" && c.effect !== "gone"),

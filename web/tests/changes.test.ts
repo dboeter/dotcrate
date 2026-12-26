@@ -139,6 +139,19 @@ describe("what the next install does", () => {
     expect(count()).toBe(0);
   });
 
+  it("counts a component once, also when the runtimes differ in what happens to it", () => {
+    const of = (...status: Verdict[]) => [sentence(changesOf(session(status))), countOf(changesOf(session(status)))];
+    const [isNew, changes] = [verdict("MISSING", "claude", "a", "SKILL.md"), verdict("DRIFTED", "codex", "a", "SKILL.md")];
+    const leaves = verdict("STALE", "codex", "a", "SKILL.md", { action: "delete" });
+    const stays = (runtime: string) => verdict("STALE", runtime, "a", "SKILL.md", { action: "release" });
+    expect(of(isNew, changes)).toEqual(["The next install changes 1 component.", 1]);
+    expect(of(isNew, leaves)).toEqual(["The next install changes 1 component.", 1]);
+    expect(of(leaves, isNew, verdict("DRIFTED", "pi", "b", "SKILL.md"))).toEqual(["The next install changes 2 components.", 2]);
+    // an edited copy is not a component: each runtime has its own
+    expect(of(stays("claude"), stays("codex"))).toEqual(["The next install stops managing 2 edited copies, which stay.", 2]);
+    expect(of(isNew, stays("codex"))).toEqual(["The next install adds 1 component and stops managing 1 edited copy.", 2]);
+  });
+
   it("tells a copy somebody edited from one the config moved on from", () => {
     const files = [{ edited: true }, {}, {}].map((more, i) => ({ verdict: verdict("DRIFTED", "claude", "a", `${i}.md`, more), effect: "replace" as const }));
     expect(byOutcome(files).map((run) => run.files.length)).toEqual([1, 2]);

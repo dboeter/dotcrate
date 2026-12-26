@@ -1,6 +1,10 @@
 import { SvelteSet } from "svelte/reactivity";
+import { ApiError } from "../api/client";
 import type { FileDiff, Review } from "../api/types";
 import { foldedAtFirst } from "./difflines";
+
+/** Whether an error ends the review itself: its files changed, or the server no longer knows it. After any other one it can be tried again. */
+export const endsReview = (err: unknown): boolean => err instanceof ApiError && (err.code === "digest_changed" || err.code === "unknown_id");
 
 /** Which files of a comparison are closed, and which nobody has opened yet. */
 export class Folds {

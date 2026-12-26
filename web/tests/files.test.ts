@@ -3,6 +3,7 @@ import type { PlanRecord, State, Verdict } from "../src/api/types";
 import { state as answer } from "../src/api/golden/state";
 import { byOutcome, outcome, shortName } from "../src/lib/changes";
 import { packsOf, recordFinder } from "../src/lib/files";
+import { splitPath } from "../src/lib/session";
 
 const verdict = (path: string, more: Partial<Verdict> = {}): Verdict => ({
   code: "OK", owner: "claude", runtime: "claude", destination: { label: path, ref: path }, key: "", reason: "", action: "",
@@ -31,6 +32,15 @@ describe("the words for one file", () => {
     expect(shortName("/home/u/.claude/CLAUDE.md", "")).toBe("CLAUDE.md");
     // a directory above with the same name is not the component
     expect(shortName("/home/a/.claude/skills/a/SKILL.md", "a")).toBe("SKILL.md");
+    // on Windows
+    expect(shortName("C:\\Users\\u\\.claude\\skills\\a\\docs\\x.md", "a")).toBe("docs\\x.md");
+    expect(shortName("C:\\Users\\u\\.claude\\agents\\a.md", "a")).toBe("a.md");
+  });
+
+  it("shortens the start of a path, also on Windows", () => {
+    expect(splitPath("/home/u/.claude/a.md", [{ path: "/home/u", short: "~" }])).toEqual(["~/", ".claude/a.md"]);
+    expect(splitPath("C:\\Users\\u\\.claude\\a.md", [{ path: "C:\\Users\\u", short: "~" }])).toEqual(["~\\", ".claude\\a.md"]);
+    expect(splitPath("/home/user2/a.md", [{ path: "/home/u", short: "~" }])).toEqual(["", "/home/user2/a.md"]);
   });
 
   it("puts files with the same outcome together", () => {
@@ -55,6 +65,11 @@ describe("the list of all files", () => {
       ["a", "skills", "/home/u/.claude/skills/a", 1],
       ["b", "skills", "/home/u/.claude/skills/b", 2],
     ]);
+  });
+
+  it("finds the directory of a component on Windows, whatever file comes first", () => {
+    const at = (file: string) => verdict(`C:\\Users\\u\\.claude\\skills\\a\\${file}`, { type: "skills", installed: "a", componentId: "skills/own/a" });
+    expect(packsOf([at("docs\\x.md"), at("SKILL.md")]).map((p) => p.folder)).toEqual(["C:\\Users\\u\\.claude\\skills\\a"]);
   });
 
   it("finds the record of a file, also when two components write one settings file", () => {

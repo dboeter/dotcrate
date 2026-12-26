@@ -353,7 +353,8 @@ place of the next step. A screen with a decision of its own fills the dock
 with it: a review, an update, an install, an add. The links at the top count
 the work of their section: components to review, updates, and the changes of
 the next install or, in red, what blocks it. The changes are counted as the
-dock names them (`countOf`), so a component on three runtimes is one. An error
+dock names them (`countOf`), so a component on three runtimes is one. It is a
+change when it is new on one of them and leaves another. An error
 counts once, also when the plan, a gate and a refused approval each report it
 (`errorCount`). A refused component is such an error and no review, because no
 review can approve it. Warnings count as no work.
@@ -417,7 +418,8 @@ digest. A file that would take the review past 5,000 lines starts closed, and
 the review says how many nobody opened. **Approve** works at any time and opens
 the next one, and **Skip** leaves one for later.
 When the files changed after the review was made, the approval is refused and
-the dock offers to load the review again. For a refused component the dock has
+the dock offers to load the review again. After any other failure the review
+stays, to try again. For a refused component the dock has
 no **Approve**. It holds **Choose its runtimes**, which opens the details:
 nothing installs while a runtime takes it. A finding in a component that no
 runtime selects stays in the checks and blocks nothing.

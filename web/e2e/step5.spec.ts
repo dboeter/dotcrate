@@ -85,6 +85,27 @@ test.describe("review", () => {
     await approve(page, "src-a/gamma");
   });
 
+  test("an approval that fails for another reason blames no file, and can be tried again", async ({ page }) => {
+    await page.route("**/api/reviews/*/approve", (route) => route.fulfill({ status: 409, json: { code: "locked", message: "held by another dotcrate", revision: 0 } }), { times: 1 });
+    await review(page);
+    const button = dock(page).getByRole("button", { name: "Approve src-a/gamma" });
+    await button.click();
+    await expect(notice(page)).toContainText("Approve src-a/gamma failed: held by another dotcrate");
+    await expect(dock(page)).not.toContainText("The files changed");
+    await button.click();
+    await expect(notice(page)).toContainText("Approved src-a/gamma.");
+  });
+
+  test("a review that could not be loaded says why, and loads on request", async ({ page }) => {
+    await page.route("**/api/jobs/vet", (route) => route.fulfill({ status: 500, json: { code: "internal", message: "out of reach", revision: 0 } }), { times: 1 });
+    await go(page, "Components");
+    await dock(page).getByRole("link", { name: "Review 1" }).click();
+    await expect(page.getByText("The review could not be loaded: out of reach")).toBeVisible();
+    await dock(page).getByRole("button", { name: "Reload the review" }).click();
+    await expect(page.getByTestId("review")).toContainText("src-a/gamma");
+    await approve(page, "src-a/gamma");
+  });
+
   test("a component that can never be approved can still be reviewed to read the refusal", async ({ page, dotcrate }) => {
     symlinkSync("SKILL.md", join(dotcrate.config, gamma, "link.md"));
     await page.getByRole("button", { name: "Refresh" }).click();
@@ -509,6 +530,18 @@ test.describe("staged source", () => {
     await expect(r).not.toContainText(said);
     await page.getByLabel("Compare with the files in your config instead").check();
     await expect(r).toContainText(said);
+    await markReviewed(page, "gamma");
+  });
+
+  test("a change whose files moved on is loaded again before it can be marked", async ({ page }) => {
+    await page.route("**/api/reviews/*/mark-reviewed", (route) => route.fulfill({ status: 409, json: { code: "digest_changed", message: "src-a/gamma: files changed", revision: 0 } }), { times: 1 });
+    await check(page);
+    await source(page, "src-a").getByRole("link", { name: "Review update" }).click();
+    await expect(page.getByTestId("review")).toContainText("new version");
+    const again = page.waitForRequest("**/api/updates/*/review", { timeout: 3000 });
+    await dock(page).getByRole("button", { name: "Mark reviewed" }).click();
+    await expect(notice(page)).toContainText("Mark reviewed failed: src-a/gamma: files changed");
+    await again;
     await markReviewed(page, "gamma");
   });
 

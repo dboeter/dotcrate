@@ -36,7 +36,6 @@
   const shown = $derived(candidates.filter((c) => [c.name, c.description, c.path.label].some((t) => t.toLowerCase().includes(draft.filter.trim().toLowerCase()))));
   const free = $derived(shown.filter(pickable));
   const paths = $derived(candidates.filter((c) => picked.includes(c.path.ref)).map((c) => c.path));
-  const pick = (c: Candidate, on: boolean) => (draft.picked = on ? [...picked, c.path.ref] : picked.filter((p) => p !== c.path.ref));
 
   // --- what an add would do, asked again whenever the picks or the name change ---
   const inputs = $derived(JSON.stringify([browse?.id ?? "", draft.name.trim(), picked]));
@@ -130,7 +129,7 @@
       {#if candidates.length > 8}<input type="search" placeholder="Filter by name or description" aria-label="Filter the offer" bind:value={draft.filter} />{/if}
       {#if free.length > 1}
         {@const all = free.every((c) => picked.includes(c.path.ref))}
-        <button class="plain" onclick={() => (draft.picked = all ? [] : [...new Set([...picked, ...free.map((c) => c.path.ref)])])}>{all ? "Pick none" : `Pick all ${free.length}`}</button>
+        <button class="plain" onclick={() => draft.pick(free.map((c) => c.path.ref), !all)}>{all ? "Pick none" : `Pick all ${free.length}`}</button>
       {/if}
     </div>
     {#if !candidates.length}
@@ -139,7 +138,7 @@
       <ul class="board offer">
         {#each shown as c (c.path.ref)}
           <li class:off={!pickable(c)}>
-            <input type="checkbox" class="crate {picked.includes(c.path.ref) ? 'add' : 'off'}" aria-label={`pick ${c.path.label}`} disabled={!pickable(c)} checked={picked.includes(c.path.ref)} onchange={(e) => pick(c, e.currentTarget.checked)} />
+            <input type="checkbox" class="crate {picked.includes(c.path.ref) ? 'add' : 'off'}" aria-label={`pick ${c.path.label}`} disabled={!pickable(c)} checked={picked.includes(c.path.ref)} onchange={(e) => draft.pick([c.path.ref], e.currentTarget.checked)} />
             <div class="what">
               <p><button class="plain name" onclick={() => (preview = c)}><span class="t">{c.name}</span></button> <span class="steel small">{typeName(c.type)}</span></p>
               <p class="steel t">{c.description}</p>

@@ -117,11 +117,11 @@ export interface Prefix {
 export function splitPath(label: string, prefixes: Prefix[]): readonly [string, string] {
   let best: Prefix | null = null;
   for (const p of prefixes) {
-    if (p.path && (label === p.path || label.startsWith(p.path + "/")) && p.path.length > (best?.path.length ?? -1)) best = p;
+    if (p.path && inside(label, p.path) && p.path.length > (best?.path.length ?? -1)) best = p;
   }
   if (!best) return ["", label];
   if (label === best.path) return [best.short ?? best.path, ""];
-  return [(best.short ?? best.path) + "/", label.slice(best.path.length + 1)];
+  return [(best.short ?? best.path) + label.charAt(best.path.length), label.slice(best.path.length + 1)];
 }
 
 /** Whether a filter text q (already lowercased) is in a path, as the server sent it or as a list shows it. */

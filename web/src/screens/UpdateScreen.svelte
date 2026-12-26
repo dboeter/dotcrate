@@ -7,7 +7,7 @@
   import { tellsMore } from "../lib/jobs";
   import { act, say } from "../lib/notice.svelte";
   import { listed } from "../lib/presets";
-  import { ReadingState } from "../lib/reading.svelte";
+  import { endsReview, ReadingState } from "../lib/reading.svelte";
   import { href } from "../lib/route";
   import { capital, plural, typeName } from "../lib/session";
   import { useShell } from "../lib/shell";
@@ -71,15 +71,17 @@
     if (!r || !c || sending) return;
     const then = open.find((x) => x.id !== c.id);
     sending = true;
-    const ok = await act("Mark reviewed", () => client.markReviewed(r.id));
+    const ok = await act("Mark reviewed", () => client.markReviewed(r.id), undefined, (err) => {
+      if (!endsReview(err)) return;
+      review = null;
+      asked = ""; // so it is loaded again
+    });
     sending = false;
-    if (ok) {
-      // stay on it when it was the last: the decision is next
-      if (then) {
-        goTo(then);
-        window.scrollTo(0, 0);
-      }
-    } else asked = "";
+    // stay on it when it was the last: the decision is next
+    if (ok && then) {
+      goTo(then);
+      window.scrollTo(0, 0);
+    }
     regainFocus(document.querySelector<HTMLElement>(".dock"));
   }
 
