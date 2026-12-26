@@ -109,14 +109,16 @@ view shows only the refusal. Every row is wrapped, never cut, and a
 continuation row starts with `↪`. `n` and `p` move between views, `esc`
 closes and says how many are approved and how many are left.
 
-`y` approves the view shown, once, and only when its last row has been
-on screen since the view was shown, the view can be approved, and dotcrate
-was started on a terminal (`tui.Options.Approval`; `dotcrate tui` with a
-redirected stdin or stdout reviews but cannot approve). `y` never moves
-on by itself, and every change of view starts at its top with the end
-not yet seen, so a held `y` approves at most one component. `Enter`
-does nothing there. `Approve` runs synchronously; the model reloads, so
-the `vetted` warning leaves the gate bar.
+`y` approves the view shown, once and at any time, when the view can be
+approved and dotcrate was started on a terminal (`tui.Options.Approval`;
+`dotcrate tui` with a redirected stdin or stdout reviews but cannot
+approve). How much of the view to read first is the operator's choice.
+`y` never moves on by itself, so a held `y` approves at most one
+component. When the files changed since the view was shown, `y` reads them
+again and shows them instead. A view that `y` brings up like this waits
+for another key before `y` counts, so a held `y` cannot approve files
+nobody saw. `Enter` does nothing there. `Approve` runs synchronously; the
+model reloads, so the `vetted` warning leaves the gate bar.
 
 Overlays take focus and close with `Esc`; no destructive choice sits on
 `Enter`. Save shows `Pending()` per file and names what follows (`Save

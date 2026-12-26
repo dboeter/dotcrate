@@ -789,10 +789,11 @@ keeps the one-line summary until the next action.
 **Vet.** `V` on any tab, or from the run log after install refused an
 unapproved vendored component, opens one review per component, full width,
 in `dotcrate vet`'s order. Rows wrap and are never cut; a continuation row starts
-with `↪`. `y` approves only after the last row has been on screen since the
-view was shown, never on `Enter`, and does not move on by itself; `n` and `p`
-change view, each starting at its top again. Without a terminal the review
-shows but cannot approve, and the footer says why.
+with `↪`. `y` approves at any time, never on `Enter`, and does not move on by
+itself; `n` and `p` change view, each starting at its top again. When the files
+changed since the view was shown, the new ones take their place, and `y` there
+waits for another key first. Without a terminal the review shows but cannot
+approve, and the footer says why.
 
 ```text
   Vet 1 of 2: demo-owner-productivity/teach (skills)

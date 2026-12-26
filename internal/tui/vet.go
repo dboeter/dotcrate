@@ -11,9 +11,9 @@ import (
 	"github.com/dboeter/dotcrate/internal/textfmt"
 )
 
-// The vet review (ADR 0012). y approves only after the view's last row
-// has been on screen since the view was shown, and never moves on by
-// itself, so a held y approves at most one component.
+// The vet review (ADR 0012). y approves the view on screen at any time.
+// It never moves on by itself, so a held y approves at most one component,
+// and a view that y brings up waits for another key before y counts.
 
 const (
 	refusedTitle = "Install refused: vendored components not approved"
@@ -23,7 +23,7 @@ const (
 type vetState struct {
 	views        []app.VetView
 	cur          int
-	seen         bool         // the current view's last row has been on screen
+	fromY        bool         // y brought this view up, so the next y can be the same key held down
 	rereadFailed map[int]bool // views that may be stale: no y
 	approved     int          // approvals in this review
 	rows         []string     // the current view's wrapped rows, at width rowsW
@@ -95,6 +95,7 @@ func (m *Model) finishVet(d vetDone) {
 		m.fail(d.err)
 		return
 	}
+	m.vet.fromY = true
 	for _, v := range d.views { // Vet(key) returns every type sharing the key
 		if v.Type == m.vet.views[i].Type {
 			m.vet.views[i] = v
@@ -128,7 +129,7 @@ func (m *Model) dropView(i int) {
 }
 
 func (m *Model) openVet(views []app.VetView) {
-	m.vet = vetState{views: views, rereadFailed: map[int]bool{}}
+	m.vet = vetState{views: views, rereadFailed: map[int]bool{}, fromY: m.vet.fromY}
 	m.overlay = ovVet
 	if m.msg == refusedMsg {
 		m.msg, m.msgErr = "", false // the review answers it
@@ -136,10 +137,9 @@ func (m *Model) openVet(views []app.VetView) {
 	m.showView(0)
 }
 
-// showView shows view i at its top, its end not yet seen.
+// showView shows view i at its top.
 func (m *Model) showView(i int) {
-	m.vet.cur, m.vet.seen, m.vet.rows, m.scroll = i, false, nil, 0
-	m.checkSeen()
+	m.vet.cur, m.vet.rows, m.scroll = i, nil, 0
 }
 
 // vetGeometry is the overlay body's row width and visible rows, as
@@ -154,21 +154,14 @@ func (m *Model) vetRows() []string {
 	return m.vet.rows
 }
 
-// checkSeen clamps the scroll to the last screenful and marks the end
-// seen once the last row is on screen. Update calls it after every key,
-// resize and change of view.
-func (m *Model) checkSeen() {
+// clampVet keeps the review's scroll within the last screenful. Update
+// calls it after every key and resize.
+func (m *Model) clampVet() {
 	if m.overlay != ovVet || len(m.vet.views) == 0 {
 		return
 	}
-	rows := m.vetRows()
 	_, shown := m.vetGeometry()
-	m.scroll = max(0, min(m.scroll, len(rows)-shown))
-	// below 9 rows or 6 columns dotcrate draws more than the terminal shows,
-	// so the terminal itself may cut off the last row
-	if m.scroll+shown >= len(rows) && m.h >= 9 && m.w >= 6 {
-		m.vet.seen = true
-	}
+	m.scroll = max(0, min(m.scroll, len(m.vetRows())-shown))
 }
 
 // multiRows is multi-line text as escaped rows; rows after the first
@@ -226,11 +219,11 @@ func (m *Model) vetBody(v app.VetView) []row {
 	return append(out, row{}, row{text: "digest " + textfmt.EscapeLine(v.Digest), st: &stBold})
 }
 
-// canApprove is when y works: the end has been on screen, the view can
-// be approved and is not yet, and dotcrate was started on a terminal.
+// canApprove is when y works: the view can be approved and is not yet, y
+// did not bring it up, and dotcrate was started on a terminal.
 func (m *Model) canApprove() bool {
 	v := m.vet.views[m.vet.cur]
-	return m.vet.seen && v.ID != "" && !v.Approved && !m.vet.rereadFailed[m.vet.cur] && m.approval
+	return v.ID != "" && !v.Approved && !m.vet.fromY && !m.vet.rereadFailed[m.vet.cur] && m.approval
 }
 
 func (m *Model) vetKey(s string) tea.Cmd {
@@ -239,6 +232,9 @@ func (m *Model) vetKey(s string) tea.Cmd {
 			m.overlay = ovNone
 		}
 		return nil
+	}
+	if s != "y" {
+		m.vet.fromY = false
 	}
 	switch s {
 	case "esc":
@@ -293,7 +289,9 @@ func (m *Model) approve() tea.Cmd {
 	case errors.Is(err, app.ErrUnknownReview):
 		// the TUI uses each ID once, so this is a bug: start over
 		m.fail(err)
-		return m.startReview()
+		cmd := m.startReview()
+		m.vet.fromY = true
+		return cmd
 	default:
 		m.fail(err)
 	}
@@ -330,8 +328,8 @@ func (m *Model) vetFooter() string {
 		approveHint = "V starts a fresh review"
 	case !m.approval:
 		approveHint = "Approval is off: dotcrate was not started on a terminal"
-	case !m.vet.seen:
-		approveHint = "scroll to the end to approve"
+	case m.vet.fromY:
+		approveHint = "any other key, then y to approve"
 	default:
 		approveHint = stAccent.Render("y approve")
 	}
