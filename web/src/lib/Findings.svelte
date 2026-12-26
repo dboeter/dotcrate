@@ -1,90 +1,78 @@
 <script lang="ts">
   import type { Finding } from "../api/types";
+  import { groupFindings, type Place } from "./findings";
   import Path from "./Path.svelte";
-  import type { Prefix } from "./session";
+  import { plural, type Prefix } from "./session";
 
-  let { findings, prefixes = [], empty = "No issues found." }: { findings: Finding[]; prefixes?: Prefix[]; empty?: string } = $props();
+  // The notes of the checks. A note that many places share stands once.
+  let { findings, prefixes = [], empty = "The checks found nothing." }: { findings: Finding[]; prefixes?: Prefix[]; empty?: string } = $props();
+
+  const groups = $derived(groupFindings(findings));
 </script>
 
-{#if findings.length === 0}
-  <p class="empty">{empty}</p>
+{#snippet place(p: Place)}
+  <p class="steel small"><Path label={p.path.label} {prefixes} />{p.line ? `, line ${p.line}` : ""}</p>
+{/snippet}
+
+{#if !groups.length}
+  <p class="steel">{empty}</p>
 {:else}
-  <div class="scroll group-card">
-    <table>
-      <thead><tr><th>Level</th><th>Check</th><th>Details</th></tr></thead>
-      <tbody>
-        {#each findings as f, i (i)}
-          <tr>
-            <td class="lvl">
-              <span class="pill" class:negative={f.level === "error" && !f.unselected} class:warning={f.level === "warning"}>{f.level}</span>
-              {#if f.unselected}<div class="muted small" title="Not selected by any runtime; does not block install.">not selected</div>{/if}
-            </td>
-            <td class="t muted gate">{f.gate}</td>
-            <td class="finding">
-              <div class="t line" tabindex="-1">{f.message}</div>
-              {#if f.path}<div class="line where" tabindex="-1"><Path label={f.path.label} {prefixes} /></div>{/if}
-            </td>
-          </tr>
-        {/each}
-      </tbody>
-    </table>
-  </div>
+  <ul data-testid="findings">
+    {#each groups as g, i (i)}
+      <li>
+        <span class="level" class:bad={g.level === "error" && !g.unselected}>{g.level === "error" ? "Error" : "Warning"}</span>
+        <div class="what">
+          <p class="t">{g.message}<span class="steel">{g.unselected ? " (not selected on any runtime, so it does not block install)" : ""}</span></p>
+          {#if g.places.length < 6}
+            {#each g.places as p, j (j)}{@render place(p)}{/each}
+          {:else}
+            <details>
+              <summary>{plural(g.places.length, "place")}</summary>
+              {#each g.places as p, j (j)}{@render place(p)}{/each}
+            </details>
+          {/if}
+        </div>
+        <span class="steel small t">{g.gate}</span>
+      </li>
+    {/each}
+  </ul>
 {/if}
 
 <style>
-  .scroll {
-    overflow-x: auto;
+  ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
   }
-  .lvl {
-    white-space: nowrap;
+  li {
+    display: grid;
+    grid-template-columns: 68px minmax(0, 1fr) auto;
+    gap: 2px 12px;
+    padding: 9px 0;
+    border-top: 1px solid var(--seam);
   }
-  .small {
-    font-size: 11px;
-    margin-top: 3px;
+  li:first-child {
+    border-top: none;
   }
-  .gate {
-    white-space: nowrap;
+  .level {
+    font-weight: 500;
   }
-  .finding {
-    width: 100%;
-    max-width: 0;
+  .what {
+    min-width: 0;
   }
-  .line {
-    overflow-x: auto;
+  summary {
+    width: max-content;
+    font-size: var(--small);
+    color: var(--link);
+    cursor: pointer;
   }
-  .where {
-    margin-top: 2px;
-    font-size: var(--fs-small);
-    color: var(--muted);
-  }
-  @media (max-width: 780px) {
-    thead {
-      display: none;
+  @media (max-width: 720px) {
+    li {
+      grid-template-columns: minmax(0, 1fr) auto;
     }
-    table,
-    tbody {
-      display: block;
-    }
-    tr {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 4px 10px;
-      padding: 12px 14px;
-      border-bottom: 1px solid var(--rule);
-    }
-    tr:last-child {
-      border-bottom: none;
-    }
-    td {
-      display: block;
-      padding: 0;
-      border: none;
-    }
-    .finding {
-      flex-basis: 100%;
-      max-width: 100%;
-      min-width: 0;
+    .what {
+      order: 1;
+      grid-column: 1 / -1;
     }
   }
 </style>

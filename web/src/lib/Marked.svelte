@@ -11,7 +11,7 @@
 <style>
   /* bold and underlined too, so the match does not rest on colour alone */
   mark {
-    background: var(--pill-accent-bg);
+    background: var(--mark);
     color: inherit;
     font-weight: 600;
     text-decoration: underline;

@@ -1,4 +1,5 @@
 import type { ComponentType, Preset, Runtime, State } from "../api/types";
+import { typeName } from "./session";
 
 /** "a", "a and b", "a, b and c". */
 export function listed(names: string[]): string {
@@ -7,6 +8,16 @@ export function listed(names: string[]): string {
 
 export function presetOf(s: State, name: string): Preset | undefined {
   return s.presets.find((p) => p.name === name);
+}
+
+/** Why a component that a runtime selects is on it, as a sentence. */
+export function whySelected(s: State, rt: Runtime, type: ComponentType): string {
+  const list = rt.lists[type];
+  if (list?.preset) {
+    const others = (presetOf(s, list.preset)?.runtimes ?? []).filter((r) => r !== rt.name);
+    return `Preset ${list.preset} selects it${others.length ? `, for ${listed(others)} too` : ""}`;
+  }
+  return list?.mode === "all" ? `${rt.name} takes all ${typeName(type, 2)}` : "Picked by name";
 }
 
 /** Why install.yml selects the runtime's components of this type. */

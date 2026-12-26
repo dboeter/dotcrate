@@ -15,16 +15,16 @@
   }
 </script>
 
-<p class="muted">{found ? `The match is on line ${line}.` : `The match is at line ${line}.`}</p>
-<pre class="preview">{cut.before}<span class="hit-line" data-testid="matching-line" use:bringIntoView><Marked text={cut.line} {query} /></span>{cut.after}</pre>
+<p class="steel small">{found ? `The match is on line ${line}.` : `The match is at line ${line}.`}</p>
+<pre>{cut.before}<span class="hit" data-testid="matching-line" use:bringIntoView><Marked text={cut.line} {query} /></span>{cut.after}</pre>
 
 <style>
-  .preview {
-    font-size: 12.5px;
+  pre {
+    width: 100%;
     line-height: 19px;
   }
-  .hit-line {
-    background: var(--active);
-    box-shadow: -3px 0 0 var(--accent);
+  .hit {
+    background: var(--load-wash);
+    box-shadow: -4px 0 0 var(--load-edge);
   }
 </style>

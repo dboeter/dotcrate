@@ -1,0 +1,162 @@
+import { describe, expect, it } from "vitest";
+import type { Component, State, Verdict } from "../src/api/types";
+import { state as answer } from "../src/api/golden/state";
+import { changesOf, effectOf, sentence } from "../src/lib/changes";
+import { cellsOf, ruleOf, shownRuntimes } from "../src/lib/grid";
+
+const ref = (label: string) => ({ label, ref: `r-${label}` });
+/** A verdict of one file: of a component when `name` is set, else of the runtime. */
+const verdict = (code: Verdict["code"], runtime: string, name: string, file: string, more: Partial<Verdict> = {}): Verdict => ({
+  code,
+  owner: code === "STALE" ? "" : runtime,
+  runtime,
+  destination: ref(`/home/u/.${runtime}/${name ? `skills/${name}/` : ""}${file}`),
+  key: "",
+  reason: "",
+  action: "",
+  componentId: name ? `skills/own/${name}` : "",
+  type: name ? "skills" : "",
+  origin: "own",
+  component: name,
+  installed: name,
+  ...more,
+});
+const session = (status: Verdict[], more: Partial<State> = {}): State => ({ ...answer.state, status, ...more });
+const summary = (status: Verdict[]) => changesOf(session(status)).map((c) => [c.runtime, c.name, c.effect, c.files.length]);
+
+describe("what the next install does", () => {
+  it("names the effect of every verdict", () => {
+    const of = (code: Verdict["code"], action: Verdict["action"] = "") => effectOf(verdict(code, "claude", "a", "SKILL.md", { action }));
+    expect([of("OK"), of("MISSING"), of("DRIFTED"), of("INVALID")]).toEqual(["", "add", "replace", "blocked"]);
+    expect((["delete", "retire", "release", "release-other", "refuse", "none"] as const).map((a) => of("STALE", a))).toEqual([
+      "remove", "remove", "keep", "keep", "blocked", "gone",
+    ]);
+  });
+
+  it("groups files by runtime and component, and leaves out what stays as it is", () => {
+    expect(
+      summary([
+        verdict("OK", "claude", "same", "SKILL.md"),
+        verdict("MISSING", "claude", "new", "SKILL.md"),
+        verdict("MISSING", "claude", "new", "docs/more.md"),
+        verdict("MISSING", "codex", "new", "SKILL.md"),
+        verdict("STALE", "codex", "old", "SKILL.md", { action: "delete" }),
+      ]),
+    ).toEqual([
+      ["claude", "new", "add", 2],
+      ["codex", "new", "add", 1],
+      ["codex", "old", "remove", 1],
+    ]);
+  });
+
+  it("calls a component changed when only some of its files are new, gone or different", () => {
+    expect(
+      summary([
+        verdict("OK", "claude", "a", "SKILL.md"),
+        verdict("MISSING", "claude", "a", "docs/new.md"),
+        verdict("DRIFTED", "claude", "b", "SKILL.md"),
+        verdict("OK", "claude", "c", "SKILL.md"),
+        verdict("STALE", "claude", "c", "docs/old.md", { action: "retire" }),
+      ]),
+    ).toEqual([
+      ["claude", "a", "change", 1],
+      ["claude", "b", "change", 1],
+      ["claude", "c", "change", 1],
+    ]);
+  });
+
+  it("keeps an edited copy apart from a removal, and a refusal above all", () => {
+    expect(
+      summary([
+        verdict("STALE", "claude", "edited", "SKILL.md", { action: "release" }),
+        verdict("STALE", "claude", "mixed", "SKILL.md", { action: "release" }),
+        verdict("STALE", "claude", "mixed", "docs/a.md", { action: "delete" }),
+        verdict("STALE", "claude", "gone", "SKILL.md", { action: "none" }),
+        verdict("STALE", "claude", "odd", "SKILL.md", { action: "refuse" }),
+        verdict("STALE", "claude", "odd", "docs/a.md", { action: "delete" }),
+      ]),
+    ).toEqual([
+      ["claude", "edited", "keep", 1],
+      ["claude", "mixed", "remove", 2],
+      ["claude", "gone", "gone", 1],
+      ["claude", "odd", "blocked", 2],
+    ]);
+  });
+
+  it("lists the keys of a settings file under that file", () => {
+    const keyed = (code: Verdict["code"], key: string) => verdict(code, "claude", "", "settings.json", { key });
+    const [settings, ...rest] = changesOf(session([keyed("OK", "/env"), keyed("MISSING", "/hooks"), keyed("DRIFTED", "/model")]));
+    expect(rest).toEqual([]);
+    expect(settings).toMatchObject({ name: "settings.json", type: "", effect: "change" });
+    expect(settings!.files.map((f) => [f.verdict.key, f.effect])).toEqual([["/hooks", "add"], ["/model", "replace"]]);
+  });
+
+  it("says it in one sentence, counting a component once over its runtimes", () => {
+    const say = (...status: Verdict[]) => sentence(changesOf(session(status)));
+    expect(say(verdict("MISSING", "claude", "a", "SKILL.md"), verdict("MISSING", "codex", "a", "SKILL.md"))).toBe("The next install adds 1 component.");
+    expect(
+      say(
+        verdict("MISSING", "claude", "a", "SKILL.md"),
+        verdict("MISSING", "claude", "b", "SKILL.md"),
+        verdict("DRIFTED", "claude", "c", "SKILL.md"),
+        verdict("STALE", "claude", "d", "SKILL.md", { action: "delete" }),
+        verdict("DRIFTED", "claude", "", "settings.json"),
+      ),
+    ).toBe("The next install adds 2 components, changes 1, removes 1 and updates 1 runtime file.");
+    expect(say(verdict("DRIFTED", "claude", "", "settings.json"), verdict("DRIFTED", "codex", "", "config.toml"))).toBe("The next install updates 2 runtime files.");
+    // DotCrate's own index follows every selection, so alone it is worth a word and beside others none
+    const index = verdict("DRIFTED", "shared", "", "skill-index.txt", { runtime: "" });
+    expect(say(index)).toBe("The next install updates DotCrate's own skill index.");
+    expect(say(index, verdict("MISSING", "claude", "a", "SKILL.md"))).toBe("The next install adds 1 component.");
+    expect(say(verdict("STALE", "claude", "a", "SKILL.md", { action: "release" }))).toBe("The next install stops managing 1 edited copy, which stays.");
+    expect(say(verdict("STALE", "claude", "a", "SKILL.md", { action: "none" }))).toBe("The next install only tidies its records.");
+    expect(say(verdict("INVALID", "claude", "", "settings.json"))).toBe("1 file stops the next install.");
+    expect(say()).toBe("");
+  });
+});
+
+describe("the grid", () => {
+  const component = (name: string, runtimes: Component["runtimes"]): Component => ({ ...answer.state.components[0]!, id: `skills/own/${name}`, name, installed: ref(name), runtimes });
+
+  it("gives each component and runtime the state its slot shows", () => {
+    const cell = cellsOf(
+      changesOf(
+        session([
+          verdict("OK", "claude", "a", "SKILL.md"),
+          verdict("MISSING", "codex", "a", "SKILL.md"),
+          verdict("DRIFTED", "pi", "a", "SKILL.md"),
+          verdict("STALE", "claude", "b", "SKILL.md", { action: "delete" }),
+          verdict("STALE", "codex", "b", "SKILL.md", { action: "release" }),
+        ]),
+      ),
+    );
+    const a = component("a", { claude: "included", codex: "included", pi: "included", opencode: "unsupported" });
+    const b = component("b", { claude: "excluded", codex: "not-selected", pi: "excluded" });
+    expect(["claude", "codex", "pi", "opencode", "unknown"].map((r) => cell(a, r))).toEqual(["in", "add", "change", "unsupported", "unsupported"]);
+    expect(["claude", "codex", "pi"].map((r) => cell(b, r))).toEqual(["remove", "keep", "off"]);
+  });
+
+  it("says a list's rule in two words or three", () => {
+    const list = (mode: "all" | "list" | "none", names: string[] = [], exclude: string[] = [], preset = "") => ({ mode, names: names.map(ref), exclude: exclude.map(ref), preset });
+    expect(ruleOf(list("all"))).toBe("all");
+    expect(ruleOf(list("all", [], ["a", "b"]))).toBe("all but 2");
+    expect(ruleOf(list("list", ["a", "b"]))).toBe("2 picked");
+    expect(ruleOf(list("list"))).toBe("none");
+    expect(ruleOf(list("none"))).toBe("none");
+    expect(ruleOf(list("list", ["a"], [], "core"))).toBe("preset core");
+    expect(ruleOf(undefined)).toBe("none");
+  });
+
+  it("sets aside the runtimes that are neither here nor used", () => {
+    const runtime = (name: string, installed: boolean) => ({ name, installed, types: ["skills"], lists: {} });
+    const s = session([], {
+      runtimes: [runtime("claude", true), runtime("codex", false), runtime("pi", false)],
+      components: [component("a", { claude: "excluded", codex: "included", pi: "not-selected" })],
+    });
+    const { shown, idle } = shownRuntimes(s);
+    expect([shown.map((r) => r.name), idle.map((r) => r.name)]).toEqual([["claude", "codex"], ["pi"]]);
+    // with nothing installed and nothing chosen there is nothing to set apart
+    const fresh = shownRuntimes(session([], { runtimes: [runtime("claude", false), runtime("pi", false)], components: [] }));
+    expect([fresh.shown.length, fresh.idle.length]).toEqual([2, 0]);
+  });
+});

@@ -1,0 +1,161 @@
+import type { ComponentType, State, Verdict } from "../api/types";
+import { plural } from "./session";
+
+/** What install does with one file, or with one key of a settings file. */
+export type Effect = "add" | "replace" | "remove" | "keep" | "gone" | "blocked";
+
+/** The effect of a verdict; empty when the file is as planned. */
+export function effectOf(v: Verdict): Effect | "" {
+  if (v.code === "MISSING") return "add";
+  if (v.code === "DRIFTED") return "replace";
+  if (v.code === "INVALID") return "blocked";
+  if (v.code !== "STALE") return "";
+  switch (v.action) {
+    case "delete":
+    case "retire":
+      return "remove";
+    case "release":
+    case "release-other":
+      return "keep";
+    case "refuse":
+      return "blocked";
+    default:
+      return "gone";
+  }
+}
+
+export interface FileEffect {
+  verdict: Verdict;
+  effect: Effect;
+}
+
+/** What install does on one runtime with one component, or with one file of the runtime itself. */
+export interface Change {
+  key: string;
+  /** Empty for DotCrate's own skill index. */
+  runtime: string;
+  /** Empty for a file no component decides. */
+  type: ComponentType | "";
+  /** The installed name of the component, else the name of the file. */
+  name: string;
+  /** Empty when the config no longer has the component. */
+  componentId: string;
+  effect: "add" | "change" | "remove" | "keep" | "gone" | "blocked";
+  /** The files install touches or lets go; the ones that stay as planned are left out. */
+  files: FileEffect[];
+}
+
+const baseName = (path: string) => path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
+
+/** A file's path inside its component, or its name when it stands on its own. */
+export function shortName(path: string, installed: string): string {
+  const at = installed ? path.lastIndexOf(`/${installed}/`) : -1;
+  return at < 0 ? baseName(path) : path.slice(at + installed.length + 2);
+}
+
+/** What install does with the file, in words that finish "this file is …" or stand alone. */
+export function outcome(v: Verdict): string {
+  if (v.code === "MISSING") return "new";
+  // a settings file is backed up only when the value in it was edited (core.md, Merge)
+  if (v.code === "DRIFTED") return v.key ? "replaced, and backed up first if you edited it" : "replaced, after a backup";
+  if (v.code === "INVALID") return `stops the install: ${v.reason || "DotCrate cannot handle this file"}`;
+  if (v.code === "OK") return "as planned";
+  switch (v.action) {
+    case "delete":
+      return "removed";
+    case "retire":
+      return "removed, after a backup";
+    case "release":
+      return v.key ? "stays, no longer managed" : "edited, so it stays, no longer managed";
+    case "release-other":
+      return "not placed by DotCrate, so it stays";
+    case "refuse":
+      return "stops the install: DotCrate cannot handle this file";
+    default:
+      return "already gone";
+  }
+}
+
+function groupKey(v: Verdict): string {
+  return JSON.stringify(v.installed ? [v.runtime, v.type, v.installed] : [v.runtime, v.destination.ref]);
+}
+
+/**
+ * One word for a component or a file. It is new, or gone, only when all of
+ * it is; anything else is a change. A removal that leaves an edited file
+ * behind is still a removal, and its files say which one stays.
+ */
+function overall(all: Verdict[], files: FileEffect[]): Change["effect"] {
+  const only = (...effects: Effect[]) => files.every((f) => effects.includes(f.effect));
+  if (files.some((f) => f.effect === "blocked")) return "blocked";
+  if (all.some((v) => v.code !== "STALE")) return files.length === all.length && only("add") ? "add" : "change";
+  if (only("gone")) return "gone";
+  return only("keep", "gone") ? "keep" : "remove";
+}
+
+/** What the next install does, by runtime in the order of the state, and within it by component. */
+export function changesOf(s: State): Change[] {
+  const groups = new Map<string, Verdict[]>();
+  for (const v of s.status) {
+    const key = groupKey(v);
+    const group = groups.get(key);
+    if (group) group.push(v);
+    else groups.set(key, [v]);
+  }
+  const out: Change[] = [];
+  for (const [key, all] of groups) {
+    const files = all.flatMap((verdict) => {
+      const effect = effectOf(verdict);
+      return effect ? [{ verdict, effect }] : [];
+    });
+    const first = all[0];
+    if (!files.length || !first) continue;
+    out.push({
+      key,
+      runtime: first.runtime,
+      type: first.installed ? first.type : "",
+      name: first.installed || baseName(first.destination.label),
+      componentId: all.find((v) => v.componentId)?.componentId ?? "",
+      effect: overall(all, files),
+      files,
+    });
+  }
+  const order = s.runtimes.map((r) => r.name);
+  // the skill index follows the components, so it comes last
+  const rank = (c: Change) => (c.runtime ? order.indexOf(c.runtime) : order.length);
+  return out.sort((a, b) => rank(a) - rank(b));
+}
+
+/** The files of a change by what happens to them. */
+export function byOutcome(files: FileEffect[]): { text: string; files: FileEffect[] }[] {
+  const runs = new Map<string, FileEffect[]>();
+  for (const f of files) {
+    const text = outcome(f.verdict);
+    const run = runs.get(text);
+    if (run) run.push(f);
+    else runs.set(text, [f]);
+  }
+  return [...runs].map(([text, run]) => ({ text, files: run }));
+}
+
+/** The effects of the changes in one sentence; empty when there are none. */
+export function sentence(changes: Change[]): string {
+  const blocked = changes.filter((c) => c.effect === "blocked").length;
+  if (blocked) return `${plural(blocked, "file")} ${blocked === 1 ? "stops" : "stop"} the next install.`;
+  // one component on three runtimes is one component to the reader
+  const count = (effect: Change["effect"]) => new Set(changes.filter((c) => c.type && c.effect === effect).map((c) => `${c.type}\n${c.name}`)).size;
+  const parts: string[] = [];
+  const say = (verb: string, n: number, one: string, many: string) => {
+    if (n) parts.push(`${verb} ${parts.length ? n : `${n} ${n === 1 ? one : many}`}`);
+  };
+  say("adds", count("add"), "component", "components");
+  say("changes", count("change"), "component", "components");
+  say("removes", count("remove"), "component", "components");
+  const own = changes.filter((c) => !c.type && c.runtime && c.effect !== "gone").length;
+  if (own) parts.push(`updates ${plural(own, "runtime file")}`);
+  if (parts.length) return `The next install ${parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0]}.`;
+  const kept = count("keep");
+  if (kept) return `The next install stops managing ${plural(kept, "edited copy", "edited copies")}, which ${kept === 1 ? "stays" : "stay"}.`;
+  if (changes.some((c) => !c.runtime && c.effect !== "gone")) return "The next install updates DotCrate's own skill index.";
+  return changes.length ? "The next install only tidies its records." : "";
+}

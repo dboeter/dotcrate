@@ -1,0 +1,30 @@
+import type { ComponentType } from "../api/types";
+
+/** Which components the list keeps, beside the filters on where they come from and go to. */
+export type Show = "" | "review" | "update" | "change" | "unused";
+
+/**
+ * What the Components screen remembers while another screen is open: the
+ * filters, the open details and the place in the list.
+ */
+export class LibraryView {
+  query = $state("");
+  type = $state<ComponentType>("");
+  show = $state<Show>("");
+  runtime = $state("");
+  origin = $state("");
+  tag = $state("");
+  /** The component whose details are open. */
+  open = $state("");
+  /** Whether runtimes that nothing uses have a column too. */
+  idle = $state(false);
+  scroll = 0;
+
+  readonly filtered = $derived(!!(this.type || this.show || this.runtime || this.origin || this.tag));
+
+  /** Clears every filter but the search text. */
+  clear(): void {
+    this.type = this.runtime = this.origin = this.tag = "";
+    this.show = "";
+  }
+}

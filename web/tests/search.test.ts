@@ -148,7 +148,7 @@ describe("client.search", () => {
 });
 
 const component = (type: string, origin: string, name: string, installed = name): Component => ({
-  id: `${type}/${origin}/${name}`, type, origin, name, installed: { label: installed, ref: btoa(installed) },
+  id: `${type}/${origin}/${name}`, type, origin, name, description: "", installed: { label: installed, ref: btoa(installed) },
   key: { label: `${origin}/${name}`, ref: "" }, preview: { label: "", ref: "" }, vendored: origin !== "own",
   source: origin === "own" ? "" : origin, pins: [], approval: "own", refused: "", digest: "", selected: false, update: "", runtimes: {}, tags: [], tagId: { label: "", ref: "" },
 });
