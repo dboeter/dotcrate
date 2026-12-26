@@ -44,6 +44,9 @@ const (
 // Pointer) for a merge destination, and Reason says why it is INVALID.
 // Action is set only for STALE: what install does with the file or the
 // key, which is not always a removal, since an edited one stays.
+// Edited and Moved are set only for a DRIFTED file that install placed.
+// They say what is no longer as install wrote it: the installed file, and
+// what the plan renders there.
 type Verdict struct {
 	Code        string
 	Owner       string
@@ -51,6 +54,8 @@ type Verdict struct {
 	Key         string
 	Reason      string
 	Action      Action
+	Edited      bool
+	Moved       bool
 }
 
 // Discrepancies returns the verdicts that are not OK: what status
@@ -922,7 +927,11 @@ func verdicts(cfg plan.Config, home string, st state, records []plan.Record) ([]
 		case bytes.Equal(cur, want) && !isLink(dest):
 			out = append(out, Verdict{Code: StatusOK, Owner: r.Owner, Destination: dest})
 		default:
-			out = append(out, Verdict{Code: StatusDrifted, Owner: r.Owner, Destination: dest})
+			v := Verdict{Code: StatusDrifted, Owner: r.Owner, Destination: dest}
+			if e, ok := st.Entries[dest]; ok && !e.Seeded {
+				v.Edited, v.Moved = e.Hash != hashOf(cur), e.Hash != hashOf(want)
+			}
+			out = append(out, v)
 		}
 	}
 	for _, dest := range slices.Sorted(maps.Keys(st.Entries)) {

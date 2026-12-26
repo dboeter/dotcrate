@@ -170,7 +170,9 @@ type Finding struct {
 // (core.Action) and empty for any other code. No record plans a STALE
 // destination, so it has no Owner, Origin or Component; Runtime, Type and
 // Installed then come from its path, and ComponentID is the one component
-// that has that name now, if there is one (app.VerdictView).
+// that has that name now, if there is one (app.VerdictView). Edited says
+// that somebody edited a DRIFTED file in its runtime, and Adoptable that
+// POST /adopt can take the edit back.
 type Verdict struct {
 	Code        string `json:"code" enum:"OK|MISSING|DRIFTED|STALE|INVALID"`
 	Owner       string `json:"owner"`
@@ -184,6 +186,8 @@ type Verdict struct {
 	Origin      string `json:"origin"`
 	Component   string `json:"component"`
 	Installed   string `json:"installed"`
+	Edited      bool   `json:"edited"`
+	Adoptable   bool   `json:"adoptable"`
 }
 
 // Override is one install.yml override: a component key and the name it

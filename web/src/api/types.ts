@@ -216,6 +216,10 @@ export interface Verdict {
   origin: string;
   component: string;
   installed: string;
+  /** Somebody edited this DRIFTED file in its runtime. */
+  edited: boolean;
+  /** And `POST /adopt` can take that edit back into the config. */
+  adoptable: boolean;
 }
 
 export interface Override {

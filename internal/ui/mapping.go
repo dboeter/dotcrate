@@ -207,6 +207,8 @@ func verdictOf(v app.VerdictView) Verdict {
 		Origin:      line(v.Origin),
 		Component:   line(v.Component),
 		Installed:   line(v.Installed),
+		Edited:      v.Edited,
+		Adoptable:   v.Adoptable,
 	}
 }
 

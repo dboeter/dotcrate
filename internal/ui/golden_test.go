@@ -120,7 +120,7 @@ func fullState() fakeState {
 		VerdictViews: []app.VerdictView{
 			{Code: "OK", Owner: "claude", Runtime: "claude", Destination: "/home/u/.claude/skills/hi/SKILL.md", ComponentID: "skills/own/hello", Type: app.Skills, Origin: "own", Component: "hello", Installed: "hi"},
 			{Code: "MISSING", Owner: "claude", Runtime: "claude", Destination: "/home/u/.claude/skills/hi/notes.md", ComponentID: "skills/own/hello", Type: app.Skills, Origin: "own", Component: "hello", Installed: "hi"},
-			{Code: "DRIFTED", Owner: "claude", Runtime: "claude", Destination: "/home/u/.claude/agents/scout.md", ComponentID: "agents/own/scout", Type: app.Agents, Origin: "own", Component: "scout", Installed: "scout"},
+			{Code: "DRIFTED", Owner: "claude", Runtime: "claude", Destination: "/home/u/.claude/agents/scout.md", ComponentID: "agents/own/scout", Type: app.Agents, Origin: "own", Component: "scout", Installed: "scout", Edited: true, Adoptable: true},
 			{Code: "STALE", Runtime: "claude", Destination: "/home/u/.claude/skills/old/SKILL.md", Type: app.Skills, Installed: "old", Action: "release"},
 			{Code: "STALE", Runtime: "claude", Destination: "/home/u/.claude/skills/unedited/SKILL.md", Type: app.Skills, Installed: "unedited", Action: "delete"},
 			{Code: "STALE", Runtime: "claude", Destination: "/home/u/.claude/skills/gone/SKILL.md", Type: app.Skills, Installed: "gone", Action: "none"},

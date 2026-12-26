@@ -131,6 +131,59 @@ func TestAdoptRefusesWhenSourceChangedSinceInstall(t *testing.T) {
 	}
 }
 
+// An interface offers Adopt by the verdict alone, so each verdict has to
+// say what Adopt then does.
+func TestStatusSaysWhatAdoptTakes(t *testing.T) {
+	start := func(t *testing.T) (repo string, s *Session) {
+		repo, home := fixture(t)
+		write(t, filepath.Join(repo, "install.yml"), "runtimes:\n  claude:\n    skills: all\n    agents: all\n  codex:\n    skills: all\n    agents: all\n")
+		s = load(t, repo, home)
+		installed(t, s)
+		return repo, s
+	}
+	_, s := start(t)
+	taken, refused := 0, 0
+	for i, v := range s.Status() {
+		if v.ComponentID == "" {
+			continue
+		}
+		_, s := start(t)
+		dest := s.Status()[i].Destination
+		write(t, dest, read(t, dest)+"\nedited in the runtime\n")
+		if err := s.Refresh(); err != nil {
+			t.Fatal(err)
+		}
+		got := s.Status()[i]
+		if got.Code != "DRIFTED" || !got.Edited {
+			t.Fatalf("%s: verdict %+v after an edit", v.ComponentID, got)
+		}
+		_, err := s.Adopt(dest)
+		if got.Adoptable != (err == nil) {
+			t.Errorf("%s on %s: Adoptable %v, but Adopt says %v", v.ComponentID, v.Runtime, got.Adoptable, err)
+		}
+		if err == nil {
+			taken++
+		} else {
+			refused++
+		}
+	}
+	if taken == 0 || refused == 0 {
+		t.Fatalf("%d adopted and %d refused; the fixture has to give both", taken, refused)
+	}
+
+	// the config moved on: nothing in the runtime is worth keeping
+	repo, s := start(t)
+	write(t, filepath.Join(repo, "skills", "alpha", "SKILL.md"), "---\nname: alpha\ndescription: alpha skill for tests\n---\n\n# alpha, source edit\n")
+	if err := s.Refresh(); err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range s.Status() {
+		if v.Edited || v.Adoptable {
+			t.Errorf("%s: Edited %v, Adoptable %v, but only its source changed", v.Destination, v.Edited, v.Adoptable)
+		}
+	}
+}
+
 // matrix: block
 func TestAdoptRefusesStagedRename(t *testing.T) {
 	repo, home := fixture(t)

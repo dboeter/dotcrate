@@ -177,6 +177,8 @@ type VerdictView struct {
 	ComponentID                  string      // "<type>/<origin>/<name>", empty for a destination no component decides
 	Type                         ComponentType
 	Origin, Component, Installed string
+	Edited                       bool // a DRIFTED file that somebody edited where it is installed
+	Adoptable                    bool // an Edited one whose edit Adopt can take back into the config
 }
 
 // String is the verdict as dotcrate status prints it, core.Verdict's format:
@@ -640,11 +642,13 @@ func (s *Session) Status() []VerdictView {
 	}
 	out := make([]VerdictView, len(s.verdicts))
 	for i, v := range s.verdicts {
-		from := by[v.Destination].From
+		rec := by[v.Destination]
+		from := rec.From
 		out[i] = VerdictView{
 			Code: v.Code, Owner: v.Owner, Destination: v.Destination, Key: v.Key, Reason: v.Reason, Action: v.Action,
 			ComponentID: attributionID(from), Type: ComponentType(from.Type),
 			Origin: from.Origin, Component: from.Component, Installed: from.Installed,
+			Edited: v.Edited, Adoptable: v.Edited && !v.Moved && adoptable(rec),
 		}
 		switch v.Owner {
 		case "":

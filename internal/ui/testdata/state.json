@@ -329,7 +329,9 @@
         "type": "skills",
         "origin": "own",
         "component": "hello",
-        "installed": "hi"
+        "installed": "hi",
+        "edited": false,
+        "adoptable": false
       },
       {
         "code": "MISSING",
@@ -346,7 +348,9 @@
         "type": "skills",
         "origin": "own",
         "component": "hello",
-        "installed": "hi"
+        "installed": "hi",
+        "edited": false,
+        "adoptable": false
       },
       {
         "code": "DRIFTED",
@@ -363,7 +367,9 @@
         "type": "agents",
         "origin": "own",
         "component": "scout",
-        "installed": "scout"
+        "installed": "scout",
+        "edited": true,
+        "adoptable": true
       },
       {
         "code": "STALE",
@@ -380,7 +386,9 @@
         "type": "skills",
         "origin": "",
         "component": "",
-        "installed": "old"
+        "installed": "old",
+        "edited": false,
+        "adoptable": false
       },
       {
         "code": "STALE",
@@ -397,7 +405,9 @@
         "type": "skills",
         "origin": "",
         "component": "",
-        "installed": "unedited"
+        "installed": "unedited",
+        "edited": false,
+        "adoptable": false
       },
       {
         "code": "STALE",
@@ -414,7 +424,9 @@
         "type": "skills",
         "origin": "",
         "component": "",
-        "installed": "gone"
+        "installed": "gone",
+        "edited": false,
+        "adoptable": false
       },
       {
         "code": "STALE",
@@ -431,7 +443,9 @@
         "type": "skills",
         "origin": "",
         "component": "",
-        "installed": "renamed"
+        "installed": "renamed",
+        "edited": false,
+        "adoptable": false
       },
       {
         "code": "STALE",
@@ -448,7 +462,9 @@
         "type": "hooks",
         "origin": "",
         "component": "",
-        "installed": "linked"
+        "installed": "linked",
+        "edited": false,
+        "adoptable": false
       },
       {
         "code": "STALE",
@@ -465,7 +481,9 @@
         "type": "skills",
         "origin": "",
         "component": "",
-        "installed": "locked"
+        "installed": "locked",
+        "edited": false,
+        "adoptable": false
       },
       {
         "code": "INVALID",
@@ -482,7 +500,9 @@
         "type": "",
         "origin": "",
         "component": "",
-        "installed": ""
+        "installed": "",
+        "edited": false,
+        "adoptable": false
       }
     ],
     "overrides": [

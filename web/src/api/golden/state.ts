@@ -333,7 +333,9 @@ export const state: StateResponse = {
         "type": "skills",
         "origin": "own",
         "component": "hello",
-        "installed": "hi"
+        "installed": "hi",
+        "edited": false,
+        "adoptable": false
       },
       {
         "code": "MISSING",
@@ -350,7 +352,9 @@ export const state: StateResponse = {
         "type": "skills",
         "origin": "own",
         "component": "hello",
-        "installed": "hi"
+        "installed": "hi",
+        "edited": false,
+        "adoptable": false
       },
       {
         "code": "DRIFTED",
@@ -367,7 +371,9 @@ export const state: StateResponse = {
         "type": "agents",
         "origin": "own",
         "component": "scout",
-        "installed": "scout"
+        "installed": "scout",
+        "edited": true,
+        "adoptable": true
       },
       {
         "code": "STALE",
@@ -384,7 +390,9 @@ export const state: StateResponse = {
         "type": "skills",
         "origin": "",
         "component": "",
-        "installed": "old"
+        "installed": "old",
+        "edited": false,
+        "adoptable": false
       },
       {
         "code": "STALE",
@@ -401,7 +409,9 @@ export const state: StateResponse = {
         "type": "skills",
         "origin": "",
         "component": "",
-        "installed": "unedited"
+        "installed": "unedited",
+        "edited": false,
+        "adoptable": false
       },
       {
         "code": "STALE",
@@ -418,7 +428,9 @@ export const state: StateResponse = {
         "type": "skills",
         "origin": "",
         "component": "",
-        "installed": "gone"
+        "installed": "gone",
+        "edited": false,
+        "adoptable": false
       },
       {
         "code": "STALE",
@@ -435,7 +447,9 @@ export const state: StateResponse = {
         "type": "skills",
         "origin": "",
         "component": "",
-        "installed": "renamed"
+        "installed": "renamed",
+        "edited": false,
+        "adoptable": false
       },
       {
         "code": "STALE",
@@ -452,7 +466,9 @@ export const state: StateResponse = {
         "type": "hooks",
         "origin": "",
         "component": "",
-        "installed": "linked"
+        "installed": "linked",
+        "edited": false,
+        "adoptable": false
       },
       {
         "code": "STALE",
@@ -469,7 +485,9 @@ export const state: StateResponse = {
         "type": "skills",
         "origin": "",
         "component": "",
-        "installed": "locked"
+        "installed": "locked",
+        "edited": false,
+        "adoptable": false
       },
       {
         "code": "INVALID",
@@ -486,7 +504,9 @@ export const state: StateResponse = {
         "type": "",
         "origin": "",
         "component": "",
-        "installed": ""
+        "installed": "",
+        "edited": false,
+        "adoptable": false
       }
     ],
     "overrides": [
