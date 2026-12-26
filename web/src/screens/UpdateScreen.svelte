@@ -2,7 +2,6 @@
   import type { Client } from "../api/client";
   import type { Review, State, UpdateComponent } from "../api/types";
   import Dock from "../lib/Dock.svelte";
-  import { readOn } from "../lib/ending";
   import { samePins } from "../lib/history";
   import { onItem } from "../lib/inview";
   import { tellsMore } from "../lib/jobs";
@@ -65,11 +64,16 @@
 
   const goTo = (c: UpdateComponent) => location.replace(href("update", source, c.id));
 
+  /** A consent is on its way: a second click adds nothing to it. */
+  let sending = false;
   async function mark() {
     const [r, c] = [shown, current];
-    if (!r || !c) return;
+    if (!r || !c || sending) return;
     const then = open.find((x) => x.id !== c.id);
-    if (await act("Mark reviewed", () => client.markReviewed(r.id))) {
+    sending = true;
+    const ok = await act("Mark reviewed", () => client.markReviewed(r.id));
+    sending = false;
+    if (ok) {
       // stay on it when it was the last: the decision is next
       if (then) {
         goTo(then);
@@ -204,13 +208,12 @@
 
 {#if update}
   <Dock {client} {view}>
-    <p class="say" aria-live="polite">{progress}{#if needs && reading?.hint}<span class="aside">{` ${reading.hint}`}</span>{/if}</p>
+    <p class="say" aria-live="polite">{progress}</p>
     <div class="do">
       {#if update.stale}
         <button class="primary" onclick={() => checkUpdates(client, session.sources.find((s) => s.name.ref === source))}>Check again</button>
       {:else if needs && reading && !reading.review.refused}
-        {#if !reading.ended}<button onclick={readOn}>Read on</button>{/if}
-        <button class="primary" disabled={busy || !reading.ended} onclick={mark}>Mark reviewed</button>
+        <button class="primary" disabled={busy || !reading.settled} onclick={mark}>Mark reviewed</button>
       {:else if open[0] && open[0].id !== current?.id}
         <button class="primary" onclick={() => open[0] && goTo(open[0])}>Review next</button>
       {/if}

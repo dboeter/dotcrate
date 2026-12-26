@@ -2,7 +2,6 @@
   import type { Client } from "../api/client";
   import type { Component, Review, State } from "../api/types";
   import Dock from "../lib/Dock.svelte";
-  import { readOn } from "../lib/ending";
   import { onItem } from "../lib/inview";
   import { act, say } from "../lib/notice.svelte";
   import { ReadingState } from "../lib/reading.svelte";
@@ -59,10 +58,10 @@
     if (review.refused) return "refused";
     if (review.approved || current.approval === "approved") return "approved";
     if (outdated === review.id || view.reviews.get(review.id) === "gone") return "outdated";
-    return reading?.ended ? "ready" : "reading";
+    return "ready";
   });
   const hint = $derived(
-    { loading: "", refused: current?.selected ? "It cannot be approved, and nothing installs while a runtime takes it." : "It cannot be approved.", approved: "You approved these files.", outdated: "The files changed after you opened this review.", ready: "", reading: reading?.hint ?? "" }[phase],
+    { loading: "", refused: current?.selected ? "It cannot be approved, and nothing installs while a runtime takes it." : "It cannot be approved.", approved: "You approved these files.", outdated: "The files changed after you opened this review.", ready: "" }[phase],
   );
 
   async function reload() {
@@ -75,10 +74,14 @@
   // the address is replaced, so Back leaves the queue instead of walking it
   const goTo = (c: Component | null) => location.replace(c ? href("review", c.id) : href("review"));
 
+  /** An approval is on its way: a second click adds nothing to it. */
+  let sending = false;
   async function approve() {
     const [c, r, then] = [current, review, next];
-    if (!c || !r) return;
+    if (!c || !r || sending) return;
+    sending = true;
     const ok = await act(`Approve ${r.key.label}`, () => client.approve(r.id), undefined, () => (outdated = r.id));
+    sending = false;
     if (ok) {
       done = [...done, c.id];
       say(`Approved ${r.key.label}.`);
@@ -142,7 +145,6 @@
       {#if next && next.id !== current.id && phase !== "approved"}
         <button onclick={() => { goTo(next); window.scrollTo(0, 0); }}>{phase === "refused" ? "Next component" : "Skip"}</button>
       {/if}
-      {#if phase === "reading"}<button onclick={readOn}>Read on</button>{/if}
       {#if phase === "outdated" || problem}
         <button class="primary" onclick={reload}>Reload the review</button>
       {:else if phase === "approved"}
@@ -150,7 +152,7 @@
       {:else if phase === "refused"}
         <a class="button primary" href={href("components", current.id)}>Choose its runtimes</a>
       {:else}
-        <button class="primary" aria-label={`Approve ${current.key.label}`} disabled={phase !== "ready"} onclick={approve}>Approve</button>
+        <button class="primary" aria-label={`Approve ${current.key.label}`} disabled={phase !== "ready" || !reading?.settled} onclick={approve}>Approve</button>
       {/if}
     </div>
   </Dock>

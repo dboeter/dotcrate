@@ -1,7 +1,6 @@
 <script lang="ts">
   import type { State } from "../api/types";
   import Diff from "../lib/Diff.svelte";
-  import { ending } from "../lib/ending";
   import Findings from "../lib/Findings.svelte";
   import { listed } from "../lib/presets";
   import type { ReadingState } from "../lib/reading.svelte";
@@ -11,11 +10,19 @@
   // noted, and every file.
   let { reading, session }: { reading: ReadingState; session: State } = $props();
 
+  // Nobody reacts to a new component this soon. A click that comes sooner,
+  // such as the second one of a double click, was meant for the one before.
+  const settle = 300;
+  $effect(() => {
+    const timer = setTimeout(() => (reading.settled = true), settle);
+    return () => clearTimeout(timer);
+  });
+
   const r = $derived(reading.review);
   const closed = $derived(reading.folds.unread.size);
   const goes = $derived(r.destinations.length ? `Goes to ${listed(r.destinations)}.` : "No runtime selects it.");
   const base = $derived.by(() => {
-    if (reading.current) return "Compared with the files in your config now.";
+    if (reading.current) return "Compared with the files in your config now. This can leave out lines you never approved.";
     if (r.update) return r.baseLabel ? `Compared with ${r.baseLabel}.` : "You never approved an earlier version, so these are all of its files.";
     return r.base ? `Changes since the copy you approved, ${r.base}.` : "You never approved an earlier version, so these are all of its files.";
   });
@@ -45,15 +52,14 @@
       {#if r.current.length}
         <label class="small"><input type="checkbox" bind:checked={reading.current} /> Compare with the files in your config instead</label>
       {/if}
-      {#if closed > 1}
-        <p class="steel small">This review is long, so {plural(closed, "file")} are still closed. <button class="plain" onclick={() => reading.folds.openAll()}>Open them all</button></p>
+      {#if closed}
+        <p class="steel small">This review is long, so {plural(closed, "file")} {closed === 1 ? "is" : "are"} still closed. <button class="plain" onclick={() => reading.folds.openAll()}>{closed === 1 ? "Open it" : "Open them all"}</button></p>
       {/if}
       <Diff files={reading.files} folds={reading.folds} />
     </section>
   {/if}
 
   {#if r.digest}<p class="steel small">Your approval records this digest: <span class="mono t">{r.digest}</span></p>{/if}
-  {#if reading.whole}<div class="end" use:ending={() => (reading.ended = true)}></div>{/if}
 </article>
 
 <style>
@@ -71,8 +77,5 @@
   }
   .notes {
     padding: 2px 14px;
-  }
-  .end {
-    height: 1px;
   }
 </style>

@@ -13,7 +13,7 @@
   // alone is visible. A side with a SHA-256 shows its size and hash,
   // whatever `binary` says. `from` and `to` name the two sides, and `bare`
   // leaves out the names of the files, for a caller that shows them. A
-  // review brings its own `folds`, because an approval depends on them.
+  // review brings its own `folds`, to say how many files are closed.
   let { files, empty = "No differences.", from, to, bare = false, folds }: {
     files: FileDiff[]; empty?: string; from?: string; to?: string; bare?: boolean; folds?: Folds;
   } = $props();
@@ -51,7 +51,7 @@
     {@const whole = f.change === "added" || f.change === "removed"}
     <section class="file" data-testid="file" aria-label={f.path}>
       {#if bare}{:else if f.lines.length}
-        <button class="top" aria-expanded={!shut} data-unread={fold.unread.has(f.path) || undefined} onclick={() => fold.flip(f.path)}>
+        <button class="top" aria-expanded={!shut} onclick={() => fold.flip(f.path)}>
           <span class="turn" class:shut><Icon name="chevron" /></span><span class="mono t path">{f.path}</span><span class="sum {f.change}">{summary(f)}</span>
         </button>
       {:else}

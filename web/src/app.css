@@ -345,7 +345,6 @@ button.plain:disabled {
   border-color: var(--rail-raised);
   background: none;
   color: var(--rail-edge);
-  font-weight: 500;
 }
 
 input[type="text"],

@@ -1,5 +1,5 @@
 import { expect, test } from "./dotcrate";
-import { dock, go, notice, openDetails, openSource, readToEnd, row, slot } from "./steps";
+import { dock, go, notice, openDetails, openSource, row, slot } from "./steps";
 
 // Accessibility and focus invariants across drawers, notices, and the list.
 
@@ -130,7 +130,7 @@ test("a notice that stays covers nothing that cannot be scrolled out from under 
   await slot(page, "beta", "claude").click();
   const alert = page.getByRole("alert");
   await expect(alert).toContainText("Manifest changed on disk");
-  await readToEnd(page);
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
   const [last, over] = await Promise.all([slot(page, "beta", "claude").boundingBox(), alert.boundingBox()]);
   expect(last!.y + last!.height).toBeLessThanOrEqual(over!.y);
 });

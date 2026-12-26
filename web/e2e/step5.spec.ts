@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import type { JobsResponse } from "../src/api/types";
 import { expect, test } from "./dotcrate";
-import { approve, approveOnly, change, check, dock, go, install, installShown, markReviewed, notice, openDetails, readToEnd, row, rows, slot, source, waits } from "./steps";
+import { approve, approveOnly, change, check, dock, go, install, installShown, markReviewed, notice, openDetails, row, rows, slot, source, waits } from "./steps";
 
 const gamma = "upstream/src-a/skills/gamma";
 
@@ -28,6 +28,17 @@ async function review(page: Page) {
   const r = page.getByTestId("review");
   await expect(r).toContainText("src-a/gamma");
   return r;
+}
+
+/** Lets the server answer one kind of consent late, and lists what the page sent. */
+async function slowly(page: Page, verb: "approve" | "mark-reviewed"): Promise<string[]> {
+  const sent: string[] = [];
+  await page.route(`**/api/reviews/*/${verb}`, async (route) => {
+    sent.push(route.request().url());
+    await new Promise((r) => setTimeout(r, 300));
+    await route.continue();
+  });
+  return sent;
 }
 
 const fileOf = (r: Locator, name: string) => r.getByTestId("file").filter({ has: r.page().getByText(name, { exact: true }) });
@@ -64,7 +75,6 @@ test.describe("review", () => {
     await review(page);
     const button = dock(page).getByRole("button", { name: "Approve src-a/gamma" });
     dotcrate.write(`${gamma}/SKILL.md`, "---\nname: gamma\ndescription: changed behind the review\n---\n");
-    await readToEnd(page);
     await button.click();
     await expect(notice(page)).toContainText(/^Approve src-a\/gamma failed: .*changed/);
     await expect(page.getByRole("alert")).toContainText("changed");
@@ -104,55 +114,21 @@ test.describe("a review longer than the window", () => {
     "upstream/src-a/skills/delta/SKILL.md": "---\nname: delta\ndescription: a short one\n---\n",
   }) } });
 
-  test("can be approved only after its end was on screen, by mouse or by keyboard", async ({ page }) => {
+  test("can be approved at once, by mouse or by keyboard", async ({ page }) => {
     await row(page, "skills/src-a/gamma").getByRole("link", { name: "Review" }).click();
-    const button = dock(page).getByRole("button", { name: "Approve src-a/gamma" });
     await expect(page.getByTestId("review")).toContainText("note 159");
-    await page.waitForTimeout(800);
-    await expect(button).toBeDisabled();
-    await expect(dock(page)).toContainText("Read to the end to approve.");
-    const on = dock(page).getByRole("button", { name: "Read on" });
-    for (let i = 0; i < 12 && (await on.count()); i++) {
-      await on.click();
-      await page.waitForTimeout(400);
-    }
-    await expect(page.getByText("note 159", { exact: true })).toBeInViewport();
-    await expect(button).toBeEnabled();
-    await button.click();
+    await dock(page).getByRole("button", { name: "Approve src-a/gamma" }).click();
     await expect(notice(page)).toContainText("Approved src-a/gamma.");
-
-    // the next one starts at its top, and a second click in a row does not approve it
-    const next = dock(page).getByRole("button", { name: "Approve src-a/delta" });
-    await expect(next).toBeVisible();
+    // nobody scrolled, and the next one starts at its top too
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
-    const at = (await next.boundingBox())!;
-    await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
-    await expect(waits(page, "Components")).toHaveText("1 needs review");
-    // the keyboard does the rest: Tab goes from the dock to its button
+    const next = dock(page).getByRole("button", { name: "Approve src-a/delta" });
     await expect(next).toBeEnabled();
+    // Tab goes from the dock to its button
     await dock(page).focus();
     await page.keyboard.press("Tab");
     await expect(next).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(page.getByRole("heading", { name: "All reviewed" })).toBeVisible();
-  });
-
-  test("the end counts only above the dock, however tall that is", async ({ page }) => {
-    await page.setViewportSize({ width: 320, height: 700 });
-    await row(page, "skills/src-a/gamma").getByRole("link", { name: "Review" }).click();
-    const button = dock(page).getByRole("button", { name: "Approve src-a/gamma" });
-    await expect(page.getByTestId("review")).toContainText("note 159");
-    const behind = await page.evaluate(() => {
-      const end = document.querySelector("[data-testid=review]")!.getBoundingClientRect().bottom;
-      const edge = document.querySelector(".dock")!.getBoundingClientRect().top;
-      window.scrollBy(0, end - edge - 10);
-      return window.innerHeight - edge;
-    });
-    expect(behind).toBeGreaterThan(80);
-    await page.waitForTimeout(800);
-    await expect(button).toBeDisabled();
-    await readToEnd(page);
-    await expect(button).toBeEnabled();
   });
 
   test("the name of a file stays in sight below the bar at the top, also where that bar takes two lines", async ({ page }) => {
@@ -180,29 +156,75 @@ test.describe("a review longer than the window", () => {
   });
 });
 
+test.describe("one click for one component", () => {
+  test.use({ setup: { files: vendored({
+    "upstream/src-a/skills/delta/SKILL.md": "---\nname: delta\ndescription: the second one\n---\n",
+    "upstream/src-a/skills/epsilon/SKILL.md": "---\nname: epsilon\ndescription: the third one\n---\n",
+  }) } });
+  const approval = (page: Page, name: string) => dock(page).getByRole("button", { name: `Approve src-a/${name}` });
+
+  test("a double click or a held key approves one, not the next one", async ({ page }) => {
+    await dock(page).getByRole("link", { name: "Review 3" }).click();
+    await expect(approval(page, "delta")).toBeEnabled();
+    const at = (await approval(page, "delta").boundingBox())!;
+    const spot = { x: at.x + at.width / 2, y: at.y + at.height / 2 };
+    // the second click comes in the first frame that shows the next component
+    const second = page.evaluate(
+      ({ x, y }) =>
+        new Promise<void>((done) => {
+          const look = () => {
+            const under = document.elementFromPoint(x, y)?.closest("button");
+            if (under?.getAttribute("aria-label") !== "Approve src-a/epsilon") return void requestAnimationFrame(look);
+            under.click();
+            done();
+          };
+          look();
+        }),
+      spot,
+    );
+    await page.mouse.click(spot.x, spot.y);
+    await second;
+    await page.waitForTimeout(500);
+    await expect(waits(page, "Components")).toHaveText("2 need review");
+
+    await approval(page, "epsilon").focus();
+    for (let i = 0; i < 30; i++) {
+      await page.keyboard.down("Enter");
+      await page.waitForTimeout(30);
+    }
+    await page.keyboard.up("Enter");
+    await expect(waits(page, "Components")).toHaveText("1 needs review");
+    await expect(approval(page, "gamma")).toBeEnabled();
+  });
+
+  test("a second click before the answer sends no second approval", async ({ page }) => {
+    const sent = await slowly(page, "approve");
+    await dock(page).getByRole("link", { name: "Review 3" }).click();
+    await approval(page, "delta").dblclick();
+    await expect(page.getByTestId("review")).toContainText("src-a/epsilon");
+    await expect(notice(page)).toContainText("Approved src-a/delta.");
+    expect(sent).toHaveLength(1);
+  });
+});
+
 test.describe("a review too long to open at once", () => {
   test.use({ setup: { files: vendored({
     [`${gamma}/a-notes.md`]: "a note\n".repeat(4990),
     [`${gamma}/b-run.sh`]: Array.from({ length: 60 }, (_, i) => `echo step ${i}\n`).join(""),
   }) } });
 
-  test("cannot be approved while a file nobody opened is closed", async ({ page }) => {
+  test("says which files are closed, and can be approved with or without opening them", async ({ page }) => {
     const r = await review(page);
-    const button = dock(page).getByRole("button", { name: "Approve src-a/gamma" });
     const script = fileOf(r, "b-run.sh");
-    await expect(dock(page)).toContainText("1 file is still closed.");
-    await readToEnd(page);
-    await page.waitForTimeout(800);
-    await expect(script.getByRole("button", { name: /b-run\.sh/ })).toBeInViewport();
+    await expect(r).toContainText("This review is long, so 1 file is still closed.");
     await expect(script).not.toContainText("echo step 0");
-    await expect(button).toBeDisabled();
-
-    // reading on opens it, and then there is more to read
-    await dock(page).getByRole("button", { name: "Read on" }).click();
+    await expect(dock(page).getByRole("button", { name: "Approve src-a/gamma" })).toBeEnabled();
+    await r.getByRole("button", { name: "Open it" }).click();
     await expect(script).toContainText("echo step 59");
-    await expect(dock(page)).toContainText("Read to the end to approve.");
-    await page.waitForTimeout(800);
-    await expect(button).toBeDisabled();
+    await expect(r).not.toContainText("still closed");
+    // closing it again is the reader's own doing, and stops nothing either
+    await script.getByRole("button", { name: /b-run\.sh/ }).click();
+    await expect(r).not.toContainText("still closed");
     await approve(page, "src-a/gamma");
   });
 });
@@ -479,20 +501,26 @@ test.describe("staged source", () => {
     ].join("\n"),
   } });
 
-  test("a comparison with the files in the config leaves lines out, so reading it does not count", async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 420 });
+  test("a comparison with the files in the config says what it can leave out, and holds nothing up", async ({ page }) => {
     await check(page);
     await source(page, "src-a").getByRole("link", { name: "Review update" }).click();
-    const box = page.getByLabel("Compare with the files in your config instead");
-    const mark = dock(page).getByRole("button", { name: "Mark reviewed" });
-    await box.check();
-    await expect(dock(page)).toContainText("This comparison can leave out lines you never approved.");
-    await readToEnd(page);
-    await page.waitForTimeout(800);
-    await expect(mark).toBeDisabled();
-    await box.uncheck();
-    await readToEnd(page);
-    await expect(mark).toBeEnabled();
+    const r = page.getByTestId("review");
+    const said = "This can leave out lines you never approved.";
+    await expect(r).not.toContainText(said);
+    await page.getByLabel("Compare with the files in your config instead").check();
+    await expect(r).toContainText(said);
+    await markReviewed(page, "gamma");
+  });
+
+  test("a double click on Mark reviewed marks once and reports no error", async ({ page }) => {
+    const sent = await slowly(page, "mark-reviewed");
+    await check(page);
+    await source(page, "src-a").getByRole("link", { name: "Review update" }).click();
+    await dock(page).getByRole("button", { name: "Mark reviewed" }).dblclick();
+    await expect(page.getByTestId("changed")).toContainText(", reviewed");
+    await page.waitForTimeout(500);
+    expect(sent).toHaveLength(1);
+    await expect(page.getByRole("alert")).toHaveCount(0);
   });
 
   test("a review that could not be loaded says so and loads on request", async ({ page }) => {

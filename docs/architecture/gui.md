@@ -222,16 +222,14 @@ machine are outside this threat model.
   `dotcrate` decides for `dotcrate review`. Without it `POST /reviews/{id}/approve`
   answers `403 approval_off` and does not call the facade. With it,
   the approval comes only from a session a person started at a
-  terminal, through the authenticated page, which shows the whole
-  review before its approve button. The button works only after the end of
-  the review was on screen for half a second (`ending.ts`), with every file
-  opened before that. A file that would take the review past 5,000 lines
-  starts closed, and the dock counts the ones nobody opened. Of an update,
-  only the comparison with the last approved files counts: the one with the
-  files in the config can leave out lines nobody approved
-  (`ReadingState`). `POST /reviews/{id}/mark-reviewed` follows
-  the same rule (`403 approval_off`): it writes nothing, but the apply
-  of the update turns that consent into ledger lines.
+  terminal, through the authenticated page, which shows the review it
+  approves. How much of it to read is that person's choice: the button
+  works with the review at its top and with files closed. It waits 0.3 s
+  after a review appears (`Reading.svelte`), so the second click of a
+  double click cannot approve a component nobody saw.
+  `POST /reviews/{id}/mark-reviewed` follows the same rule
+  (`403 approval_off`): it writes nothing, but the apply of the update
+  turns that consent into ledger lines.
 - **Staged updates stay in the server.** The page names an update and a
   review by the IDs the server issued; the staged files never travel
   back. `/jobs/apply-update` checks under the session mutex that the
@@ -292,7 +290,7 @@ writes `licenses.md`, the licences of the bundled npm packages, for
 | `web/src/App.svelte` | the frame around every screen: the bar at the top, the screen that the URL hash names (`lib/route.ts`), the report of the last run, and the floating notice |
 | `web/src/app.css` | the tokens and the shared styles, light and dark. The colours come from the project's banner. Orange means what the next install changes, and marks the main action |
 | `web/src/screens/` | one file per screen: `Components`, `ReviewScreen`, `Sources`, `UpdateScreen`, `AddScreen`, `Runtimes`, `InstallScreen`; the other files are parts of these |
-| `web/src/lib/` | what the screens share. Rules without markup are plain modules with unit tests: `next.ts` (the next step), `changes.ts` (what the next install does), `grid.ts` (the slots), `shape.ts` (what fits beside them), `session.ts` (counts and errors), `reading.svelte.ts` (how far a review was read), `difflines.ts`, `findings.ts`, `presets.ts`, `library.ts` and `search.svelte.ts` (the search), `tags.ts` |
+| `web/src/lib/` | what the screens share. Rules without markup are plain modules with unit tests: `next.ts` (the next step), `changes.ts` (what the next install does), `grid.ts` (the slots), `shape.ts` (what fits beside them), `session.ts` (counts and errors), `reading.svelte.ts` (what a review shows and which files are closed), `difflines.ts`, `findings.ts`, `presets.ts`, `library.ts` and `search.svelte.ts` (the search), `tags.ts` |
 | `web/src/fonts/` | Barlow, Big Shoulders Stencil and IBM Plex Mono (SIL Open Font License), which the build emits under `assets/` |
 | `web/tests/` | the client tests (Vitest, fake `fetch`) |
 | `web/e2e/` | the Playwright flows against a real `dotcrate-ui` |
@@ -415,7 +413,9 @@ the tags and the file. A file that differs opens its diff.
 `needs-review` or `refused`, with the files of the current one open. It runs
 `Vet` and matches the answer by component key and type. It shows the runtimes,
 a refusal, the findings, what the files are compared with, every file and the
-digest. **Approve** opens the next one, and **Skip** leaves one for later.
+digest. A file that would take the review past 5,000 lines starts closed, and
+the review says how many nobody opened. **Approve** works at any time and opens
+the next one, and **Skip** leaves one for later.
 When the files changed after the review was made, the approval is refused and
 the dock offers to load the review again. For a refused component the dock has
 no **Approve**. It holds **Choose its runtimes**, which opens the details:

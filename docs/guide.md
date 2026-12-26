@@ -323,12 +323,11 @@ you can remove it.
 From new files to an install:
 
 1. **Review** opens the borrowed components that wait for your approval, one
-   after the other, with their files. **Approve** works when you have reached
-   the end, with every file open. It records the digest once for all selected
-   runtimes and opens the next component. **Skip** leaves one for later. A
-   component that cannot be approved, such as one with a link among its files,
-   blocks the install until no runtime takes it: **Choose its runtimes** opens
-   the place to clear it.
+   after the other, with their files. **Approve** works at any time. It records
+   the digest once for all selected runtimes and opens the next component.
+   **Skip** leaves one for later. A component that cannot be approved, such as
+   one with a link among its files, blocks the install until no runtime takes
+   it: **Choose its runtimes** opens the place to clear it.
 2. **Check for updates** in **Sources** fetches temporary copies. Choose
    **Review update** on a source, and **Mark reviewed** for each change you
    trust. These decisions last for this session. Discarding an update or

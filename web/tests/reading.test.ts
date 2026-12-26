@@ -8,30 +8,25 @@ const file = (path: string, lines: number): FileDiff => ({
 });
 const review = (files: FileDiff[], current: FileDiff[] = []) => ({ id: "r1", files, current }) as unknown as Review;
 
-describe("reading a review", () => {
-  it("counts only when every file has been open", () => {
-    const r = new ReadingState(review([file("SKILL.md", 10), file("long.md", 9000), file("run.sh", 5), file("more.md", 9000)]));
-    expect([...r.folds.shut]).toEqual(["long.md", "more.md"]);
-    expect([r.whole, r.hint]).toEqual([false, "2 files are still closed."]);
-    r.folds.flip("long.md");
-    expect([r.whole, r.hint]).toEqual([false, "1 file is still closed."]);
-    // closing it again takes nothing back, and opening what was never closed adds nothing
-    r.folds.flip("long.md");
-    r.folds.flip("SKILL.md");
-    r.folds.flip("SKILL.md");
-    expect(r.hint).toBe("1 file is still closed.");
-    r.folds.openAll();
-    expect([r.whole, r.folds.shut.size, r.hint]).toEqual([true, 0, "Read to the end to approve."]);
-    r.ended = true;
-    expect(r.hint).toBe("");
+describe("what a review shows", () => {
+  it("starts with the files that are too long closed, and counts those nobody opened", () => {
+    const { folds } = new ReadingState(review([file("SKILL.md", 10), file("long.md", 9000), file("run.sh", 5), file("more.md", 9000)]));
+    expect([[...folds.shut], folds.unread.size]).toEqual([["long.md", "more.md"], 2]);
+    folds.flip("long.md");
+    expect([[...folds.shut], folds.unread.size]).toEqual([["more.md"], 1]);
+    // a file somebody closes again was open, and so was one that never started closed
+    folds.flip("long.md");
+    folds.flip("SKILL.md");
+    expect([folds.shut.size, folds.unread.size]).toEqual([3, 1]);
+    folds.openAll();
+    expect([folds.shut.size, folds.unread.size]).toEqual([0, 0]);
   });
 
-  it("does not count beside the files in the config, which nobody has to have approved", () => {
-    const r = new ReadingState(review([file("SKILL.md", 10)], [file("SKILL.md", 2)]));
+  it("keeps the closed files of each comparison apart", () => {
+    const r = new ReadingState(review([file("SKILL.md", 10), file("long.md", 9000)], [file("SKILL.md", 2)]));
     r.current = true;
-    expect([r.whole, r.files[0]?.lines.length]).toEqual([false, 2]);
-    expect(r.hint).toContain("can leave out lines you never approved");
+    expect([r.files[0]?.lines.length, r.folds.unread.size]).toEqual([2, 0]);
     r.current = false;
-    expect([r.whole, r.hint]).toEqual([true, "Read to the end to approve."]);
+    expect([r.files[0]?.lines.length, r.folds.unread.size]).toEqual([10, 1]);
   });
 });

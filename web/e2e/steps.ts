@@ -34,14 +34,9 @@ export async function openDetails(page: Page, name: string): Promise<Locator> {
   return panel;
 }
 
-export const readToEnd = (page: Page) => page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-
-/** Reads the review on screen to its end and approves it. */
+/** Approves the review on screen. */
 export async function approve(page: Page, key: string): Promise<void> {
-  const button = dock(page).getByRole("button", { name: `Approve ${key}` });
-  await expect(button).toBeVisible();
-  await readToEnd(page);
-  await button.click();
+  await dock(page).getByRole("button", { name: `Approve ${key}` }).click();
   await expect(notice(page)).toContainText(`Approved ${key}.`);
 }
 
@@ -88,10 +83,9 @@ export async function check(page: Page): Promise<void> {
 /** One source on the Sources screen. */
 export const source = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
 
-/** Reads the change of one component in the update on screen to its end and marks it reviewed. */
+/** Marks the change of one component in the update on screen reviewed. */
 export async function markReviewed(page: Page, name: string): Promise<void> {
   await expect(page.getByTestId("review").getByRole("heading", { level: 2 })).toHaveText(new RegExp(`/${name}$`));
-  await readToEnd(page);
   await dock(page).getByRole("button", { name: "Mark reviewed" }).click();
   await expect(page.getByTestId("changed").filter({ has: page.getByText(name, { exact: true }) })).toContainText(", reviewed");
 }
