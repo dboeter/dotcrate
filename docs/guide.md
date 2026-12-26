@@ -281,23 +281,29 @@ ran, or when the verb already printed check's findings. The TUI's Overview shows
 ## Graphical interface
 
 `dotcrate-ui` opens the same config in a browser. The binary embeds the page
-and needs no Node installation. **Components** lists each component once.
-Open a component to choose destinations, or use **Edit destinations** for
-the selection matrix. Manifest edits save immediately.
+and needs no Node installation. The bar at the foot of every screen names the
+next thing to do and holds the button for it.
+
+**Components** is a table with a row for each component and a column for each
+runtime. Click the place where they meet to select the component for that
+runtime, or to clear it. The page saves each click in your config at once. The
+runtimes themselves change only when you install, and an orange mark shows what
+the next install changes. The head of a column can select all components of a
+type, or none. Click a name for its details: the file, the installed name, your
+tags, and the installed files that differ.
 
 Use the search field in **Components** to find a component by its name,
 its description or the text in its files. The filters also apply to the
-result. Each result shows whether the component is your own or vendored,
-the pin of a vendored one, its selected destinations, and other
-components with the same name. **Name conflict** means that two
-components would install under one name, which blocks install: rename one
+result. Each result shows whether the component is your own or borrowed,
+the pin of a borrowed one, and other components with the same name. Two
+components that would install under one name block install: rename one
 in its details. Choose a match to open the file at that line. The page
 says when it did not search some files or did not list every match. A
 search changes no selection and no review.
 
 Search finds a component you know something about. To list everything about a
 subject, give components **tags**: open a component, type your own words such
-as `writing, planning`, and choose **Save tags**. The toolbar then has a tag
+as `writing, planning`, and choose **Save tags**. The list then has a tag
 filter. Its choice **No tags** lists what you have not tagged yet, such as a
 component you added later. Look there too when you need every component about
 a subject. Tags select, approve and install nothing. They live in `tags.yml`
@@ -313,10 +319,14 @@ name as shipped, so a rename under `overrides:` keeps the tags. When you rename
 a component's directory, tag it again. **Components** lists the old entry, where
 you can remove it.
 
-1. For files already in the config, choose **Review** on the component.
-   **Approve** records its digest once for all selected runtimes.
-2. Choose **Check for updates** in Components or Sources. This fetches temporary copies. In **Components**, choose
-   **Review update** and **Mark reviewed** for each proposed change you
+From new files to an install:
+
+1. **Review** opens the borrowed components that wait for your approval, one
+   after the other, with their files. **Approve** works when you have reached
+   the end. It records the digest once for all selected runtimes and opens the
+   next component. **Skip** leaves one for later.
+2. **Check for updates** in **Sources** fetches temporary copies. Choose
+   **Review update** on a source, and **Mark reviewed** for each change you
    trust. These decisions last for this session. Discarding an update or
    successfully checking the source again clears them. A failed check
    keeps the last staged update and its reviews. The CLI and TUI update
@@ -329,12 +339,20 @@ you can remove it.
    To decide later, choose **Postpone**. Nothing in your config changes, and
    a check that finds the same revision says it is postponed. **Resume
    review** in Sources checks the source again, also after a restart.
-4. **Preview install** shows the complete plan, including changes outside
-   the current filter. **Install** applies it. If the plan changed, review
-   the new preview first.
+4. **Preview install** lists what the next install changes on each runtime,
+   whatever the filters in Components show. **Compare** shows the difference
+   in a file. **Install** applies the list. If the plan changed after you
+   opened it, the page shows you the new one first.
 
-**Runtimes** shows selections, [presets](#share-one-selection-of-skills) and file differences. **Files** provides
-checks, diffs, backups and the plan.
+Did you edit the installed copy of a component of your own? **Adopt** in the
+preview copies that edit back into your config. Without it, the next install
+replaces the file and keeps a backup.
+
+**Install** has two more views. **Checks** lists the errors that block install,
+and the notes that do not. **All files** lists every installed file, with its
+source, its comparison and its backups. **Runtimes** shows what each runtime
+takes and by which rule, and is the place to give one a
+[preset](#share-one-selection-of-skills).
 
 ```sh
 go install github.com/dboeter/dotcrate/cmd/dotcrate-ui@latest

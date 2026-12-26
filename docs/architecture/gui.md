@@ -130,8 +130,8 @@ the live ones, and ends after `finished`. There are three events:
 `progress` (`{line}`, escaped as one line: a phase of a run job as it starts, from
 `RunProgress`); and `finished` (the result, an optional error
 `{code, message}`, and the new revision). A failed run or add still
-carries its report. The page shows the running phase in the job
-banner and displays the finished report in the slide-over report drawer. A reader
+carries its report. The page shows the running phase in the dock and the
+finished report in a side panel. A reader
 that falls 64 events behind is disconnected and connects again with
 the last ID it got, so a slow or closed tab never makes the job wait.
 The table keeps the last finished job of each kind; an older job's ID
@@ -223,8 +223,10 @@ machine are outside this threat model.
   answers `403 approval_off` and does not call the facade. With it,
   the approval comes only from a session a person started at a
   terminal, through the authenticated page, which shows the whole
-  review before its approve button. The diffs start collapsed, and
-  each one opens in place. `POST /reviews/{id}/mark-reviewed` follows
+  review before its approve button. The files are open, and the button
+  works only after the end of the review was on screen for half a second
+  (`ending.ts`). A file that would take the review past 1,500 lines starts
+  folded, and its head says how much it holds. `POST /reviews/{id}/mark-reviewed` follows
   the same rule (`403 approval_off`): it writes nothing, but the apply
   of the update turns that consent into ledger lines.
 - **Staged updates stay in the server.** The page names an update and a
@@ -284,10 +286,11 @@ writes `licenses.md`, the licences of the bundled npm packages, for
 | `web/src/main.ts` | moves the key from `#k=` into `sessionStorage` and out of the address bar, then mounts the page |
 | `web/src/api/client.ts` | the one way the page calls the API (below) |
 | `web/src/api/types.ts`, `golden/` | the API shapes, checked against the Go types ([API types](#api-types)) |
-| `web/src/App.svelte` | the shell: a top toolbar with the config directory, a four-section segmented control (`Components`, `Sources`, `Runtimes`, `Files`, mapped to the URL hash), Refresh, an overflow menu (last run report, run checks, uninstall), the primary action (`Preview install`, or `Review` / `Fix errors` when blocked), the job progress banner, the report drawer, and the floating notice. Manifest edits raise no notice, because the screen already shows them; failures and completed runs do |
-| `web/src/screens/` | Components (library, selection matrix and review drawer), Sources (browse, add and check for updates), Runtimes (selection, presets and file status), Files (issues, installed files and plan records), plus SourceUpdates (what the checks found), UpdatePanel, HistoryPanel and InstallPreview |
-| `web/src/lib/` | the diff, findings, report and path views, the side panel (`Drawer`), the icons, and the library search (`search.svelte.ts` runs it, `library.ts` holds pins, shared names and match marking, `tags.ts` the tag filter) |
-| `web/src/fonts/` | IBM Plex Sans and Mono (SIL Open Font License), which the build emits under `assets/` |
+| `web/src/App.svelte` | the frame around every screen: the bar at the top, the screen that the URL hash names (`lib/route.ts`), the report of the last run, and the floating notice |
+| `web/src/app.css` | the tokens and the shared styles, light and dark. The colours come from the project's banner. Orange means what the next install changes, and marks the main action |
+| `web/src/screens/` | one file per screen: `Components`, `ReviewScreen`, `Sources`, `UpdateScreen`, `AddScreen`, `Runtimes`, `InstallScreen`; the other files are parts of these |
+| `web/src/lib/` | what the screens share. Rules without markup are plain modules with unit tests: `next.ts` (the next step), `changes.ts` (what the next install does), `grid.ts` (the slots), `session.ts` (counts and errors), `difflines.ts`, `findings.ts`, `presets.ts`, `library.ts` and `search.svelte.ts` (the search), `tags.ts` |
+| `web/src/fonts/` | Barlow, Big Shoulders Stencil and IBM Plex Mono (SIL Open Font License), which the build emits under `assets/` |
 | `web/tests/` | the client tests (Vitest, fake `fetch`) |
 | `web/e2e/` | the Playwright flows against a real `dotcrate-ui` |
 
@@ -319,24 +322,108 @@ revision of the state on screen. Every `POST` but a cancel sends it.
   loads the state when the revision rose. When no answer comes, it tries
   again every second.
 - At start the client loads the state, replays the last finished job of
-  each kind (available from `Last run report` in the toolbar menu), and
-  follows a running job.
+  each kind (**Last run report** in the menu at the top opens the last
+  run), and follows a running job.
 - The client drops its copy of the browse result when the server drops
   its own: after a run or add job finishes, and after a source ref edit,
   `Save`, `Discard` or `Refresh` that reached the session. Edits to
   `install.yml` keep the browse result alive. It keeps the review
-  IDs it used, because each works once: an approved one leaves the
-  filtered component list, and one the server no longer knows asks for a new review.
+  IDs it used, because each works once: an approved one is not offered
+  again, and one the server no longer knows asks for a new review.
 
-The page opens on the component library. The Components badge counts
-each selected component whose current approval is `needs-review` or
-`refused` once. The toolbar review action and `#review` filter the same
-list. Search, origin, type, destination and file filters leave the count
-and installation scope alone. **Edit destinations** switches to the
-selection matrix. When it shows a single type, **Select all** sets
-`all: true` for that type. Unchecking the last selection saves an empty
-list. A missing runtime directory and an unsupported type have separate
-indicators.
+**One next step.** Every screen ends in the same bar, the *dock*
+(`Dock.svelte`). It names the one thing to do next and holds the button for
+it. `next.ts` takes the first of the state's `needs`; a source without a pin
+is skipped, because it never holds up an install.
+
+| First need | The dock says | Button |
+| --- | --- | --- |
+| `unsaved` | which files hold unsaved edits | **Reload the config** |
+| `plan` or `check` | how many errors block install | **See the errors** |
+| `review` | how many borrowed components need a review | **Review** and their number |
+| `drift` | what the next install does | **Preview install** |
+| none | that the config is empty, that nothing is selected, or that all is in place | **Add a repository**, or **Preview install** |
+
+A running job, a lost server and the question before an uninstall take the
+place of the next step. A screen with a decision of its own fills the dock
+with it: a review, an update, an install, an add. The links at the top count
+the work of their section: components to review, updates, and the changes of
+the next install or the errors that block it. An error counts once, also when
+the plan, a gate and a refused approval each report it (`errorCount`).
+Warnings count as no work.
+
+**Components** is one table: a group per type, a row per component, a column
+per runtime. Where a row and a runtime meet is a *slot*, a checkbox drawn as a
+crate. A click changes the selection and is saved at once; there is no mode
+to switch to.
+
+| Slot | Meaning |
+| --- | --- |
+| filled, with a dot | in place |
+| orange, with a dot | goes in with the next install |
+| filled, with an orange dot | changes with the next install |
+| dashed orange | comes out with the next install |
+| dashed grey | not selected, and an edited copy stays |
+| empty | not selected |
+| – | the runtime takes no component of this type |
+
+- `cellsOf` in `grid.ts` derives a slot from the selection and the changes of
+  the next install. Without a plan it says only what is selected.
+- The head of a column shows the rule in `install.yml`, such as `all but 2`.
+  It opens **Select all**, which sets `all: true` and so takes new components
+  too, and **Select none**. Both offer **Undo**. Clearing the last component
+  of such a list saves an empty list.
+- A runtime that has no directory on this machine and that nothing selects
+  gets a column only when you ask for it above the table. A runtime that had
+  a column keeps it on this visit, so a click never removes its own column.
+- The table shows what fits: origin and description, the description, or the
+  names alone. On a phone each component is a block with its slots in a line.
+- The table is one Tab stop. The arrow keys, Home and End move in it
+  (`rover.ts`).
+- What an available update would add stands on top, under **Offered by an
+  update**.
+
+The filters (type, state, runtime, origin, tag) and the search narrow the list
+only. The counts, the reviews and the install cover the whole config.
+`LibraryView` keeps the filters, the open details and the place in the list
+while another screen is open.
+
+**Details** stand beside the list from 1100 px up, and the list stays usable.
+On a narrower window they cover it. They show what blocks install, per runtime
+the slot, what selects the component and the files that differ, then the
+source with its whole pin, the installed name, the tags and the file. A file
+that differs opens its diff.
+
+**Review** is one queue of the selected components whose approval is
+`needs-review` or `refused`, with the files of the current one open. It runs
+`Vet` and matches the answer by component key and type. It shows the runtimes,
+a refusal, the findings, what the files are compared with, every file and the
+digest. **Approve** opens the next one, and **Skip** leaves one for later.
+When the files changed after the review was made, the approval is refused and
+the dock offers to load the review again. A finding in a component that no
+runtime selects stays in the checks and blocks nothing.
+
+**Install** has three views, each with an address of its own:
+
+- **Changes** lists what the next install does and nothing else, by runtime
+  and in it by component. A file that install replaces, removes or lets go is
+  named, with what happens to it and its comparison; more than four with the
+  same outcome fold under one line. A new component needs only its name, and
+  more than six on one runtime become one list of names. The files that stay
+  as planned are one count. An edited file of your own offers **Adopt**.
+- **Checks** lists the errors first. A name in `overrides:` for a component
+  that is gone can be removed here. Then come the notes, equal ones together.
+  A component that waits for a review is not a note; the review has its own
+  place.
+- **All files** lists every file DotCrate manages, by runtime and in it by
+  component, with its source, comparison and backups. A filter and the
+  address (`#install/files/claude`) narrow it.
+
+`outcome` in `changes.ts` words each verdict by its `action`, so an edited
+file reads as one that stays, not as a removal. The view keeps the digest of
+the plan it showed. When the plan changes under it, **Install** gives way to
+**Show the new plan**. The server compares the digest again under the config
+lock. Uninstall is in the menu at the top and asks once more in the dock.
 
 **Presets** ([planning.md](planning.md#presets)). A runtime that uses a
 preset has no list of its own, so a checkbox there changes nothing by
@@ -344,23 +431,22 @@ itself. It opens `PresetToggle`, which names the runtimes of each choice:
 change the preset for all of them, or give this runtime its own list. The
 second is one `/edits/toggle` with `ownList`, so a refused toggle leaves
 the runtime on its preset. Closing it leaves
-the config as it was. The matrix shows **Preset** and its name in place of
+the config as it was. The head of the column names the preset in place of
 **Select all**, and the server refuses a list edit there in any case. A
 component's details say per runtime what selects it: a preset and who else
 uses it, all, or the runtime's own list.
 
-**Runtimes** holds the choice of preset per runtime (`RuntimePreset`). It
-shows the skills that come and go before it saves. Below stand the presets
-with their runtimes and skills, and the error of one that no runtime uses,
-which nothing else reports. The install preview counts the removals over
-all runtimes and lists them under **No longer selected**, because a
-`STALE` verdict names no owner. It counts and labels by the verdict's
-`action`, so an edited file reads as one that stays, not as a removal. The
-page does not create, rename or delete presets.
+**Runtimes** shows per runtime what it takes of each type and by which rule,
+its own files (instructions and settings), and a link to its files. Here the
+preset of a runtime is chosen (`RuntimePreset`), which shows the skills that
+come and go before it saves. Below stand the presets with their runtimes and
+skills, and the error of one that no runtime uses, which nothing else reports.
+**Changes** lists the removals on every runtime. The page does not create,
+rename or delete presets.
 
 **Tags** ([facade.md](facade.md#tags)). A component's details hold its tags as
 free text, with the tags in use as buttons (`TagEditor`). Once a component has
-a tag, the toolbar shows a tag filter. Its options count the components of the
+a tag, the list has a tag filter. Its options count the components of the
 shown type, and **No tags** is always one of them: a component that nobody
 tagged is missing from every tag, which
 [the trial](../research/library-tags-trial.md#checks-added-after-the-results)
@@ -394,79 +480,67 @@ proposed addition matches by its name only.
   skipped and why, and when a match is in a component that the state does
   not list yet.
 
-While there is a search text, each row of the library also shows:
+While there is a search text, each component in the list also shows:
 
 | Part | Rule |
 | --- | --- |
-| origin | **Own component**, or the source and the pin of the `sources.yml` entry that provides the component. Only a vendored component has a pin; the details show it whole |
-| **Name conflict** | another component of the same type has the same installed name. Selection does not matter, because the collision gate refuses it either way ([checks](vendoring-and-checks.md)). When an override cannot be applied, the state holds shipped names only, so the page points to that error instead |
-| **Same name as** | another component of the type ships under the same name but installs under a different one |
+| origin | **Your own component**, or the source and the pin of the `sources.yml` entry that provides the component. Only a vendored component has a pin; the details show it whole |
+| a shared installed name | another component of the same type installs under the same name. Selection does not matter, because the collision gate refuses it either way ([checks](vendoring-and-checks.md)). When an override cannot be applied, the state holds shipped names only, so the page points to that error instead |
+| a shared shipped name | another component of the type ships under the same name but installs under a different one |
 | matches | file, line and excerpt, three at first. The match is in a `<mark>`, bold and underlined. The excerpt is a text node, escaped by the server |
 
-Choosing a match opens the component's details and over them the file,
-scrolled to the line. The details are a panel over the list, so closing
-them leaves the text, the filters and the scroll position as they were.
-The selection matrix shows the same components without the matches.
+Choosing a match opens the component's details with the file at that line.
+Beside the list they move nothing in it. Over the list, closing them returns
+to the same text, filters and place.
 
-A component's details name its approval state, the reason of a refusal,
-and whether it blocks install, so a saved selection shows its result
-where it was made. A destination whose files differ is a button in the
-list. It opens the details, where each such file carries its status code
-and opens its diff.
+**Sources** has one block per source: its ref, its pin, what it takes, and how
+it stands. It is up to date, has an update, is postponed, was not checked, or
+its last check failed. A failed check shows also beside an update that an
+earlier check staged, so a source nobody could reach never reads as up to
+date. **History** opens a source's recorded changes, and **Last change** the
+diff of its newest snapshot. **Add a repository** opens `AddScreen`, which
+reads a repository, shows what it offers, and says before the add which source
+it creates or extends. What was typed and picked there outlives the screen
+(`AddDraft`).
 
-**Review** runs `Vet` for the component key. The drawer matches the key
-and type, shows destinations, refusal, approved base, findings, files
-and digest, then offers approval when permitted. File diffs start
-collapsed with paths, change types and sizes visible. Approval removes
-the component from the filtered list. Unselected findings stay in Files
-and do not block installation.
+**Update** (`UpdateScreen`) moves one source to one other commit. It shows the
+pins, every component the move adds, changes or removes, the blockers with a
+link to where each is solved, and the staged diff, optionally compared with
+the files in the config. **Mark reviewed** records session consent and opens
+the next one. **Update source** applies the update and returns to Components.
+The page has no fetch-first action: **update then review** is the CLI's and
+TUI's path, whose result lands in the review queue. When the pin moved but an
+approval could not be recorded, the page opens the run report, and the
+components without one are back in the review count.
 
-Sources embeds repository browse and add, with a plan preview as picks
-change. A single-source or bulk check populates the session's updates,
-showing per-component links to their reviews and a direct **Discard
-update** action. The library also lists proposed additions. UpdatePanel
-shows the whole source, pins, and blockers (linking unresolved
-selections and overrides to configuration). Its review uses the staged
-diff, optionally compared with current files. **Mark reviewed** records
-session consent. The page has no fetch-first action: **update then
-review** is the CLI's and TUI's path, whose result lands in the review
-queue. **Update source** applies it and returns to Components.
-When the pin moved but an approval could not be recorded, it opens the
-run report, and the components without one are back in the review count.
-
-Sources groups what the checks found: **Updates available**, **Postponed**,
-**Failed checks** and **Up to date**. A source nobody could reach therefore
-never reads as up to date, and a failed check stands there also when an
-update staged before, postponed or not, is kept. When the history could not
-record an update (`unrecorded` in the report), the page says so and hands the
-typed reason back. UpdatePanel takes an optional reason and offers
-**Postpone** beside **Update source**. A postponed source offers **Resume
-review**, which checks it again and opens what it finds. When the ref names
-another revision by then, the page says so and keeps the postponed one
-listed. **History** opens a source's recorded changes.
+An update takes an optional reason, and can be put off with **Postpone**. When
+the history could not record it (`unrecorded` in the report), the page says so
+and hands the typed reason back. A postponed source offers **Resume review**,
+which checks it again and opens what it finds. When the ref names another
+revision by then, the page says so and keeps the postponed one listed.
 `e2e/postponed.spec.ts` holds these flows across a restart.
 
 The history lists the source's earlier revisions. **Preview return** stages
-one and opens UpdatePanel with the same reviews and blockers as an update;
-**Return to this revision** applies it. Both the history and the backups in
-Files say how a return differs from restoring a backup. `e2e/return.spec.ts`
-holds these flows.
+one and opens the same screen as an update, with the same reviews and
+blockers; **Return to this revision** applies it. Both the history and the
+backups say how a return differs from restoring a backup.
+`e2e/return.spec.ts` holds these flows.
 
-Runtimes links to Files filtered by owner. Files combines checks, stale
-override removal, installed-file drift, diffs, backups, restore, adopt
-and plan records. Every install entry opens InstallPreview with the
-complete plan grouped by runtime, clickable diffs for additions, changes
-and removals, and an **Up to date** state when nothing differs. A revision change closes the preview.
-Confirmation sends the displayed plan digest for verification under
-the config lock. Uninstall has its own confirmation.
+**Keyboard and screen sizes.** The page is made for windows from 320 px up and
+for use without a mouse. A panel over the page holds the focus and gives it back (`trap.ts`).
+When an action removes its own button, the focus goes to the next place to
+work (`regainFocus`). The bars at the top and the foot publish their height
+(`height.ts`), so nothing sticks or takes the focus behind them. A fold that a
+reader opened stays open when a new state arrives (`fold.ts`).
 
-Every string from the server is shown as a text node in an element with
-`white-space: pre` (the class `t`, or a `pre`). A list may show a path
-under the home directory from `~`, with the whole path in its tooltip;
-the review drawer and every diff show each character the server sent.
-A string wider than its box scrolls sideways inside it; `e2e/clip.spec.ts`
-checks every screen at phone width for text the page cuts off. ESLint makes
-`svelte/no-at-html-tags` an error. A diff marks a CRLF line with `␍`
+Every string from the server is shown as a text node in an element that keeps
+its white space (the class `t`, or a `pre`). A list may show a path under the
+config or the home directory from `<config>` or `~`, with the whole path in
+its tooltip; a review and every diff show each character the server sent.
+A string wider than its box wraps; `e2e/clip.spec.ts` checks every screen at
+phone width for text the page cuts off. ESLint makes
+`svelte/no-at-html-tags` an error. A diff shows three unchanged lines around a
+change, and one line with a count for a longer unchanged run. It marks a CRLF line with `␍`
 and a last line without an ending with `\ No newline at end of file`,
 as `FileDiff.Unified` does, and shows the size and SHA-256 of every
 side that has one.
@@ -481,7 +555,9 @@ build inlines no asset, since an inlined asset is a `data:` URI. The checks are
 `npm test` (Vitest) and `npm run e2e` (Playwright). The Playwright
 flows build `dotcrate-ui` from the tree and start it with `--no-open` under
 a pseudo-terminal (`script`), so Ctrl-C can be sent through the
-terminal. They fail on any content security policy violation. The CI
+terminal. They fail on any content security policy violation. Each flow has
+its own server, config and home, so with cores to spare
+`npx playwright test --workers=3 --fully-parallel` runs them side by side. The CI
 frontend job runs all of these, and fails when `npm run build` changes
 anything in `internal/ui/dist`.
 
@@ -510,16 +586,16 @@ tests in `internal/ui`, and browser tests, quoted, in `web/e2e`.
 | Case | Facade and HTTP | Browser |
 | --- | --- | --- |
 | 1. Two reviews, then one, then zero; a filter keeps the count | `TestReviewCountFallsWithEachApproval` | `step5.spec.ts`: "two components, five destinations and one approval per component" |
-| 2. Same name from two sources; a rename adds no review | `TestSameNameFromTwoSourcesStaysDistinct` | `components.spec.ts`: "each has its own review, and a rename adds none" |
+| 2. Same name from two sources; a rename adds no review | `TestSameNameFromTwoSourcesStaysDistinct` | `components.spec.ts`: "each has its own review, one follows the other, and a rename adds none" |
 | 3. Check, review and discard write nothing; a pending update does not prevent an install | `TestCheckReviewDiscardChangeNothingOnDisk`, `TestCancelledCheckKeepsReviews`, `TestSuccessfulRecheckClearsReviews` | `step5.spec.ts`: "review and discard have no effect on disk, apply precedes install"; `install.spec.ts`: "leaves the approved current config installable and stays pending" |
 | 4. Both reviews before the source moves, and only that source; no runtime changes until install | `TestApplyNeedsEveryReviewAndMovesOnlyThatSource`, `TestApplyLeavesAnotherSourceAndItsUpdate`, `TestEndToEndStagedUpdate` | `step5.spec.ts`: "a proposed addition and a change require separate consent before one update" |
 | 5. Changed files or config end consent; a moved ref brings in nothing unseen; a failed ledger write shows what is open | `TestTamperedCandidateExpiresTheUpdate`, `TestStaleInputsRefuseApply`, `TestApplyLandsTheCheckedCommitAfterTheRefMoved`, `TestApplyNeverApprovesSubstitutedBytes`, `TestPartialLedgerWriteBlocksOnlyTheRest`, `TestEndToEndApplyRefusesWhatWasNotReviewed` | `updates.spec.ts`: all flows |
 | 6. Selecting an unapproved component blocks install; clearing its last destination unblocks it; the preview shows removals | `TestUnselectedChangeNeedsNoReview` | `components.spec.ts`: "only clearing the last destination removes the review a selection added"; `install.spec.ts`: "a filtered list still previews and installs every change, removals included" |
-| 7. A CLI update is approved without a second fetch; an own component needs no review | `TestCLIUpdateShowsInTheReviewQueue`, `TestComponentsShowApproval` | `components.spec.ts`: "opens in the review queue and is approved without a second fetch", "an own component goes from selection to install without a review, and its drift opens its files" |
+| 7. A CLI update is approved without a second fetch; an own component needs no review | `TestCLIUpdateShowsInTheReviewQueue`, `TestComponentsShowApproval` | `components.spec.ts`: "opens in the review queue and is approved without a second fetch", "an own component goes from selection to install without a review, and its edited copy opens its files" |
 
 Install runs only the plan its preview showed: `TestRunInstallRefusesAChangedPlan`,
 `TestEndToEndStagedUpdate`, and `install.spec.ts`: "a plan that changed
-needs a fresh preview before anything is written".
+has to be shown again before anything is written".
 
 ## Failure behaviour
 
