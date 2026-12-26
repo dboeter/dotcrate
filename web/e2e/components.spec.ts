@@ -101,6 +101,13 @@ test.describe("details of a component", () => {
     symlinkSync("SKILL.md", join(dotcrate.config, "upstream/src-a/skills/gamma/link.md"));
     await page.getByRole("button", { name: "Refresh" }).click();
     const details = await openDetails(page, "gamma");
+    // said before a runtime selects it too, so nobody has to find out
+    await expect(details).toContainText("It cannot be approved, and selecting it would block install:");
+    await expect(details).toContainText("link.md");
+    await expect(details).not.toContainText("You have not approved these files.");
+    await details.getByRole("link", { name: "Read the refusal" }).click();
+    await expect(page.getByTestId("review")).toContainText("This cannot be approved:");
+    await page.goBack();
     await details.getByRole("checkbox", { name: "claude" }).check();
     await expect(details).toContainText("It cannot be approved, and that blocks install:");
     await expect(details).toContainText("link.md");

@@ -112,6 +112,17 @@ test.describe("a plan over two runtimes", () => {
     expect(existsSync(alpha)).toBe(false);
   });
 
+  test("a file that somebody already deleted is no change for its runtime", async ({ page, dotcrate }) => {
+    dotcrate.cli("install");
+    rmSync(join(dotcrate.home, ".claude/skills/gone"), { recursive: true });
+    dotcrate.write("install.yml", "runtimes:\n  claude:\n    skills: [alpha]\n  codex:\n    skills: [beta]\n");
+    await page.getByRole("button", { name: "Refresh" }).click();
+    await expect(dock(page)).toContainText("The next install only tidies its records.");
+    await expect(waits(page, "Install")).toHaveCount(0);
+    await go(page, "Runtimes");
+    await expect(page.getByRole("region", { name: "claude", exact: true })).toContainText("Up to date");
+  });
+
   test("a plan that changed has to be shown again before anything is written", async ({ page, dotcrate }) => {
     const button = dock(page).getByRole("button", { name: "Install", exact: true });
     await go(page, "Install");

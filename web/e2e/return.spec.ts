@@ -97,6 +97,17 @@ test("an approved revision comes back without a new review, and the runtime wait
   await expect(newest).toContainText("Your reason: b broke it");
 });
 
+test("a config edited after the preview expires it", async ({ page, dotcrate }) => {
+  await updateInTerminal(page, dotcrate, "b");
+  await previewReturn(page, "a");
+  await expect(page.getByTestId("changed")).toContainText("needs review");
+  dotcrate.write(gamma, dotcrate.read(gamma) + "edited behind the preview\n");
+  await page.getByRole("button", { name: "Refresh" }).click();
+  await expect(apply(page)).toBeDisabled();
+  await go(page, "Sources");
+  await expect(source(page, "src-a").getByRole("heading", { name: "This check expired" })).toBeVisible();
+});
+
 test("a revision nobody approved needs its review, and one that is gone changes nothing", async ({ page, dotcrate }) => {
   await updateInTerminal(page, dotcrate, "b");
   await previewReturn(page, "a");

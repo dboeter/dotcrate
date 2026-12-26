@@ -185,13 +185,18 @@ function tally(changes: Change[]) {
     effects.set(id, (effects.get(id) ?? c.effect) === c.effect ? c.effect : "change");
   }
   const components = (effect: Change["effect"]) => [...effects.values()].filter((e) => e === effect).length;
+  const here = changes.filter((c) => c.place === "runtime");
+  const own = here.filter((c) => !c.type && c.effect !== "keep" && c.effect !== "gone");
+  // a settings file loses keys, not itself
+  const goes = own.filter((c) => c.effect === "remove" && !c.files.some((f) => f.verdict.key)).length;
   return {
     components: effects.size,
     added: components("add"),
     changed: components("change"),
     removed: components("remove"),
-    kept: changes.filter((c) => c.type && c.effect === "keep").length,
-    own: changes.filter((c) => !c.type && c.runtime && c.effect !== "gone").length,
+    kept: here.filter((c) => c.effect === "keep").length,
+    written: own.length - goes,
+    goes,
     strays: changes.flatMap((c) => (c.place === "elsewhere" ? c.files : [])).filter((f) => f.effect === "remove").length,
     index: changes.some((c) => c.place === "index" && c.effect !== "gone"),
   };
@@ -200,7 +205,7 @@ function tally(changes: Change[]) {
 /** How many changes there are, as the sentence adds them up, with those that stop the install. */
 export function countOf(changes: Change[]): number {
   const t = tally(changes);
-  const n = t.components + t.kept + t.own + (t.strays ? 1 : 0);
+  const n = t.components + t.kept + t.written + t.goes + (t.strays ? 1 : 0);
   return n || (t.index ? 1 : 0);
 }
 
@@ -208,7 +213,7 @@ export function countOf(changes: Change[]): number {
 export function sentence(changes: Change[]): string {
   const blocked = stopping(changes);
   if (blocked) return `${plural(blocked, "file")} ${blocked === 1 ? "stops" : "stop"} the next install.`;
-  const { added, changed, removed, kept, own, strays, index } = tally(changes);
+  const { added, changed, removed, kept, written, goes, strays, index } = tally(changes);
   const parts: string[] = [];
   const say = (verb: string, n: number) => {
     if (n) parts.push(`${verb} ${parts.length ? n : plural(n, "component")}`);
@@ -216,7 +221,8 @@ export function sentence(changes: Change[]): string {
   say("adds", added);
   say("changes", changed);
   say("removes", removed);
-  if (own) parts.push(`updates ${plural(own, "runtime file")}`);
+  if (written) parts.push(`writes ${plural(written, "runtime file")}`);
+  if (goes) parts.push(`removes ${plural(goes, "runtime file")}`);
   if (strays) parts.push(`removes ${plural(strays, "file")} outside your runtimes`);
   if (kept) parts.push(`stops managing ${plural(kept, "edited copy", "edited copies")}${parts.length ? "" : `, which ${kept === 1 ? "stays" : "stay"}`}`);
   if (parts.length) return `The next install ${parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0]}.`;

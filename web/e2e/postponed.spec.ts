@@ -215,3 +215,21 @@ test("a new ref at the same pin shows in the history with its reason", async ({ 
   await expect(history).toContainText("The ref went from main to rel1.");
   await expect(history).toContainText("Your reason: follow the release");
 });
+
+test.describe("a config without components", () => {
+  const files = Object.fromEntries(Object.entries(setup.files!).filter(([path]) => path !== gamma));
+  test.use({ setup: { ...setup, files: { ...files, "upstream/src-a/README.md": "a\n" } } });
+
+  test("lists what an update would add, and says how to start once it is postponed", async ({ page, dotcrate }) => {
+    refNames(dotcrate, "b");
+    await check(page);
+    await go(page, "Components");
+    await expect(page.locator("[data-offer]")).toContainText("gamma");
+    await go(page, "Sources");
+    await postpone(page, "");
+    // the next check finds the same revision, which stays put off
+    await check(page);
+    await go(page, "Components");
+    await expect(page.getByRole("heading", { name: "Use your own" })).toBeVisible();
+  });
+});

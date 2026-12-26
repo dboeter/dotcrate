@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Client } from "../api/client";
+  import { ApiError, retryDelay, type Client } from "../api/client";
   import type { AddLine, Candidate } from "../api/types";
   import Dock from "../lib/Dock.svelte";
   import Drawer from "../lib/Drawer.svelte";
@@ -37,24 +37,27 @@
   const free = $derived(shown.filter(pickable));
   const paths = $derived(candidates.filter((c) => picked.includes(c.path.ref)).map((c) => c.path));
 
-  // --- what an add would do, asked again whenever the picks, the name or the config change, and when the server is back ---
-  const inputs = $derived(JSON.stringify([browse?.id ?? "", draft.name.trim(), picked, view.shown, view.offline]));
+  // --- what an add would do, asked again whenever the picks, the name or the config change ---
+  const inputs = $derived(JSON.stringify([browse?.id ?? "", draft.name.trim(), picked, view.shown]));
   let answer = $state.raw<{ inputs: string; lines: AddLine[]; error: string } | null>(null);
   const plan = $derived(answer?.inputs === inputs ? answer : null);
   $effect(() => {
-    const [b, key, want, as] = [browse, inputs, paths, draft.name.trim()];
-    if (!b || !want.length || busy || plan) return;
+    const [id, key, want, as] = [browse?.id, inputs, paths, draft.name.trim()];
+    if (!id || !want.length || busy || plan) return;
     let late = false;
-    const timer = setTimeout(() => {
-      client.planAdd(b.id, as, want).then(
+    const ask = () =>
+      client.planAdd(id, as, want).then(
         (r) => {
           if (!late) answer = { inputs: key, lines: r.lines, error: "" };
         },
         (err: unknown) => {
-          if (!late) answer = { inputs: key, lines: [], error: err instanceof Error ? err.message : String(err) };
+          if (late) return;
+          // these say nothing about the picks, so ask again
+          if (err instanceof ApiError && ["busy", "stale", "offline"].includes(err.code)) timer = setTimeout(ask, retryDelay);
+          else answer = { inputs: key, lines: [], error: err instanceof Error ? err.message : String(err) };
         },
       );
-    }, 120);
+    let timer = setTimeout(ask, 120);
     return () => {
       late = true;
       clearTimeout(timer);

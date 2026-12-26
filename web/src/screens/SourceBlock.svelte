@@ -117,7 +117,7 @@
   <div class="stand">
     {#if available}
       <div class="callout">
-        <h3>{available.returning ? "An earlier revision is ready to review" : available.stale ? "This check expired" : "Update available"}</h3>
+        <h3>{available.stale ? "This check expired" : available.returning ? "An earlier revision is ready to review" : "Update available"}</h3>
         {#if available.stale}
           <p>Something in your config changed after it. Check again to review the update.</p>
         {:else}

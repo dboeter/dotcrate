@@ -104,8 +104,8 @@ describe("what the next install does", () => {
         verdict("STALE", "claude", "d", "SKILL.md", { action: "delete" }),
         verdict("DRIFTED", "claude", "", "settings.json"),
       ),
-    ).toBe("The next install adds 2 components, changes 1, removes 1 and updates 1 runtime file.");
-    expect(say(verdict("DRIFTED", "claude", "", "settings.json"), verdict("DRIFTED", "codex", "", "config.toml"))).toBe("The next install updates 2 runtime files.");
+    ).toBe("The next install adds 2 components, changes 1, removes 1 and writes 1 runtime file.");
+    expect(say(verdict("DRIFTED", "claude", "", "settings.json"), verdict("DRIFTED", "codex", "", "config.toml"))).toBe("The next install writes 2 runtime files.");
     // DotCrate's own index follows every selection, so alone it is worth a word and beside others none
     const index = verdict("DRIFTED", "shared", "", "skill-index.txt", { runtime: "" });
     expect(say(index)).toBe("The next install updates DotCrate's own skill index.");
@@ -152,6 +152,18 @@ describe("what the next install does", () => {
     // an edited copy is not a component: each runtime has its own
     expect(of(stays("claude"), stays("codex"))).toEqual(["The next install stops managing 2 edited copies, which stay.", 2]);
     expect(of(isNew, stays("codex"))).toEqual(["The next install adds 1 component and stops managing 1 edited copy.", 2]);
+  });
+
+  it("tells a runtime's own file that is written from one that goes and one that stays", () => {
+    const of = (...status: Verdict[]) => [sentence(changesOf(session(status))), countOf(changesOf(session(status)))];
+    const own = (code: Verdict["code"], action: Verdict["action"] = "", key = "") => verdict(code, "claude", "", key ? "settings.json" : "CLAUDE.md", { action, key });
+    expect(of(own("MISSING"))).toEqual(["The next install writes 1 runtime file.", 1]);
+    expect(of(own("STALE", "delete"))).toEqual(["The next install removes 1 runtime file.", 1]);
+    expect(of(own("STALE", "release"))).toEqual(["The next install stops managing 1 edited copy, which stays.", 1]);
+    expect(of(own("STALE", "release-other"), own("OK", "", "/env"))).toEqual(["The next install stops managing 1 edited copy, which stays.", 1]);
+    // a settings file loses a key, not itself
+    expect(of(own("STALE", "delete", "/model"))).toEqual(["The next install writes 1 runtime file.", 1]);
+    expect(of(own("STALE", "none"))).toEqual(["The next install only tidies its records.", 0]);
   });
 
   it("tells a copy somebody edited from one the config moved on from", () => {

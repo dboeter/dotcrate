@@ -9,7 +9,7 @@ test("a link leads back to its screen and arguments", () => {
 });
 
 test("an empty, unknown or damaged address opens the components", () => {
-  for (const hash of ["", "#", "#nowhere", "#k=secret"]) expect(parseRoute(hash).screen).toBe("components");
+  for (const hash of ["", "#", "#nowhere", "#k=secret", "#constructor", "#__proto__/x"]) expect(parseRoute(hash).screen).toBe("components");
   expect(parseRoute("#review/%E0%A4%A")).toEqual({ screen: "review", args: [] });
 });
 

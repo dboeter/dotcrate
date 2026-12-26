@@ -74,10 +74,12 @@
       .filter((c) => (!type || c.type === type) && keeps[library.show](c) && goesTo(c, library.runtime) && (!library.origin || c.origin === library.origin) && matchesTag(c, tag) && matches(c))
       .sort((a, b) => a.installed.label.localeCompare(b.installed.label)),
   );
-  const offers = $derived<Offer[]>(
-    session.updates
-      .filter((u) => !u.postponed && ["", "update"].includes(library.show) && (!library.origin || u.source.label === library.origin) && (!tag || tag === untagged))
-      .flatMap((update) => update.components.filter((c) => c.change === "added").map((component) => ({ update, component })))
+  const offered = $derived<Offer[]>(
+    session.updates.filter((u) => !u.postponed).flatMap((update) => update.components.filter((c) => c.change === "added").map((component) => ({ update, component }))),
+  );
+  const offers = $derived(
+    offered
+      .filter(({ update }) => ["", "update"].includes(library.show) && (!library.origin || update.source.label === library.origin) && (!tag || tag === untagged))
       .filter(({ component: c }) => (!type || c.type === type) && (!library.runtime || c.destinations.includes(library.runtime)) && has(c.key.label)),
   );
   const hidden = $derived(typed ? session.components.filter(matches).length - rows.length : 0);
@@ -170,7 +172,7 @@
   const step = $derived(nextStep(session));
 </script>
 
-{#if !session.components.length && !session.updates.some((u) => u.components.length)}
+{#if !session.components.length && !offered.length}
   <div class="page">
     <h1>Components</h1>
     <Start configDir={session.configDir} />

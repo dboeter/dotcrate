@@ -406,7 +406,8 @@ would no longer fit as a table, as with six runtimes below about 1230 px
 address can open them (`#components/<id>`, the ID in one escaped part): it
 opens the details once, with the row in sight, and then reads `#components`.
 They show what blocks install (a missing review, a refusal, an error of the
-checks, a name conflict), per runtime the slot, what selects the component and
+checks, a name conflict; the refusal also while no runtime selects the
+component), per runtime the slot, what selects the component and
 the files that differ, then the source with its whole pin, the installed name,
 the tags and the file. A file that differs opens its diff.
 
@@ -527,8 +528,9 @@ earlier check staged, so a source nobody could reach never reads as up to
 date. **History** opens a source's recorded changes, and **Last change** the
 diff of its newest snapshot. **Add a repository** opens `AddScreen`, which
 reads a repository, shows what it offers, and says before the add which source
-it creates or extends. What was typed and picked there outlives the screen
-(`AddDraft`).
+it creates or extends. It asks for that again every second while a job, an
+older revision or a lost connection keeps the answer away. What was typed and
+picked there outlives the screen (`AddDraft`).
 
 **Update** (`UpdateScreen`) moves one source to one other commit. It shows the
 pins, every component the move adds, changes or removes, the blockers with a

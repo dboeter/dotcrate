@@ -10,11 +10,11 @@ export interface Route {
 }
 
 /** Addresses of earlier versions, which a bookmark or a history can hold. */
-const aliases: Record<string, Route> = {
-  files: { screen: "install", args: ["files"] },
-  status: { screen: "install", args: [] },
-  plan: { screen: "install", args: [] },
-};
+const aliases = new Map<string, Route>([
+  ["files", { screen: "install", args: ["files"] }],
+  ["status", { screen: "install", args: [] }],
+  ["plan", { screen: "install", args: [] }],
+]);
 
 export function href(screen: Screen, ...args: string[]): string {
   return "#" + [screen, ...args.map(encodeURIComponent)].join("/");
@@ -22,7 +22,7 @@ export function href(screen: Screen, ...args: string[]): string {
 
 export function parseRoute(hash: string): Route {
   const [name = "", ...rest] = hash.replace(/^#/, "").split("/");
-  const alias = aliases[name];
+  const alias = aliases.get(name);
   if (alias) return alias;
   const screen = screens.find((s) => s === name);
   if (!screen) return { screen: "components", args: [] };

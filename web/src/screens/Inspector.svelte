@@ -155,15 +155,15 @@
   <div class="body">
     {#if c.description}<p class="t">{c.description}</p>{/if}
 
-    {#if blocking}
-      <div class="callout" class:bad={c.approval === "refused"}>
-        {#if c.approval === "refused"}
-          <p>It cannot be approved, and that blocks install: <span class="t">{c.refused}</span></p>
-          <p><a href={href("review", c.id)}>Read the refusal</a></p>
-        {:else}
-          <p>It needs your review, and that blocks install.</p>
-          <p><a class="button" href={href("review", c.id)}>Review it</a></p>
-        {/if}
+    {#if c.approval === "refused"}
+      <div class="callout" class:bad={blocking}>
+        <p>It cannot be approved, and {blocking ? "that blocks" : "selecting it would block"} install: <span class="t">{c.refused}</span></p>
+        <p><a href={href("review", c.id)}>Read the refusal</a></p>
+      </div>
+    {:else if blocking}
+      <div class="callout">
+        <p>It needs your review, and that blocks install.</p>
+        <p><a class="button" href={href("review", c.id)}>Review it</a></p>
       </div>
     {/if}
     {#if errors.length}
@@ -198,7 +198,7 @@
         </p>
         <p class="small">
           {#if c.approval === "approved"}You approved these files. <a href={href("review", c.id)}>Look at them again</a>
-          {:else if !blocking}You have not approved these files. That is needed once a runtime selects it.{/if}
+          {:else if c.approval === "needs-review" && !blocking}You have not approved these files. That is needed once a runtime selects it.{/if}
         </p>
       </section>
     {/if}

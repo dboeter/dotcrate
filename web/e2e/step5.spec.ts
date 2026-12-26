@@ -332,12 +332,16 @@ test.describe("browse and add", () => {
     },
   });
 
-  test("browse a local repository and add from it, and the new component waits for its review", async ({ page, dotcrate }) => {
+  async function browse(page: Page, url: string): Promise<void> {
     await go(page, "Sources");
     await page.getByRole("link", { name: "Add a repository" }).first().click();
-    await page.getByLabel("Git URL").fill(dotcrate.remote);
+    await page.getByLabel("Git URL").fill(url);
     await page.getByRole("button", { name: "Browse" }).click();
     await expect(page.getByText("a skill from the remote")).toBeVisible();
+  }
+
+  test("browse a local repository and add from it, and the new component waits for its review", async ({ page, dotcrate }) => {
+    await browse(page, dotcrate.remote);
     await page.getByRole("checkbox", { name: "pick skills/b" }).check();
     await page.getByLabel("Source name").fill("acme");
     // what an add would do is named before it runs, and a look elsewhere loses no pick
@@ -369,12 +373,23 @@ test.describe("browse and add", () => {
     await expect(page.getByText("a skill from the remote")).toHaveCount(0);
   });
 
+  test("what an add would do is asked again after a task that was in the way and a lost connection", async ({ page, dotcrate }) => {
+    await browse(page, dotcrate.remote);
+    let asked = 0;
+    await page.route("**/api/browse/*/plan", (route) => {
+      asked++;
+      if (asked === 1) return route.fulfill({ status: 409, json: { revision: 1, code: "busy", message: "a job is running" } });
+      if (asked === 2) return route.abort();
+      return route.continue();
+    });
+    await page.getByRole("checkbox", { name: "pick skills/b" }).check();
+    await expect(page.getByTestId("plan")).toHaveText(/^1 component picked: creates source /);
+    await expect(dock(page).getByRole("button", { name: "Add 1 component" })).toBeEnabled();
+    expect(asked).toBe(3);
+  });
+
   test("what an add would do is asked again after another tab changed the config", async ({ page, dotcrate }) => {
-    await go(page, "Sources");
-    await page.getByRole("link", { name: "Add a repository" }).first().click();
-    await page.getByLabel("Git URL").fill(dotcrate.remote);
-    await page.getByRole("button", { name: "Browse" }).click();
-    await expect(page.getByText("a skill from the remote")).toBeVisible();
+    await browse(page, dotcrate.remote);
     const other = await secondTab(page);
     await go(other, "Components");
     const box = slot(other, "beta", "claude");

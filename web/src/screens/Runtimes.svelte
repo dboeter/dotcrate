@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Client } from "../api/client";
   import type { ComponentType, Preset, Runtime, State } from "../api/types";
-  import { changesOf } from "../lib/changes";
+  import { changesOf, countOf } from "../lib/changes";
   import Dock from "../lib/Dock.svelte";
   import { openWhen } from "../lib/fold";
   import { shownRuntimes } from "../lib/grid";
@@ -34,7 +34,7 @@
     return [...files.values()];
   };
   const files = (rt: Runtime) => session.status.filter((v) => v.runtime === rt.name).length;
-  const pending = (rt: Runtime) => changes.filter((c) => c.runtime === rt.name).length;
+  const pending = (rt: Runtime) => countOf(changes.filter((c) => c.runtime === rt.name));
 
   function show(rt: Runtime, type: ComponentType = "") {
     library.clear();
