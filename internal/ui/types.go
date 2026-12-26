@@ -80,29 +80,31 @@ type Need struct {
 // <type>/<origin>/<name>, for the page to key on, never to parse. Key is
 // origin/name, which /edits/override and /jobs/vet take; Installed is the
 // name the list edits take; Preview is the file /file shows for it.
+// Description is what that file says the component is for, on one line.
 // Runtimes maps a runtime name to the component's state there. Approval
 // is about the files in the config now: a vendored component needs an
 // approval of its Digest; Refused says why it can never have one.
 // Update is "available" or "reviewed" while a staged update changes it.
 type Component struct {
-	ID        string            `json:"id"`
-	Type      string            `json:"type"`
-	Origin    string            `json:"origin"`
-	Name      string            `json:"name"`
-	Key       Ref               `json:"key"`
-	Installed Ref               `json:"installed"`
-	Preview   Ref               `json:"preview"`
-	Runtimes  map[string]string `json:"runtimes" enum:"included|excluded|not-selected|unsupported"`
-	Vendored  bool              `json:"vendored"`
-	Source    string            `json:"source"`
-	Pins      []string          `json:"pins"`
-	Approval  string            `json:"approval" enum:"own|approved|needs-review|refused"`
-	Refused   string            `json:"refused" text:"multi"`
-	Digest    string            `json:"digest"`
-	Selected  bool              `json:"selected"`
-	Update    string            `json:"update" enum:"|available|reviewed"`
-	Tags      []string          `json:"tags"`  // the person's own, for finding only
-	TagID     Ref               `json:"tagId"` // the component, as /tags takes it
+	ID          string            `json:"id"`
+	Type        string            `json:"type"`
+	Origin      string            `json:"origin"`
+	Name        string            `json:"name"`
+	Description string            `json:"description"`
+	Key         Ref               `json:"key"`
+	Installed   Ref               `json:"installed"`
+	Preview     Ref               `json:"preview"`
+	Runtimes    map[string]string `json:"runtimes" enum:"included|excluded|not-selected|unsupported"`
+	Vendored    bool              `json:"vendored"`
+	Source      string            `json:"source"`
+	Pins        []string          `json:"pins"`
+	Approval    string            `json:"approval" enum:"own|approved|needs-review|refused"`
+	Refused     string            `json:"refused" text:"multi"`
+	Digest      string            `json:"digest"`
+	Selected    bool              `json:"selected"`
+	Update      string            `json:"update" enum:"|available|reviewed"`
+	Tags        []string          `json:"tags"`  // the person's own, for finding only
+	TagID       Ref               `json:"tagId"` // the component, as /tags takes it
 }
 
 // Runtime is one runtime dotcrate can target and its staged include lists,
@@ -165,16 +167,20 @@ type Finding struct {
 // Verdict is one status verdict. Key is the owned path inside a
 // settings file and Reason says why the verdict is INVALID; both are
 // empty otherwise. Action is what install does with a STALE file or key
-// (core.Action) and empty for any other code. Origin, Component and
-// Installed are empty when no component planned the destination.
+// (core.Action) and empty for any other code. No record plans a STALE
+// destination, so it has no Owner, Origin or Component; Runtime, Type and
+// Installed then come from its path, and ComponentID is the one component
+// that has that name now, if there is one (app.VerdictView).
 type Verdict struct {
 	Code        string `json:"code" enum:"OK|MISSING|DRIFTED|STALE|INVALID"`
 	Owner       string `json:"owner"`
+	Runtime     string `json:"runtime"`
 	Destination Ref    `json:"destination"`
 	Key         string `json:"key"`
 	Reason      string `json:"reason" text:"multi"`
 	Action      string `json:"action" enum:"|none|delete|release|retire|release-other|refuse"`
 	ComponentID string `json:"componentId"`
+	Type        string `json:"type" enum:"|skills|agents|hooks"`
 	Origin      string `json:"origin"`
 	Component   string `json:"component"`
 	Installed   string `json:"installed"`

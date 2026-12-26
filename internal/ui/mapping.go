@@ -96,10 +96,11 @@ func stateOf(f stateReader) State {
 
 func componentOf(c app.ComponentView, tags []string) Component {
 	out := Component{
-		ID:     line(c.ID),
-		Type:   line(string(c.Type)),
-		Origin: line(c.Origin),
-		Name:   line(c.Name),
+		ID:          line(c.ID),
+		Type:        line(string(c.Type)),
+		Origin:      line(c.Origin),
+		Name:        line(c.Name),
+		Description: line(c.Description),
 		// The facade's view has no key; Vet and SetOverride take
 		// origin/name.
 		Key:       newRef(c.Origin + "/" + c.Name),
@@ -196,11 +197,13 @@ func verdictOf(v app.VerdictView) Verdict {
 	return Verdict{
 		Code:        line(v.Code),
 		Owner:       line(v.Owner),
+		Runtime:     line(v.Runtime),
 		Destination: newRef(v.Destination),
 		Key:         line(v.Key),
 		Reason:      text(v.Reason),
 		Action:      line(string(v.Action)),
 		ComponentID: line(v.ComponentID),
+		Type:        line(string(v.Type)),
 		Origin:      line(v.Origin),
 		Component:   line(v.Component),
 		Installed:   line(v.Installed),

@@ -84,28 +84,31 @@ const (
 //
 // ID is the component's identity, "<type>/<origin>/<name>": unique where
 // origin/name is not (a skill and an agent definition may share it),
-// and unchanged by an override. The approval fields describe the files
+// and unchanged by an override. Description is the frontmatter's, on one
+// line, and empty when the preview file has none, cannot be read or is a
+// link. The approval fields describe the files
 // in the config now: Vendored components need an approval, and Approval
 // says whether dotcrate.vetted holds their Digest (ApprovalOwn for own
 // components). Selected says some runtime includes it. Update is
 // ComponentUpdateAvailable or UpdateReviewed when a staged update (CheckUpdates)
 // changes it, empty otherwise.
 type ComponentView struct {
-	ID        string
-	Type      ComponentType
-	Origin    string
-	Name      string // as shipped
-	Installed string // after overrides
-	Preview   string
-	Runtimes  map[string]RuntimeState
-	Vendored  bool
-	Source    string        // the directory under upstream/ its files resolve into; empty for own
-	Pins      []string      // the commits dotcrate.lock holds for the sources.yml entries that provide its files; one, unless several entries fill the component
-	Approval  ApprovalState // ApprovalOwn, ApprovalApproved, ApprovalNeedsReview or ApprovalRefused
-	Refused   string        // why it can never be approved
-	Digest    string
-	Selected  bool
-	Update    ComponentUpdateState
+	ID          string
+	Type        ComponentType
+	Origin      string
+	Name        string // as shipped
+	Installed   string // after overrides
+	Description string
+	Preview     string
+	Runtimes    map[string]RuntimeState
+	Vendored    bool
+	Source      string        // the directory under upstream/ its files resolve into; empty for own
+	Pins        []string      // the commits dotcrate.lock holds for the sources.yml entries that provide its files; one, unless several entries fill the component
+	Approval    ApprovalState // ApprovalOwn, ApprovalApproved, ApprovalNeedsReview or ApprovalRefused
+	Refused     string        // why it can never be approved
+	Digest      string
+	Selected    bool
+	Update      ComponentUpdateState
 }
 
 // RuntimeView is one runtime dotcrate can target and its staged selection.
@@ -157,12 +160,20 @@ type FindingView struct {
 }
 
 // VerdictView is one status verdict with the attribution of the record
-// that planned the destination (none for STALE).
+// that planned the destination.
+//
+// No record plans a STALE destination, so it has no Owner, Origin or
+// Component. The path alone says whose it was: Runtime reads it, and a
+// component's file has the Type and the Installed name it had there.
+// ComponentID is then the component that has this name now, and empty
+// when the config has none or several.
 type VerdictView struct {
 	Code, Owner, Destination     string
+	Runtime                      string      // the runtime that reads the destination, empty for DotCrate's own skill index
 	Key, Reason                  string      // owned path of a settings file; why it is INVALID
 	Action                       core.Action // what install does with a STALE one, else empty
-	ComponentID                  string      // "<type>/<origin>/<name>", empty when no component planned the destination
+	ComponentID                  string      // "<type>/<origin>/<name>", empty for a destination no component decides
+	Type                         ComponentType
 	Origin, Component, Installed string
 }
 
@@ -233,6 +244,10 @@ type Session struct {
 	clean    cleanState
 
 	reviews map[string]review // what Vet showed, by the ID Approve takes
+
+	// descriptions is each component's description by component ID, read
+	// under the lock on every rescan.
+	descriptions map[string]string
 
 	// vetted is each vendored component's gate view by component ID and
 	// ledger the approvals, both read under the lock on every rescan and
@@ -326,7 +341,33 @@ func (s *Session) rescan() error {
 	if err := s.readVetted(); err != nil {
 		return err
 	}
-	return s.recompute()
+	if err := s.recompute(); err != nil {
+		return err
+	}
+	return s.readDescriptions()
+}
+
+// readDescriptions reads what each component says it is for. A file it
+// cannot read leaves the description empty: the content gates report that
+// file. Callers hold the repo lock.
+func (s *Session) readDescriptions() error {
+	config, err := openConfig(s.repo)
+	if err != nil {
+		return err
+	}
+	defer config.close()
+	s.descriptions = map[string]string{}
+	for _, c := range s.resolved {
+		t, err := config.open(c)
+		if err != nil {
+			continue
+		}
+		if d, _, ok := t.description(defaultSearchLimits.head); ok {
+			s.descriptions[componentID(c)] = d.Text
+		}
+		_ = t.root.Close()
+	}
+	return nil
 }
 
 // cfg is the plan config over a copy of the draft.
@@ -433,7 +474,8 @@ func (s *Session) Components() []ComponentView {
 		v := ComponentView{
 			ID:   componentID(c),
 			Type: typeOf(c.Type), Origin: c.Origin, Name: c.Name, Installed: c.Installed,
-			Preview: c.Path, Runtimes: map[string]RuntimeState{},
+			Description: s.descriptions[componentID(c)],
+			Preview:     c.Path, Runtimes: map[string]RuntimeState{},
 		}
 		switch c.Type {
 		case components.Skill:
@@ -599,11 +641,42 @@ func (s *Session) Status() []VerdictView {
 		from := by[v.Destination].From
 		out[i] = VerdictView{
 			Code: v.Code, Owner: v.Owner, Destination: v.Destination, Key: v.Key, Reason: v.Reason, Action: v.Action,
-			ComponentID: attributionID(from),
-			Origin:      from.Origin, Component: from.Component, Installed: from.Installed,
+			ComponentID: attributionID(from), Type: ComponentType(from.Type),
+			Origin: from.Origin, Component: from.Component, Installed: from.Installed,
+		}
+		switch v.Owner {
+		case "":
+			s.attributeStale(&out[i])
+		case "shared": // the skill index, which no runtime owns
+		default:
+			out[i].Runtime = v.Owner
 		}
 	}
 	return out
+}
+
+// attributeStale says whose a destination without a record was, from the
+// path: every runtime has directories of its own.
+func (s *Session) attributeStale(v *VerdictView) {
+	at, ok := adapters.PlaceOf(s.home, v.Destination)
+	if !ok {
+		return
+	}
+	v.Runtime = at.Runtime
+	if at.Name == "" {
+		return
+	}
+	v.Type, v.Installed = typeOf(at.Type), at.Name
+	for _, c := range s.resolved {
+		if c.Type != at.Type || c.Installed != at.Name {
+			continue
+		}
+		if v.ComponentID != "" {
+			v.ComponentID = ""
+			return
+		}
+		v.ComponentID = componentID(c)
+	}
 }
 
 // Overrides lists the staged overrides, sorted by key.
