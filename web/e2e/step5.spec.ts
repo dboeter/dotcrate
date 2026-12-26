@@ -137,6 +137,19 @@ test.describe("a review longer than the window", () => {
     await expect(page.getByRole("heading", { name: "All reviewed" })).toBeVisible();
   });
 
+  test("the name of a file stays in sight below the bar at the top, also where that bar takes two lines", async ({ page }) => {
+    await row(page, "skills/src-a/gamma").getByRole("link", { name: "Review" }).click();
+    const notes = fileOf(page.getByTestId("review"), "notes.txt");
+    const head = notes.getByRole("button").first();
+    for (const width of [1280, 390, 320]) {
+      await page.setViewportSize({ width, height: 700 });
+      await notes.locator(".line", { hasText: "note 80" }).evaluate((line) => line.scrollIntoView({ block: "start" }));
+      await expect
+        .poll(async () => (await head.boundingBox())!.y - (await page.getByRole("banner").boundingBox())!.height, { message: `at ${width} px` })
+        .toBeCloseTo(0, 0);
+    }
+  });
+
   test("Skip leaves a component for later", async ({ page }) => {
     await row(page, "skills/src-a/gamma").getByRole("link", { name: "Review" }).click();
     await expect(dock(page)).toContainText("src-a/gamma");

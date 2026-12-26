@@ -258,7 +258,7 @@
     top: calc(var(--rail-h) + 12px);
     z-index: 1;
     width: auto;
-    max-height: calc(100dvh - var(--rail-h) - var(--dock-h, 60px) - 24px);
+    max-height: calc(100dvh - var(--rail-h) - var(--dock-h) - 24px);
     border-radius: var(--round);
   }
   .top {

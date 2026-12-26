@@ -32,7 +32,7 @@
   <div class="head">
     <h1>Sources</h1>
     <p class="steel">Repositories you borrow from. Each stays at its pin until you move it.</p>
-    <div class="row push">
+    <div class="row acts">
       {#if session.sources.length}
         <button disabled={busy || !!session.dirty.length} onclick={() => checkUpdates(client)}>Check for updates</button>
       {/if}
@@ -59,3 +59,14 @@
 {#if history && history.revision === view.shown}
   <HistoryPanel {client} {view} {session} {history} onclose={() => (history = null)} />
 {/if}
+
+<style>
+  .acts {
+    margin-left: auto;
+  }
+  @media (max-width: 720px) {
+    .acts {
+      margin-left: 0;
+    }
+  }
+</style>

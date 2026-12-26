@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import type { Client } from "../api/client";
+  import { heightAs } from "./height";
   import { jobLabel } from "./jobs";
   import { nextStep } from "./next";
   import { act } from "./notice.svelte";
@@ -19,18 +20,10 @@
   const phase = $derived(job?.progress.at(-1) ?? "");
   const step = $derived(view.state ? nextStep(view.state) : null);
 
-  /** The notice floats above the dock, whatever height the text gives it. */
-  function height(node: HTMLElement) {
-    const root = document.documentElement;
-    const sizes = new ResizeObserver(() => root.style.setProperty("--dock-h", `${node.offsetHeight}px`));
-    sizes.observe(node);
-    return { destroy: () => sizes.disconnect() };
-  }
-
   const focusOnShow = (node: HTMLElement) => node.focus();
 </script>
 
-<section class="dock navy" aria-label="Next step" tabindex="-1" use:height>
+<section class="dock navy" aria-label="Next step" tabindex="-1" use:heightAs={"--dock-h"}>
   <div class="inner">
     {#if view.closing}
       <p class="say bad">dotcrate-ui is stopping. Start it again to continue.</p>

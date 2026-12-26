@@ -6,6 +6,7 @@
   import { changesOf } from "./lib/changes";
   import Dock from "./lib/Dock.svelte";
   import Drawer from "./lib/Drawer.svelte";
+  import { heightAs } from "./lib/height";
   import Icon from "./lib/Icon.svelte";
   import { tellsMore, verbName } from "./lib/jobs";
   import { LibraryView } from "./lib/libraryview.svelte";
@@ -140,7 +141,7 @@
   <div class="app">
     <button class="skip" onclick={() => document.querySelector<HTMLElement>(".content")?.focus({ preventScroll: true })}>Skip to content</button>
 
-    <header class="rail navy">
+    <header class="rail navy" use:heightAs={"--rail-h"}>
       <div class="rail-in">
         <a class="brand" href={href("components")} aria-label="DotCrate, components">
           <svg width="24" height="22" viewBox="0 0 24 22" aria-hidden="true">
@@ -254,7 +255,7 @@
   }
   .rail-in {
     max-width: 1560px;
-    min-height: var(--rail-h);
+    min-height: 48px;
     margin: 0 auto;
     padding: 0 var(--gutter);
     display: flex;
@@ -349,7 +350,7 @@
   .toast {
     position: fixed;
     right: 16px;
-    bottom: calc(var(--dock-h, 60px) + 12px);
+    bottom: calc(var(--dock-h) + 12px);
     z-index: 45;
     width: max-content;
     max-width: min(560px, calc(100vw - 32px));
@@ -411,7 +412,12 @@
       justify-content: space-between;
       gap: 8px;
     }
+    /* a count goes below its link when the four do not fit side by side */
     nav a {
+      flex-wrap: wrap;
+      align-content: flex-start;
+      justify-content: center;
+      gap: 0 7px;
       padding: 5px 0;
       border-top: none;
     }

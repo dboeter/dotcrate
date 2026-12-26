@@ -13,7 +13,7 @@
 
   const notes = $derived(checkNotes(session));
   const gone = $derived(goneOverrides(session));
-  const blocks = $derived(notes.some((f) => f.level === "error" && !f.unselected));
+  const blocking = $derived(notes.filter((f) => f.level === "error" && !f.unselected).length);
   const problem = $derived(planProblem(session));
 
   async function drop(key: Ref) {
@@ -46,7 +46,7 @@
 
 {#if notes.length || !session.planError}
   <section class="board pad">
-    {#if notes.length}<p class="steel">{blocks ? "Fix these errors in your config, then check again." : "Nothing in this list blocks an install."}</p>{/if}
+    {#if notes.length}<p class="steel">{blocking ? `Fix ${blocking === 1 ? "this error" : "these errors"} in your config, then check again.` : "Nothing in this list blocks an install."}</p>{/if}
     <Findings findings={notes} prefixes={shortPaths(session)} />
   </section>
 {/if}

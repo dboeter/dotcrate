@@ -10,25 +10,25 @@ export function presetOf(s: State, name: string): Preset | undefined {
   return s.presets.find((p) => p.name === name);
 }
 
+/** The other runtimes that use the same preset. */
+const sharing = (s: State, rt: Runtime, preset: string) => (presetOf(s, preset)?.runtimes ?? []).filter((r) => r !== rt.name);
+
 /** Why a component that a runtime selects is on it, as a sentence. */
 export function whySelected(s: State, rt: Runtime, type: ComponentType): string {
   const list = rt.lists[type];
   if (list?.preset) {
-    const others = (presetOf(s, list.preset)?.runtimes ?? []).filter((r) => r !== rt.name);
+    const others = sharing(s, rt, list.preset);
     return `Preset ${list.preset} selects it${others.length ? `, for ${listed(others)} too` : ""}`;
   }
   return list?.mode === "all" ? `${rt.name} takes all ${typeName(type, 2)}` : "Picked by name";
 }
 
-/** Why install.yml selects the runtime's components of this type. */
-export function reason(s: State, rt: Runtime, type: ComponentType): string {
-  const list = rt.lists[type];
-  if (list?.preset) {
-    const others = (presetOf(s, list.preset)?.runtimes ?? []).filter((r) => r !== rt.name);
-    return `preset ${list.preset}${others.length ? `, also used by ${listed(others)}` : ""}`;
-  }
-  if (!list || list.mode === "none") return "nothing selected";
-  return list.mode === "all" ? `all ${type}` : "its own list";
+/** The preset a runtime uses for a type, and who else uses it; empty when it has a list of its own. */
+export function presetUse(s: State, rt: Runtime, type: ComponentType): string {
+  const preset = rt.lists[type]?.preset;
+  if (!preset) return "";
+  const others = sharing(s, rt, preset);
+  return `preset ${preset}${others.length ? `, also used by ${listed(others)}` : ""}`;
 }
 
 /** The skills a runtime would gain and lose by taking the preset. */

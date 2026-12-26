@@ -5,7 +5,7 @@
   import Diff from "../lib/Diff.svelte";
   import type { LibraryView } from "../lib/libraryview.svelte";
   import { act, say } from "../lib/notice.svelte";
-  import { reason } from "../lib/presets";
+  import { presetUse } from "../lib/presets";
   import { href } from "../lib/route";
   import { capital, needsReview, plural, typeName, typesOf } from "../lib/session";
   import { regainFocus } from "../lib/trap";
@@ -121,7 +121,7 @@
     <header>
       <h2 class:stencil={g.runtime}>{g.runtime || "DotCrate's own skill index"}</h2>
       {#if g.rt && !g.rt.installed}<span class="steel small">There is no {g.runtime} folder in your home directory yet.</span>{/if}
-      {#if g.rt?.lists.skills?.preset}<span class="steel small">Skills: {reason(session, g.rt, "skills")}</span>{/if}
+      {#if g.rt?.lists.skills?.preset}<span class="steel small">Skills: {presetUse(session, g.rt, "skills")}</span>{/if}
     </header>
 
     {#if g.rows.length}
@@ -174,7 +174,7 @@
       </div>
     {/each}
 
-    {#if g.gone}<p class="steel small">{capital(plural(g.gone, "file"))} {g.gone === 1 ? "is" : "are"} already gone from the runtime. Install only drops the record.</p>{/if}
+    {#if g.gone}<p class="steel small">{plural(g.gone, "file")} {g.gone === 1 ? "is" : "are"} already gone from the runtime. Install only drops the record.</p>{/if}
   </section>
 {/each}
 

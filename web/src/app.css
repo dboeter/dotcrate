@@ -84,8 +84,10 @@
 
   --round: 4px;
   --control: 32px;
-  --rail-h: 48px;
   --gutter: 28px;
+  /* the bars at the top and the foot put their own height here (height.ts) */
+  --rail-h: 48px;
+  --dock-h: 60px;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -139,7 +141,7 @@ html {
    dock. The controls of those bars are always in sight: room around them
    too would make the page jump at each Tab into a bar. */
 .page :is(a, button, input, select, textarea, summary) {
-  scroll-margin-block: calc(var(--rail-h) + 60px) calc(var(--dock-h, 60px) + 12px);
+  scroll-margin-block: calc(var(--rail-h) + 60px) calc(var(--dock-h) + 12px);
 }
 .page .details :is(a, button, input, select, textarea, summary) {
   scroll-margin-block: 12px;
@@ -587,7 +589,7 @@ input.crate:not(:checked)::before {
 .desk > .queue {
   position: sticky;
   top: calc(var(--rail-h) + 16px);
-  max-height: calc(100dvh - var(--rail-h) - var(--dock-h, 60px) - 32px);
+  max-height: calc(100dvh - var(--rail-h) - var(--dock-h) - 32px);
   overflow-y: auto;
   display: grid;
   grid-template-columns: minmax(0, 1fr);

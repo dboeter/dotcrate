@@ -7,7 +7,7 @@
   import { shownRuntimes } from "../lib/grid";
   import type { LibraryView } from "../lib/libraryview.svelte";
   import Path from "../lib/Path.svelte";
-  import { listed, reason } from "../lib/presets";
+  import { listed, presetUse } from "../lib/presets";
   import { href } from "../lib/route";
   import { capital, plural, shortPaths, typeName } from "../lib/session";
   import type { View } from "../lib/view";
@@ -24,7 +24,7 @@
   /** The rule, and with it what happens to a component you add later. */
   function rule(rt: Runtime, type: ComponentType): string {
     const list = rt.lists[type];
-    if (list?.preset) return capital(reason(session, rt, type));
+    if (list?.preset) return capital(presetUse(session, rt, type));
     if (list?.mode === "all") return `All${list.exclude.length ? ` but ${list.exclude.length}` : ""}, new ones too`;
     return list?.names.length ? "Picked by name" : "None";
   }
