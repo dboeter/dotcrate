@@ -339,6 +339,57 @@ func TestStatusVerdicts(t *testing.T) {
 	}
 }
 
+// A DRIFTED verdict alone does not say who made the difference, and that
+// decides whether an install replaces somebody's edit.
+func TestStatusTellsARuntimeEditFromAChangedSource(t *testing.T) {
+	for _, tc := range []struct {
+		name                    string
+		source, installed, link string // what each holds after the install; empty leaves it
+		placed                  bool
+		edited, moved           bool
+	}{
+		{name: "installed copy edited", installed: "edited", placed: true, edited: true},
+		{name: "source changed", source: "v2", placed: true, moved: true},
+		{name: "both changed", source: "v2", installed: "edited", placed: true, edited: true, moved: true},
+		{name: "there before the first install", installed: "someone else's"},
+		{name: "a link with the planned bytes", link: "v1", placed: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, home := testEnv(t)
+			rec := renderRec(cfg, home, "a.md")
+			write(t, rec.Source, "v1")
+			if tc.placed {
+				if _, err := ApplyInstall(cfg, home, []plan.Record{rec}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.source != "" {
+				write(t, rec.Source, tc.source)
+			}
+			if tc.installed != "" {
+				write(t, rec.Destination, tc.installed)
+			}
+			if tc.link != "" {
+				target := filepath.Join(home, "elsewhere.md")
+				write(t, target, tc.link)
+				if err := os.Remove(rec.Destination); err != nil {
+					t.Fatal(err)
+				}
+				if os.Symlink(target, rec.Destination) != nil {
+					return // this system makes no links, so none can be there
+				}
+			}
+			v, err := Status(cfg, home, []plan.Record{rec})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(v) != 1 || v[0].Code != StatusDrifted || v[0].Edited != tc.edited || v[0].Moved != tc.moved {
+				t.Fatalf("verdicts = %+v, want one DRIFTED with Edited %v and Moved %v", v, tc.edited, tc.moved)
+			}
+		})
+	}
+}
+
 // matrix: block
 func TestValidationFailsClosedBeforeMutation(t *testing.T) {
 	cfg, home := testEnv(t)

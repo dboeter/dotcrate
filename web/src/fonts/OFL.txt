@@ -1,4 +1,5 @@
-Copyright 2019 IBM Corp. All rights reserved. IBMPlexSans-Italic[wdth,wght].ttf: Copyright 2019 IBM Corp. All rights reserved.
+Barlow: Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow)
+Big Shoulders Stencil: Copyright 2019 The Big Shoulders Project Authors (https://github.com/xotypeco/big_shoulders)
 IBM Plex Mono: Copyright 2017 IBM Corp. All rights reserved.
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.

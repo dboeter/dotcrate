@@ -15,11 +15,11 @@ import (
 	"github.com/dboeter/dotcrate/internal/textfmt"
 )
 
-// The palette follows the GUI's (web/src/app.css): body text in the
-// terminal's own colour, chrome in greys, and hue only on data (verdicts,
-// diffs, findings) and the one active tab. Each state also carries a
-// glyph, and focus a heading underline (━), so the screen reads without
-// colour; Bubble Tea drops the colours under NO_COLOR.
+// The palette: body text in the terminal's own colour, chrome in greys,
+// and hue only on data (verdicts, diffs, findings) and the one active
+// tab. Each state also carries a glyph, and focus a heading underline
+// (━), so the screen reads without colour; Bubble Tea drops the colours
+// under NO_COLOR.
 var (
 	stAccent lipgloss.Style // the active tab, the focused pane's heading, the main data bar
 	stChrome lipgloss.Style // rules and pane dividers
@@ -36,9 +36,9 @@ var (
 
 func init() { setTheme(true) }
 
-// setTheme picks the dark or light variant of the palette. The light one
-// is the GUI's tokens; the dark one keeps their hues at a contrast that
-// reads on a dark ground. Bubble Tea reports the terminal's background
+// setTheme picks the dark or light variant of the palette. The dark one
+// keeps the hues of the light one at a contrast that reads on a dark
+// ground. Bubble Tea reports the terminal's background
 // after Init asks for it; until then dotcrate assumes a dark one.
 func setTheme(dark bool) {
 	c := lipgloss.LightDark(dark)
@@ -146,9 +146,9 @@ func (m *Model) scrollKey(s string) bool {
 func rule(n int) string { return strings.Repeat("─", max(0, n)) }
 
 // box draws a pane of exactly w by h cells: a heading, a rule under it,
-// and the body, with no frame around it (the GUI's flat sheet). The
-// focused pane's heading is in the accent and underlined with ━, an
-// unfocused one in bold with a light rule, so focus reads without colour.
+// and the body, with no frame around it. The focused pane's heading is
+// in the accent and underlined with ━, an unfocused one in bold with a
+// light rule, so focus reads without colour.
 func box(title string, body []string, w, h int, focused bool) []string {
 	w, h = max(w, 6), max(h, 3)
 	cols, rows := boxInner(w, h)
@@ -460,9 +460,9 @@ func centre(body, o []string, w int) []string {
 	return out
 }
 
-// topBar names the product and its scope on the left, as the GUI's top
-// bar does, and the session's state on the right: unsaved edits, a plan
-// that does not compose, and the repo lock as last observed.
+// topBar names the product and its scope on the left, and the session's
+// state on the right: unsaved edits, a plan that does not compose, and
+// the repo lock as last observed.
 func (m *Model) topBar() string {
 	lock := stDim.Render("repo lock: " + m.lock)
 	if m.lock == "held" {
@@ -497,7 +497,7 @@ func (m *Model) topBar() string {
 }
 
 // tabCount is the number a tab carries when something in it needs doing,
-// coloured by the worst of it, as the GUI's sidebar counts are.
+// coloured by the worst of it.
 func (m *Model) tabCount(t tab) string {
 	switch t {
 	case tabStatus:

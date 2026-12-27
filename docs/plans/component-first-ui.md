@@ -4,6 +4,12 @@ Proposed design, 2026-12-12. This covers the browser interface and the
 facade changes needed to review an update before applying it. The CLI
 and TUI keep their existing workflows.
 
+Built, and changed since. [gui.md](../architecture/gui.md#frontend) describes
+the page as it is. It differs from this design in three ways: destinations are
+chosen in one table with a column per runtime, reviews are a queue of their
+own with the files open, and one bar names the next step on every screen. The
+facade design and the acceptance cases below still hold.
+
 ## Product decision
 
 Open on **Components**. A person reviews a component once, updates the

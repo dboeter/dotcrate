@@ -11,8 +11,8 @@ import (
 	"github.com/dboeter/dotcrate/internal/app"
 )
 
-// The TUI opens on the Overview, which answers what the GUI's home
-// screen answers: is the config installed everywhere, and what next.
+// The TUI opens on the Overview, which answers two questions: is the
+// config installed everywhere, and what next.
 func TestOverviewIsTheLandingTabAndAnswersFirst(t *testing.T) {
 	h := drive(t, newFake(), 140, 40)
 	if h.m.tab != tabOverview {

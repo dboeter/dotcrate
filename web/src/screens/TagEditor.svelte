@@ -17,6 +17,7 @@
   let shown = $state.raw(untrack(() => component.tags));
   let text = $state(untrack(() => component.tags.join(", ")));
   let lost = $state("");
+  let field = $state<HTMLInputElement | null>(null);
   $effect.pre(() => {
     const stored = component.tags;
     untrack(() => {
@@ -37,34 +38,50 @@
   async function save() {
     lost = "";
     if (await act("Save tags", () => client.setTags(component.tagId, typed, shown))) lost = "";
-    regainFocus();
+    regainFocus(field);
   }
 </script>
 
-<div class="section">
+<section>
   <h3>Tags</h3>
   <form class="row" onsubmit={(e) => { e.preventDefault(); void save(); }}>
-    <input type="text" aria-label="Tags" placeholder="writing, planning" bind:value={text} />
+    <input type="text" aria-label="Tags" placeholder="writing, planning" bind:this={field} bind:value={text} />
     <button type="submit" disabled={!!view.job || !changed}>Save tags</button>
   </form>
   {#if lost}
-    <p class="warn changed" role="status">These tags changed elsewhere. The field shows the stored tags. You typed: <span class="t">{lost}</span></p>
+    <p class="callout small t" role="status">These tags changed elsewhere. The field shows the stored tags. You typed: {lost}</p>
   {/if}
   {#if known.length}
     <div class="known" role="group" aria-label="Tags in use">
       {#each known as [tag] (tag)}
-        <button class="small" aria-pressed={typed.includes(tag)} onclick={() => flip(tag)}>{tag}</button>
+        <button class="compact" aria-pressed={typed.includes(tag)} onclick={() => flip(tag)}><span class="t">{tag}</span></button>
       {/each}
     </div>
   {/if}
-  <p class="hint">Your own words for finding this component, separated by commas. Tags select and install nothing.</p>
-</div>
+  <p class="steel small">Your own words for finding it, separated by commas. A tag selects nothing.</p>
+</section>
 
 <style>
-  .section { display: grid; gap: 8px; padding-top: 14px; border-top: 1px solid var(--rule); }
-  input { flex: 1; min-width: 0; }
-  .hint { font-size: var(--fs-small); color: var(--muted); }
-  .changed { font-size: var(--fs-small); overflow-wrap: anywhere; }
-  .known { display: flex; flex-wrap: wrap; gap: 6px; }
-  .known [aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+  section {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+  form {
+    flex-wrap: nowrap;
+  }
+  input {
+    flex: 1;
+    min-width: 0;
+  }
+  .known {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .known [aria-pressed="true"] {
+    border-color: var(--ink);
+    background: var(--ink);
+    color: var(--board);
+  }
 </style>

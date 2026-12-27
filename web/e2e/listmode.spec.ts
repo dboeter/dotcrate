@@ -1,40 +1,58 @@
 import { expect, test } from "./dotcrate";
+import { notice, openSource, rule, slot } from "./steps";
 
 test.use({
   setup: {
     files: {
-      "skills/alpha/SKILL.md": "---\nname: alpha\ndescription: alpha skill for tests\n---\n\n" + "a line far wider than any drawer ".repeat(20) + "\n",
+      "skills/alpha/SKILL.md": "---\nname: alpha\ndescription: alpha skill for tests\n---\n\n" + "a line of a file longer than any drawer\n".repeat(120),
       "skills/beta/SKILL.md": "---\nname: beta\ndescription: beta skill for tests\n---\n",
       "install.yml": "runtimes:\n  claude:\n    skills: {all: true, exclude: [alpha]}\n  pi:\n    skills: {all: true, exclude: [alpha]}\n",
     },
   },
 });
 
-test("Select all selects the whole column, then turns off", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.getByRole("button", { name: "Edit destinations" }).click();
-  const head = page.locator(".matrix th.rt", { hasText: "claude" });
-  await expect(head.locator(".rt-sub").first()).toHaveText("1 of 2 selected");
-  await head.getByRole("button", { name: "Select all" }).click();
-  await expect(head.locator(".rt-sub").first()).toHaveText("2 of 2 selected");
-  await expect(page.getByRole("checkbox", { name: "alpha on claude" })).toBeChecked();
-  await expect(head.getByRole("button", { name: "Select all" })).toBeDisabled();
-  await expect(page.getByTestId("notice")).toHaveCount(0);
+test("Select all selects the whole column, then turns off, and Undo puts the list back", async ({ page, dotcrate }) => {
+  const head = rule(page, "Skills", "claude");
+  const all = page.getByRole("menuitem", { name: "Select all skills" });
+  await expect(head).toHaveAccessibleName("Skills on claude: all but 1");
+  await head.click();
+  await all.click();
+  await expect(head).toHaveAccessibleName("Skills on claude: all");
+  await expect(slot(page, "alpha", "claude")).toBeChecked();
+  await expect(rule(page, "Skills", "pi")).toHaveAccessibleName("Skills on pi: all but 1");
+  await head.click();
+  await expect(all).toBeDisabled();
+  await page.keyboard.press("Escape");
+
+  await expect(notice(page)).toHaveText("claude now takes all skills, new ones too.");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(head).toHaveAccessibleName("Skills on claude: all but 1");
+  await expect(slot(page, "alpha", "claude")).not.toBeChecked();
+  expect(dotcrate.read("install.yml")).toMatch(/claude:[\s\S]*exclude: \[alpha\][\s\S]*pi:/);
 });
 
-test("a file preview wider than its drawer takes focus, so the keyboard can scroll it; a short one costs no Tab", async ({ page }) => {
+test("Select none empties the column, and Undo puts the list back", async ({ page, dotcrate }) => {
+  const head = rule(page, "Skills", "pi");
+  await head.click();
+  await page.getByRole("menuitem", { name: "Select none" }).click();
+  await expect(head).toHaveAccessibleName("Skills on pi: none");
+  await expect(slot(page, "beta", "pi")).not.toBeChecked();
+  await expect.poll(() => dotcrate.read("install.yml")).toMatch(/pi:\s+skills: \[\]/);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(head).toHaveAccessibleName("Skills on pi: all but 1");
+  await expect(slot(page, "beta", "pi")).toBeChecked();
+});
+
+test("a file longer than its drawer takes focus, so the keyboard can scroll it; a short one costs no Tab", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  for (const [name, wide] of [["alpha", true], ["beta", false]] as const) {
-    await page.getByRole("button", { name, exact: true }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "Preview file" }).click();
-    const preview = page.getByRole("dialog", { name: /^Preview:/ });
-    const close = preview.getByRole("button", { name: "Close" });
-    await expect(close).toBeFocused();
+  await slot(page, "alpha", "claude").check();
+  for (const [name, long] of [["alpha", true], ["beta", false]] as const) {
+    const drawer = await openSource(page, name);
     await page.keyboard.press("Tab");
-    if (wide) await expect(preview.getByRole("region", { name: "Contents", exact: true })).toBeFocused();
-    else await expect(close).toBeFocused();
+    if (long) await expect(drawer.getByRole("region", { name: "Contents", exact: true })).toBeFocused();
+    else await expect(drawer.getByRole("button", { name: "Close" })).toBeFocused();
     await page.keyboard.press("Escape");
-    await page.keyboard.press("Escape");
+    await expect(drawer).toHaveCount(0);
   }
 });
 
@@ -50,11 +68,11 @@ test.describe("an empty list", () => {
   });
 
   test("Select all selects every component", async ({ page }) => {
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await page.getByRole("button", { name: "Edit destinations" }).click();
-    const head = page.locator(".matrix th.rt", { hasText: "claude" });
-    await expect(head.locator(".rt-sub").first()).toHaveText("0 of 2 selected");
-    await head.getByRole("button", { name: "Select all" }).click();
-    await expect(head.locator(".rt-sub").first()).toHaveText("2 of 2 selected");
+    const head = rule(page, "Skills", "claude");
+    await expect(head).toHaveAccessibleName("Skills on claude: none");
+    await head.click();
+    await page.getByRole("menuitem", { name: "Select all skills" }).click();
+    await expect(head).toHaveAccessibleName("Skills on claude: all");
+    for (const name of ["alpha", "beta"]) await expect(slot(page, name, "claude")).toBeChecked();
   });
 });

@@ -29,8 +29,7 @@ flowchart LR
   reload --> view["Model.View"]
 ```
 
-Five tabs, switched with `1` to `5`, in the GUI's sidebar order. The TUI
-opens on the Overview. `Tab` moves focus between panes,
+Five tabs, switched with `1` to `5`. The TUI opens on the Overview. `Tab` moves focus between panes,
 and `j`/`k` move the cursor or scroll in the focused pane. From 120
 columns up, master and detail sit side by side and `Enter` focuses the
 detail; narrower, the master takes the full width and `Enter` opens the
@@ -44,8 +43,7 @@ detail full-width. `Esc` leaves it and returns focus to the list.
 | 4 Plan & check | gate bar and findings, plan records with owner, kind, and text filters | a record's line, attribution, and diff, or a finding's file | `Findings`, `PlanError`, `Records`, `Diff`, `File` |
 | 5 Sources | sources with refs and pins, overrides | the change report of the last update, or of an install that fetched, or a snapshot diff | `Sources`, `Overrides`, `SetRef`, `SetOverride`, `UpstreamDiff`, `UpdateSource`, `Browse`, `Add` |
 
-The Overview mirrors the GUI's home screen (`Overview.svelte`) and needs no
-facade call of its own: Needs you is `app.NeedsOf` over the views every
+The Overview needs no facade call of its own: Needs you is `app.NeedsOf` over the views every
 tab reads, so it lists what the CLI's next-step line names. `Enter` on a Needs you item opens where it is
 done: the save overlay for unsaved edits, the review overlay for components
 waiting for approval, or the tab of the problem. From 140 columns its
@@ -111,14 +109,16 @@ view shows only the refusal. Every row is wrapped, never cut, and a
 continuation row starts with `↪`. `n` and `p` move between views, `esc`
 closes and says how many are approved and how many are left.
 
-`y` approves the view shown, once, and only when its last row has been
-on screen since the view was shown, the view can be approved, and dotcrate
-was started on a terminal (`tui.Options.Approval`; `dotcrate tui` with a
-redirected stdin or stdout reviews but cannot approve). `y` never moves
-on by itself, and every change of view starts at its top with the end
-not yet seen, so a held `y` approves at most one component. `Enter`
-does nothing there. `Approve` runs synchronously; the model reloads, so
-the `vetted` warning leaves the gate bar.
+`y` approves the view shown, once and at any time, when the view can be
+approved and dotcrate was started on a terminal (`tui.Options.Approval`;
+`dotcrate tui` with a redirected stdin or stdout reviews but cannot
+approve). How much of the view to read first is the operator's choice.
+`y` never moves on by itself, so a held `y` approves at most one
+component. When the files changed since the view was shown, `y` reads them
+again and shows them instead. A view that `y` brings up like this waits
+for another key before `y` counts, so a held `y` cannot approve files
+nobody saw. `Enter` does nothing there. `Approve` runs synchronously; the
+model reloads, so the `vetted` warning leaves the gate bar.
 
 Overlays take focus and close with `Esc`; no destructive choice sits on
 `Enter`. Save shows `Pending()` per file and names what follows (`Save
@@ -252,10 +252,9 @@ at the right edge and leaves off whole local keys that do not fit.
 - Every cursor is clamped after each key and each finished run, so a
   key acts on the row the screen highlights.
 - The save overlay reads `Pending()` once, when it opens.
-- The look follows the GUI's (`web/src/app.css`): panes are a heading
-  and a rule with no frame, the palette is the GUI's tokens on a light
-  terminal and the same hues lifted for a dark one, and hue goes on
-  data, not chrome. `Init` asks the terminal for its background
+- Panes are a heading and a rule with no frame. The palette for a dark
+  terminal has the hues of the one for a light terminal, lifted, and hue
+  goes on data, not chrome. `Init` asks the terminal for its background
   (`tea.RequestBackgroundColor`) and `setTheme` picks the variant; until
   the answer arrives dotcrate assumes a dark background.
 - Colours pair with a glyph, and focus pairs with the ━ underline under

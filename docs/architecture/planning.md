@@ -205,7 +205,9 @@ format of a settings file and its per-machine keys. The
 adapter is inventoried without further code. A location of translated
 agent definitions also has `Translate`, the function behind its renderer,
 so an [import](facade.md#import) can compare without a source file on
-disk.
+disk. `PlaceOf(home, path)` goes the other way: the runtime, component
+type and installed name a destination belongs to, also when no plan has
+it any more.
 
 An adapter may also set `unsupported`: paths its runtime reads and
 DotCrate does not manage, each with the reason. No plan uses them. They

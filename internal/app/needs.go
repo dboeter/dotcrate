@@ -30,8 +30,8 @@ type Need struct {
 }
 
 // Needs lists what the operator has to do next, most urgent first, for
-// the staged config. Every interface shows this one list: the TUI's
-// Overview, the GUI's Overview (State.Needs), the CLI's next-step line.
+// the staged config. Every interface reads this one list: the TUI's
+// Overview, the GUI's next step (State.Needs), the CLI's next-step line.
 func (s *Session) Needs() []Need {
 	return NeedsOf(s.Dirty(), s.PlanError(), s.Findings(), s.Status(), s.Sources())
 }

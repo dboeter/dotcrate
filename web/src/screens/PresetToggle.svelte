@@ -30,21 +30,26 @@
 </script>
 
 <Drawer title={`${runtime} uses preset ${preset}`} width="narrow" {onclose}>
-  <p>The skills of {runtime} come from preset <strong>{preset}</strong>{#if others.length}, which {listed(others)} {others.length === 1 ? "uses" : "use"} too{/if}. Choose what to change.</p>
+  <p>The skills of {runtime} come from preset <strong class="t">{preset}</strong>{others.length ? `, which ${listed(others)} ${others.length === 1 ? "uses" : "use"} too` : ""}. Choose what to change.</p>
   <section>
     <h3>Change the preset</h3>
-    <p>{verb} <span class="t">{name}</span> {prep} {listed(users)}.</p>
+    <p class="t">{verb} {name} {prep} {listed(users)}.</p>
     <button disabled={!!view.job} onclick={changePreset}>Change preset for {listed(users)}</button>
   </section>
   <section>
     <h3>Give {runtime} its own list</h3>
-    <p>{verb} <span class="t">{name}</span> {prep} {runtime} only. {runtime} gets a copy of the preset, and later changes of the preset no longer reach it.</p>
+    <p class="t">{verb} {name} {prep} {runtime} only. {runtime} gets a copy of the preset, and later changes of the preset no longer reach it.</p>
     <button disabled={!!view.job} onclick={ownList}>Use own list for {runtime}</button>
   </section>
-  <p class="hint">Installed files change only after you choose Preview install and then Install.</p>
+  <p class="steel small">No installed file changes until you install.</p>
 </Drawer>
 
 <style>
-  section { margin: 20px 0; }
-  p { overflow: auto; }
+  section {
+    display: grid;
+    gap: 8px;
+    justify-items: start;
+    padding-top: 14px;
+    border-top: 1px solid var(--seam);
+  }
 </style>

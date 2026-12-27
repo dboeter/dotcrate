@@ -133,8 +133,7 @@ const (
 	tabSources               // 5: sources and pins, overrides, change review
 )
 
-// tabNames is in the GUI's sidebar order, so a number names the same
-// screen in both interfaces.
+// tabNames is in the order of the number keys.
 var tabNames = []string{"Overview", "Components", "Status", "Plan & check", "Sources"}
 
 // tabLabel is a tab as the tab bar shows it: its key and its name.
@@ -329,7 +328,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.w, m.h = msg.Width, msg.Height
 		m.cache = map[string][]string{} // no cached pane outlives the width it was drawn for
-		m.checkSeen()                   // a taller window can bring the end into view
+		m.clampVet()                    // a taller window can show the whole view
 	case tea.BackgroundColorMsg:
 		setTheme(msg.IsDark())
 		m.cache = map[string][]string{} // cached panes hold rendered colours
@@ -354,7 +353,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyPressMsg:
 		cmd := m.key(msg)
 		m.clampCursors()
-		m.checkSeen()
+		m.clampVet()
 		return m, cmd
 	}
 	return m, nil

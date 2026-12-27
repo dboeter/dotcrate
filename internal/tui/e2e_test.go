@@ -59,7 +59,7 @@ func TestEndToEndToggleSaveInstall(t *testing.T) {
 }
 
 // TestEndToEndVetThenInstall: the gate refuses a vendored skill the
-// ledger does not approve; V, scroll to the end, y, and install passes.
+// ledger does not approve; V, y, and install passes.
 func TestEndToEndVetThenInstall(t *testing.T) {
 	home := t.TempDir()
 	repo := filepath.Join(home, "repo")
@@ -81,7 +81,7 @@ func TestEndToEndVetThenInstall(t *testing.T) {
 	h.contains("Install refused: vendored components not approved", "V review")
 	h.press("V")
 	h.contains("Review 1 of 1: src/theirs (skills)", "+# Theirs")
-	h.press("G", "y")
+	h.press("y")
 	h.contains("Approved; every component this review listed is approved")
 	for _, f := range s.Findings() {
 		if f.Gate == "vetted" {

@@ -43,7 +43,7 @@ export class DotCrate {
     await this.exited;
     this.spawn();
     await page.goto(await this.launchURL());
-    await expect(page.getByRole("link", { name: "Components" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Components" })).toBeVisible();
   }
 
   /** Waits until the terminal shows text matching re, after `from`. */
@@ -161,7 +161,7 @@ async function launch(page: Page, dotcrate: DotCrate, violations: string[]): Pro
   });
   const url = await dotcrate.launchURL();
   await page.goto(url);
-  await expect(page.getByRole("link", { name: "Components" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Components" })).toBeVisible();
   // the key left the address bar
   expect(new URL(page.url()).hash).toBe("");
 }

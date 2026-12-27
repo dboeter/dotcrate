@@ -93,7 +93,8 @@ export interface Need {
  * `preview` is the file /file shows for it. `runtimes` maps a runtime
  * name to the component's state there. `pins` are the commits its own
  * sources.yml entries are pinned at: none for an own component, and more
- * than one only when several entries fill it.
+ * than one only when several entries fill it. `description` is what that
+ * file says the component is for, on one line, and empty when it has none.
  */
 export interface Component {
   id: string;
@@ -108,6 +109,7 @@ export interface Component {
   type: ComponentType;
   origin: string;
   name: string;
+  description: string;
   key: Ref;
   installed: Ref;
   preview: Ref;
@@ -195,19 +197,29 @@ export interface Finding {
  * One status verdict. `key` is the owned path inside a settings file
  * and `reason` says why the verdict is INVALID; both are empty
  * otherwise. `action` is what install does with a STALE file or key,
- * which stays when it was edited; it is empty for any other code.
+ * which stays when it was edited; it is empty for any other code. No
+ * record plans a STALE destination, so it has no `owner`, `origin` or
+ * `component`: `runtime`, `type` and `installed` come from its path, and
+ * `componentId` is the one component that has that name now, if any.
  */
 export interface Verdict {
   code: VerdictCode;
   owner: string;
+  /** The runtime that reads the destination; empty for DotCrate's own skill index, and for a STALE one where no runtime looks now. */
+  runtime: string;
   destination: Ref;
   key: string;
   reason: string;
   action: StaleAction;
   componentId: string;
+  type: ComponentType | "";
   origin: string;
   component: string;
   installed: string;
+  /** Somebody edited this DRIFTED file in its runtime. */
+  edited: boolean;
+  /** And `POST /adopt` can take that edit back into the config. */
+  adoptable: boolean;
 }
 
 export interface Override {
