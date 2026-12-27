@@ -2,7 +2,7 @@ name: Claude PR review
 
 # Reviews a pull request when it is opened, gets new commits,
 # or moves out of draft. Findings are posted as PR comments; a review without
-# findings also puts a thumbs-up on the PR.
+# findings also puts a thumbs-up on the PR. A run that posts no review fails.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -54,6 +54,11 @@ jobs:
           done
 
       - uses: anthropics/claude-code-action@v1
+        env:
+          # The action ends the run at the reviewer's first answer, but a subagent
+          # in the background reports after it. This makes the reviewer wait
+          # (https://github.com/anthropics/claude-code-action/issues/1499).
+          CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1"
         with:
           # From `claude setup-token` (the Claude subscription).
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -110,7 +115,7 @@ jobs:
             - First line of every comment:
               `> 🤖 **Automated review** by Claude, run by the "Claude PR review" GitHub Action. Not written by a person.`
             - Last line of the summary comment:
-              `<sub>Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}</sub>`
+              `<sub>Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}</sub>`
 
             How to post:
             - For each NEW problem, add an inline comment with
@@ -129,18 +134,22 @@ jobs:
             --effort medium
             --allowedTools "Read,Glob,Grep,Agent,mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(git diff:*),Bash(git show:*),Bash(git log:*)"
 
-      # The run id proves that this run wrote the summary. Done here, so the
+      # The action also succeeds when the reviewer posted nothing. The run id and
+      # the attempt prove that this run wrote the summary. Done here, so the
       # reviewer needs no `gh api` access.
-      - name: add a thumbs-up when there are no findings
+      - name: fail without a review, and add a thumbs-up when there are no findings
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE: repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}
         run: |
-          clean=$(gh api --paginate "$ISSUE/comments" --jq '.[]
+          review=$(gh api --paginate "$ISSUE/comments" --jq '.[]
             | select(.user.login == "github-actions[bot]")
-            | select(.body | contains("/actions/runs/\(env.GITHUB_RUN_ID)</sub>"))
-            | select(.body | split("\n") | map(rtrimstr("\r")) | index("No bugs or test gaps found."))
-            | .id')
-          if [ -n "$clean" ]; then
+            | select(.body | contains("/actions/runs/\(env.GITHUB_RUN_ID)/attempts/\(env.GITHUB_RUN_ATTEMPT)</sub>"))
+            | if .body | split("\n") | map(rtrimstr("\r")) | index("No bugs or test gaps found.") then "clean" else "findings" end')
+          if [ -z "$review" ]; then
+            echo "::error::This run posted no review, so this commit was not reviewed. Run the job again."
+            exit 1
+          fi
+          if [[ $review != *findings* ]]; then
             gh api --method POST "$ISSUE/reactions" -f content=+1 --silent
           fi
