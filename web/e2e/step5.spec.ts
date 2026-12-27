@@ -80,10 +80,14 @@ test.describe("review", () => {
     await expect(page.getByRole("alert")).toContainText("changed");
     await expect(dock(page)).toContainText("The files changed after you opened this review.");
     await expect(button).toHaveCount(0);
+    // one load: a second one is refused while the first runs, and its error would take the place of Approve
+    let loads = 0;
+    page.on("request", (r) => (loads += r.url().endsWith("/api/jobs/vet") ? 1 : 0));
     await dock(page).getByRole("button", { name: "Reload the review" }).press("Enter");
     await expect(page.getByTestId("review")).toContainText("changed behind the review");
     await expect(dock(page)).toBeFocused();
     await approve(page, "src-a/gamma");
+    expect(loads).toBe(1);
   });
 
   test("an approval that fails for another reason blames no file, and can be tried again", async ({ page }) => {

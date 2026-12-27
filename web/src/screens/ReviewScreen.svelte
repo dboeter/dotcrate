@@ -79,8 +79,10 @@
   );
 
   async function reload() {
+    const before = asked;
     await act("Refresh", () => client.refresh());
-    if (current) await load(current);
+    // changed files are loaded by the effect above, and two loads would refuse each other
+    if (current && asked === before) await load(current);
     regainDock();
   }
 
