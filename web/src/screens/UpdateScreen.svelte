@@ -11,7 +11,7 @@
   import { href, isOpen } from "../lib/route";
   import { capital, plural, typeName } from "../lib/session";
   import { useShell } from "../lib/shell";
-  import { regainFocus } from "../lib/trap";
+  import { regainDock } from "../lib/trap";
   import { checkUpdates } from "../lib/updates";
   import type { View } from "../lib/view";
   import Reading from "./Reading.svelte";
@@ -87,7 +87,7 @@
       goTo(then);
       window.scrollTo(0, 0);
     }
-    regainFocus(document.querySelector<HTMLElement>(".dock"));
+    regainDock();
   }
 
   let note = $state("");

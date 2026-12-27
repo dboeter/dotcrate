@@ -1,7 +1,7 @@
 import { appendFileSync, chmodSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "./dotcrate";
-import { change, dock, go, install, installShown, notice, openDetails, slot, waits } from "./steps";
+import { change, dock, go, install, installShown, notice, openDetails, slot, twice, waits } from "./steps";
 
 test("opens on Components, says what the next install does, and install brings files in sync", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Components", level: 1 })).toBeVisible();
@@ -11,6 +11,13 @@ test("opens on Components, says what the next install does, and install brings f
   await expect(page.getByText(/^All \d+ installed files? match your config\./)).toBeVisible();
   await expect(dock(page)).toContainText("Everything matches your config.");
   await expect(waits(page, "Install")).toHaveCount(0);
+});
+
+test("a double click on Preview install shows the plan, and does not install it", async ({ page, dotcrate }) => {
+  await twice(page, dock(page).getByRole("link", { name: "Preview install" }));
+  await expect(page.getByRole("heading", { level: 1, name: "Install" })).toBeVisible();
+  await expect(dock(page).getByRole("button", { name: "Install", exact: true })).toBeEnabled();
+  expect(existsSync(join(dotcrate.home, ".claude/skills"))).toBe(false);
 });
 
 test.describe("approvals", () => {
@@ -145,6 +152,15 @@ test("closed details stay closed when the filter that hid the row is cleared", a
   await expect(details).toHaveCount(0);
 });
 
+test("details whose row a search took away give the focus to the screen when they close", async ({ page }) => {
+  const details = await openDetails(page, "alpha");
+  await page.getByLabel("Search components").fill("beta");
+  await expect(page.getByRole("button", { name: "alpha", exact: true })).toHaveCount(0);
+  await details.getByRole("button", { name: "Close details" }).click();
+  await expect(details).toHaveCount(0);
+  await expect(page.locator("main")).toBeFocused();
+});
+
 test.describe("an error in a component nothing selects", () => {
   test.use({
     setup: {
@@ -195,20 +211,26 @@ test.describe("a stale override for a removed component", () => {
     setup: {
       files: {
         "skills/alpha/SKILL.md": "---\nname: alpha\ndescription: alpha skill for tests\n---\n",
-        "install.yml": "overrides:\n  own/deleted: renamed\nruntimes:\n  claude:\n    skills: all\n",
+        "install.yml": "overrides:\n  own/deleted: renamed\n  own/older: kept\nruntimes:\n  claude:\n    skills: all\n",
       },
     },
   });
 
   test("can be removed from the checks to repair the config", async ({ page, dotcrate }) => {
-    await dock(page).getByRole("link", { name: "See the error" }).click();
+    await dock(page).getByRole("link", { name: "See the errors" }).click();
     const gone = page.getByRole("heading", { name: "Names for components that are gone" });
     await expect(gone).toBeVisible();
     await expect(page.locator("main")).toContainText("own/deleted installs as renamed");
-    await page.getByRole("button", { name: "Remove", exact: true }).click();
+    // the next one moves up under the pointer, and a double click leaves it alone
+    const remove = page.getByRole("button", { name: "Remove", exact: true });
+    await twice(page, remove.first());
+    await page.waitForTimeout(300);
+    await expect(page.locator("main")).not.toContainText("own/deleted");
+    await expect(page.locator("main")).toContainText("own/older installs as kept");
+    await remove.click();
     await expect(gone).toHaveCount(0);
     await expect(dock(page).getByRole("link", { name: "Preview install" })).toBeVisible();
-    expect(dotcrate.read("install.yml")).not.toContain("own/deleted");
+    expect(dotcrate.read("install.yml")).not.toContain("own/");
   });
 });
 

@@ -3,6 +3,7 @@
   import type { Ref, State } from "../api/types";
   import Findings from "../lib/Findings.svelte";
   import { act, say } from "../lib/notice.svelte";
+  import { Rest } from "../lib/rest.svelte";
   import { checkNotes, componentAt, goneOverrides, planProblem, shortPaths } from "../lib/session";
   import { regainFocus } from "../lib/trap";
   import type { View } from "../lib/view";
@@ -16,6 +17,8 @@
   const blocking = $derived(notes.filter((f) => f.level === "error" && !f.unselected).length);
   const problem = $derived(planProblem(session));
 
+  // the next name moves up to the place of the one that was removed
+  const rest = new Rest();
   async function drop(key: Ref) {
     if (await act("Remove the name", () => client.setOverride(key, ""))) say(`Removed the name for ${key.label}.`);
     regainFocus();
@@ -37,7 +40,7 @@
       {#each gone as o (o.key.ref)}
         <li class="row">
           <span class="t what"><strong>{o.key.label}</strong> installs as {o.installed}</span>
-          <button class="compact" disabled={!!view.job} onclick={() => drop(o.key)}>Remove</button>
+          <button class="compact" disabled={!!view.job} aria-disabled={rest.on} onclick={() => rest.once(() => drop(o.key))}>Remove</button>
         </li>
       {/each}
     </ul>

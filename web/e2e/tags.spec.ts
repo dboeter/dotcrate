@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./dotcrate";
-import { openDetails, row, rows, secondTab } from "./steps";
+import { openDetails, row, rows, secondTab, twice } from "./steps";
 
 // Tags on the Components screen (docs/architecture/gui.md, Tags): they
 // find components and change nothing else.
@@ -64,15 +64,20 @@ test.describe("without tags", () => {
 });
 
 test.describe("with an entry whose component is gone", () => {
-  test.use({ setup: { files: { ...files, "tags.yml": "# mine\ntags:\n  skills/own/alpha: [x]\n  skills/own/old: [y]\n" } } });
+  test.use({ setup: { files: { ...files, "tags.yml": "# mine\ntags:\n  skills/own/alpha: [x]\n  skills/own/old: [y]\n  skills/own/older: [z]\n" } } });
 
-  test("the entry is listed and can be removed", async ({ page, dotcrate }) => {
+  test("the entries are listed and can be removed one by one", async ({ page, dotcrate }) => {
     const before = await decided(page, "/api/refresh", () => page.getByRole("button", { name: "Refresh" }).click());
-    const note = page.getByText("1 tagged component is gone or renamed");
-    await note.click();
-    const remove = page.getByRole("button", { name: "Remove the tags of skills/own/old" });
-    expect(await decided(page, "/api/tags", () => remove.click())).toBe(before);
-    await expect(note).toHaveCount(0);
+    await page.getByText("2 tagged components are gone or renamed").click();
+    const remove = (name: string) => page.getByRole("button", { name: `Remove the tags of skills/own/${name}`, exact: true });
+    // the next one moves up under the pointer, and a double click leaves it alone
+    await twice(page, remove("old"));
+    await page.waitForTimeout(300);
+    await expect(remove("old")).toHaveCount(0);
+    await expect(page.getByText("1 tagged component is gone or renamed")).toBeVisible();
+    expect(await decided(page, "/api/tags", () => remove("older").click())).toBe(before);
+    await expect(page.getByText(/gone or renamed/)).toHaveCount(0);
+    await expect(page.locator("main")).toBeFocused();
     expect(dotcrate.read("tags.yml")).toBe("# mine\ntags:\n  skills/own/alpha: [x]\n");
   });
 });

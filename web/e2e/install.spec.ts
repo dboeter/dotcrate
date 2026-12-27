@@ -1,7 +1,8 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { Locator } from "@playwright/test";
 import { expect, test } from "./dotcrate";
-import { approveOnly, change, changesOn, check, dock, go, install, installShown, notice, rows, slot, source, waits } from "./steps";
+import { approveOnly, change, changesOn, check, dock, go, install, installShown, notice, rows, slot, source, twice, waits } from "./steps";
 
 // The install preview (docs/plans/component-first-ui.md, acceptance
 // cases 3 and 6): it lists every change of the whole plan and nothing else,
@@ -139,9 +140,61 @@ test.describe("a plan over two runtimes", () => {
     await expect(change(page, "codex", "alpha")).toBeVisible();
     await expect(dock(page)).toContainText("The plan changed after you opened it.");
     await expect(button).toHaveCount(0);
-    await dock(page).getByRole("button", { name: "Show the new plan" }).click();
-    await installShown(page);
+    // each button goes away when it is used, and the keyboard goes where the work is
+    await dock(page).getByRole("button", { name: "Show the new plan" }).press("Enter");
+    await expect(page.locator("main")).toBeFocused();
+    await expect(button).toBeEnabled();
+    await button.press("Enter");
+    await expect(notice(page)).toContainText("Installed.");
+    await expect(dock(page)).toBeFocused();
     expect(existsSync(join(dotcrate.home, ".codex/skills/alpha/SKILL.md"))).toBe(true);
+  });
+
+  test("an uninstall started here is the reader's own change, and a double click on it installs nothing", async ({ page, dotcrate }) => {
+    const installed = () => existsSync(join(dotcrate.home, ".claude/skills/alpha/SKILL.md"));
+    const uninstall = async (click: (button: Locator) => Promise<void>) => {
+      await page.getByRole("button", { name: "More actions" }).click();
+      await page.getByRole("menuitem", { name: "Uninstall…" }).click();
+      await click(dock(page).getByRole("button", { name: "Uninstall" }));
+      await expect(notice(page)).toContainText("Uninstalled.");
+      expect(installed()).toBe(false);
+    };
+    await install(page);
+    await uninstall((button) => button.click());
+    await expect(dock(page)).toContainText("The next install adds 3 components.");
+    await installShown(page);
+    expect(installed()).toBe(true);
+    await uninstall((button) => twice(page, button));
+    await page.waitForTimeout(300);
+    expect(installed()).toBe(false);
+  });
+
+  test("a double click on Adopt or Restore is about one file, also when the list moves", async ({ page, dotcrate }) => {
+    await install(page);
+    const file = (name: string) => join(dotcrate.home, `.claude/skills/${name}/SKILL.md`);
+    for (const name of ["alpha", "gone"]) appendFileSync(file(name), "my edit\n");
+    await page.getByRole("button", { name: "Refresh" }).click();
+    const adopt = page.getByRole("button", { name: "Adopt" });
+    await expect(adopt).toHaveCount(2);
+    await twice(page, adopt.first());
+    await page.waitForTimeout(300);
+    await expect(notice(page)).toContainText("Copied into your config, as skills/alpha/SKILL.md.");
+    await expect(adopt).toHaveCount(1);
+    expect(dotcrate.read("skills/gone/SKILL.md")).not.toContain("my edit");
+
+    // a restore adds the file it replaces on top, so the next click would undo it
+    appendFileSync(file("alpha"), "a later edit\n");
+    dotcrate.cli("install");
+    await page.getByRole("button", { name: "Refresh" }).click();
+    await page.getByRole("link", { name: /^All files/ }).click();
+    await changesOn(page, "claude").locator("summary", { hasText: "alpha" }).click();
+    await page.getByRole("button", { name: "Backups" }).first().click();
+    const backups = page.getByRole("dialog", { name: /^Backups/ });
+    await expect(backups.getByRole("listitem")).toHaveCount(1);
+    await twice(page, backups.getByRole("button", { name: "Restore" }));
+    await page.waitForTimeout(300);
+    await expect(backups.getByRole("listitem")).toHaveCount(2);
+    expect(readFileSync(file("alpha"), "utf8")).toContain("a later edit");
   });
 
   test("an edited installed file can go back into the config, or come back from its backup", async ({ page, dotcrate }) => {

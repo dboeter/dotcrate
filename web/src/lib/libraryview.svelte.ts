@@ -32,4 +32,10 @@ export class LibraryView {
     this.type = this.runtime = this.origin = this.tag = "";
     this.show = "";
   }
+
+  /** Clears the search text too, so that the list holds every component. */
+  clearAll(): void {
+    this.clear();
+    this.query = "";
+  }
 }

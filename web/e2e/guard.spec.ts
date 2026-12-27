@@ -1,5 +1,5 @@
 import { expect, test } from "./dotcrate";
-import { dock, go, notice, openDetails, openSource, row, slot } from "./steps";
+import { dock, go, notice, openDetails, openSource, row, slot, twice } from "./steps";
 
 // Accessibility and focus invariants across drawers, notices, and the list.
 
@@ -53,6 +53,16 @@ test("on a phone the runtimes that nothing uses can be shown and put away too", 
   await expect(slot(page, "alpha", "pi")).toBeVisible();
   await page.getByRole("button", { name: "Fewer runtimes" }).click();
   await expect(slot(page, "alpha", "pi")).toHaveCount(0);
+});
+
+test("a double click on a name opens its details, and a click beside them closes them", async ({ page }) => {
+  // the details cover the list here, and leave the name under what lies behind them
+  await page.setViewportSize({ width: 1000, height: 844 });
+  await twice(page, page.getByRole("button", { name: "alpha", exact: true }));
+  await page.waitForTimeout(300);
+  await expect(page.getByTestId("details")).toHaveRole("dialog");
+  await page.mouse.click(200, 700);
+  await expect(page.getByTestId("details")).toHaveCount(0);
 });
 
 test("an open drawer holds the page behind it still", async ({ page }) => {

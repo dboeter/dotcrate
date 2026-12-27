@@ -37,8 +37,7 @@
   const pending = (rt: Runtime) => countOf(changes.filter((c) => c.runtime === rt.name));
 
   function show(rt: Runtime, type: ComponentType = "") {
-    library.clear();
-    library.query = "";
+    library.clearAll();
     library.runtime = rt.name;
     library.type = type;
     location.hash = href("components");

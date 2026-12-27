@@ -13,6 +13,7 @@
   import { canReview, typeName, typesOf } from "../lib/session";
   import { gap, sideOf } from "../lib/shape";
   import { matchesTag, untagged } from "../lib/tags";
+  import { regainFocus } from "../lib/trap";
   import type { View } from "../lib/view";
   import Filters from "./Filters.svelte";
   import Grid, { type Offer } from "./Grid.svelte";
@@ -120,11 +121,18 @@
     });
     // beside the list no trap hands the focus back, nor does one that opened with the screen
     if (side || document.activeElement === document.body) nameOf(id)?.focus();
+    // a filter can have taken the row away since
+    regainFocus();
   }
 
   const nameOf = (id: string) => document.querySelector<HTMLElement>(`[data-name="${CSS.escape(id)}"]`);
   $effect(() => {
     if (!library.sought) return;
+    // the address asks for this one, whatever the list was narrowed to
+    if (open && !rows.includes(open)) {
+      library.clearAll();
+      return;
+    }
     const name = nameOf(library.sought);
     name?.scrollIntoView({ block: "center" });
     name?.focus({ preventScroll: true });
@@ -197,7 +205,7 @@
               {:else if typed}No component matches this search{filtered ? " and the filters" : ""}.
               {:else}No component matches these filters.{/if}
             </p>
-            <button class="plain" onclick={() => { library.clear(); library.query = ""; }}>Clear {typed ? "the search and filters" : "the filters"}</button>
+            <button class="plain" onclick={() => library.clearAll()}>Clear {typed ? "the search and filters" : "the filters"}</button>
           </div>
         {:else}
           <Grid

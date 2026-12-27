@@ -2,11 +2,20 @@
   import type { Client } from "../api/client";
   import type { Tags } from "../api/types";
   import { act } from "../lib/notice.svelte";
+  import { Rest } from "../lib/rest.svelte";
   import { plural } from "../lib/session";
+  import { regainFocus } from "../lib/trap";
   import type { View } from "../lib/view";
 
   // What is wrong with tags.yml. Neither case blocks anything.
   let { client, view, tags }: { client: Client; view: View; tags: Tags } = $props();
+
+  // the next entry moves up to the place of the one that was removed
+  const rest = new Rest();
+  async function drop(entry: Tags["stale"][number]) {
+    await act("Remove tags", () => client.setTags(entry.id, [], entry.tags));
+    regainFocus();
+  }
 </script>
 
 {#if tags.problem}
@@ -19,7 +28,7 @@
       {#each tags.stale as s (s.id.ref)}
         <li>
           <span class="t">{s.id.label}: {s.tags.join(", ")}</span>
-          <button class="compact" aria-label={`Remove the tags of ${s.id.label}`} disabled={!!view.job} onclick={() => act("Remove tags", () => client.setTags(s.id, [], s.tags))}>Remove</button>
+          <button class="compact" aria-label={`Remove the tags of ${s.id.label}`} disabled={!!view.job} aria-disabled={rest.on} onclick={() => rest.once(() => drop(s))}>Remove</button>
         </li>
       {/each}
     </ul>

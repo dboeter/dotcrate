@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { untrack } from "svelte";
   import type { Client } from "../api/client";
   import type { State } from "../api/types";
   import { changesOf, countOf } from "../lib/changes";
@@ -7,9 +6,11 @@
   import { groupFindings } from "../lib/findings";
   import { nextStep } from "../lib/next";
   import { act } from "../lib/notice.svelte";
+  import { Rest } from "../lib/rest.svelte";
   import { href } from "../lib/route";
   import { checkNotes, errorCount, plural } from "../lib/session";
   import { useShell } from "../lib/shell";
+  import { regainFocus } from "../lib/trap";
   import type { View } from "../lib/view";
   import AllFiles from "./AllFiles.svelte";
   import Changes from "./Changes.svelte";
@@ -27,31 +28,27 @@
 
   // Install applies the plan the reader saw. Another tab or a file on disk
   // can bring a new one, and that one has to be shown before it installs.
+  // The one that a run of this page leaves is the reader's own change.
   let seen = $state("");
+  const see = () => (seen = client.state?.planDigest ?? "");
   $effect.pre(() => {
     void tab;
-    seen = untrack(() => session.planDigest);
+    void shell.applied;
+    see();
   });
   const moved = $derived(seen !== session.planDigest);
-  const see = () => (seen = client.state?.planDigest ?? "");
+  // longer than elsewhere: a slow double click must not install a plan nobody saw
+  const rest = new Rest(500);
 
-  /** A double click on the button that shows the plan is not a click on Install. */
-  let settling = $state(false);
   function showPlan() {
     see();
     window.scrollTo(0, 0);
-    settling = true;
-    setTimeout(() => (settling = false), 500);
+    regainFocus();
   }
 
   /** The reader asked for it, so the plan it brings is one they look at. */
   async function checkAgain() {
     if (await act("Check again", () => client.refresh(), "Read your config again.")) showPlan();
-  }
-
-  async function install() {
-    // what a run leaves behind is the reader's own change, also when it failed halfway
-    if ((await shell.run("install", seen)) !== "refused") see();
   }
 </script>
 
@@ -89,7 +86,7 @@
     {:else}
       <p class="say {step.tone}" aria-live="polite">{step.text}</p>
       <div class="do">
-        <button class:primary={step.kind === "install"} disabled={busy || settling || !seen} onclick={install}>{step.kind === "install" ? "Install" : "Install again"}</button>
+        <button {@attach rest.start} class:primary={step.kind === "install"} disabled={busy || !seen} aria-disabled={rest.on} onclick={() => rest.once(() => shell.run("install", seen))}>{step.kind === "install" ? "Install" : "Install again"}</button>
       </div>
     {/if}
   </Dock>

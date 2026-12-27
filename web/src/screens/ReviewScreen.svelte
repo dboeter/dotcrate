@@ -7,7 +7,7 @@
   import { endsReview, ReadingState } from "../lib/reading.svelte";
   import { href } from "../lib/route";
   import { canReview, capital, needsReview, plural, typeName } from "../lib/session";
-  import { regainFocus } from "../lib/trap";
+  import { regainDock } from "../lib/trap";
   import type { View } from "../lib/view";
   import Reading from "./Reading.svelte";
 
@@ -81,6 +81,7 @@
   async function reload() {
     await act("Refresh", () => client.refresh());
     if (current) await load(current);
+    regainDock();
   }
 
   // the address is replaced, so Back leaves the queue instead of walking it
@@ -107,7 +108,7 @@
       }
     }
     // the next one is approved from the same place
-    regainFocus(document.querySelector<HTMLElement>(".dock"));
+    regainDock();
   }
 </script>
 

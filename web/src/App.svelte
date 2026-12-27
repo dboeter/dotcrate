@@ -16,8 +16,8 @@
   import Report from "./lib/Report.svelte";
   import { href, parseRoute, type Route, type Screen } from "./lib/route";
   import { errorCount, shortPaths, unapproved } from "./lib/session";
-  import { provideShell, type Ending } from "./lib/shell";
-  import { regainFocus } from "./lib/trap";
+  import { provideShell } from "./lib/shell";
+  import { regainDock, regainFocus } from "./lib/trap";
   import { checkUpdates } from "./lib/updates";
   import { viewOf, type View } from "./lib/view";
   import AddScreen from "./screens/AddScreen.svelte";
@@ -37,6 +37,7 @@
   let view = $state.raw<View | null>(null);
   let reportOpen = $state(false);
   let uninstalling = $state(false);
+  let applied = $state(0);
 
   /** Reads the address. A component in it opens once: the address does not hold the details open. */
   function arrive(): Route {
@@ -102,36 +103,40 @@
     return off;
   });
 
-  async function run(verb: Verb, planDigest?: string): Promise<Ending> {
-    if (!client) return "refused";
+  async function run(verb: Verb, planDigest?: string): Promise<void> {
+    if (!client) return;
     const label = verbName[verb];
     const before = client.finished.run;
     let failed = false;
     await act(label, () => client.run(verb, planDigest), undefined, () => (failed = true));
+    regainDock();
     const result = client.finished.run;
-    if (failed || !result || result === before) return "refused";
+    if (failed || !result || result === before) return;
     const report = { label: "View report", run: () => (reportOpen = true) };
     if (result.error?.code === "plan_changed") {
       // nothing ran, so there is no report: the new plan is what to look at
       say("Nothing was installed, because the plan changed after you opened it.", true);
-      return "refused";
+      return;
     }
+    if (verb !== "check") applied++;
     if (result.error) {
       const more = tellsMore(result.report);
       say(`${label} failed: ${result.error.message}`, true, more ? report : null);
       reportOpen = more;
-      return "failed";
+      return;
     }
     if (verb === "check") reportOpen = true;
     const done: Record<Verb, string> = {
       install: "Installed.", uninstall: "Uninstalled.", check: "Check finished.", update: "Sources updated.", "apply-update": "Source updated.",
     };
     say(done[verb], false, verb === "check" ? null : report);
-    return "done";
   }
 
   provideShell({
     run,
+    get applied() {
+      return applied;
+    },
     openReport: () => (reportOpen = true),
     get uninstalling() {
       return uninstalling;

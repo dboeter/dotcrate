@@ -80,8 +80,9 @@ test.describe("review", () => {
     await expect(page.getByRole("alert")).toContainText("changed");
     await expect(dock(page)).toContainText("The files changed after you opened this review.");
     await expect(button).toHaveCount(0);
-    await dock(page).getByRole("button", { name: "Reload the review" }).click();
+    await dock(page).getByRole("button", { name: "Reload the review" }).press("Enter");
     await expect(page.getByTestId("review")).toContainText("changed behind the review");
+    await expect(dock(page)).toBeFocused();
     await approve(page, "src-a/gamma");
   });
 

@@ -225,6 +225,29 @@ test.describe("a large library with every runtime in use", () => {
     await expect(name).toBeFocused();
     await expect(slot(page, "skill-45", "claude")).toBeInViewport();
   });
+
+  test("an address brings its component into the list, also when a filter or a search left it out", async ({ page }) => {
+    const name = page.getByRole("button", { name: "skill-45", exact: true });
+    const runtime = page.getByLabel("Runtime", { exact: true });
+    const search = page.getByLabel("Search components");
+    const follow = async () => {
+      await go(page, "Install");
+      await changesOn(page, "claude").getByRole("link", { name: "skill-45", exact: true }).click();
+      await expect(page.getByTestId("details")).toHaveAccessibleName("Details of skill-45");
+      await expect(name).toBeFocused();
+      await expect(slot(page, "skill-45", "claude")).toBeInViewport();
+    };
+    await runtime.selectOption("claude");
+    await search.fill("skill");
+    await follow();
+    // what has it in the list stays
+    await expect(runtime).toHaveValue("claude");
+    await expect(search).toHaveValue("skill");
+    await search.fill("skill-12");
+    await expect(name).toHaveCount(0);
+    await follow();
+    await expect(search).toHaveValue("");
+  });
 });
 
 test.describe("an update made in a terminal", () => {

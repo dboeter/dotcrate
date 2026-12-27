@@ -2,6 +2,7 @@
   import type { Snippet } from "svelte";
   import Icon from "./Icon.svelte";
   import { notice } from "./notice.svelte";
+  import Scrim from "./Scrim.svelte";
   import { scrollable } from "./scrollable";
   import { trap } from "./trap";
 
@@ -16,7 +17,7 @@
   } = $props();
 </script>
 
-<button class="scrim" tabindex="-1" aria-label="Close panel" onclick={onclose}></button>
+<Scrim label="Close panel" {onclose} />
 <div class="drawer" class:narrow={width === "narrow"} use:trap={{ active: true, onclose }} role="dialog" aria-modal="true" aria-label={path ? `${title}: ${path}` : title}>
   <div class="top">
     <div class="names">
@@ -31,16 +32,6 @@
 </div>
 
 <style>
-  .scrim,
-  .scrim:hover:not(:disabled) {
-    position: fixed;
-    inset: 0;
-    z-index: 30;
-    border: none;
-    border-radius: 0;
-    background: var(--scrim);
-    cursor: default;
-  }
   .drawer {
     position: fixed;
     top: 0;

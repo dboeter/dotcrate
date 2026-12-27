@@ -6,6 +6,7 @@
   import { act, say } from "../lib/notice.svelte";
   import Path from "../lib/Path.svelte";
   import { presetUse } from "../lib/presets";
+  import { Rest } from "../lib/rest.svelte";
   import { href } from "../lib/route";
   import { canReview, capital, needsReview, plural, shortPaths, typeName, typesOf } from "../lib/session";
   import { regainFocus } from "../lib/trap";
@@ -85,6 +86,8 @@
     if (d && client.isShown(d.revision)) diff = { of: idOf(v), d };
   }
 
+  // the next file moves up to the place of the one that was adopted
+  const rest = new Rest();
   async function adopt(dest: Ref) {
     const r = await act("Adopt", () => client.adopt(dest));
     if (r) {
@@ -103,7 +106,7 @@
       {#if v.key}<span class="mono t">{`key ${v.key}`}</span>{/if}
       <span class="steel small t" class:bad={f.effect === "blocked"}>{c.name && !c.type && !v.key ? capital(outcome(v)) : outcome(v)}</span>
       {#if f.effect !== "blocked" && f.effect !== "gone"}<button class="compact" aria-expanded={shown?.of === idOf(v)} onclick={() => compare(v)}>Compare</button>{/if}
-      {#if v.adoptable}<button class="compact" disabled={!!view.job} onclick={() => adopt(v.destination)}>Adopt</button>{/if}
+      {#if v.adoptable}<button class="compact" disabled={!!view.job} aria-disabled={rest.on} onclick={() => rest.once(() => adopt(v.destination))}>Adopt</button>{/if}
     </div>
     {#if shown?.of === idOf(v)}<Diff files={shown.d.files} bare />{/if}
   </li>

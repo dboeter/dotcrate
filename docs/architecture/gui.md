@@ -225,8 +225,8 @@ machine are outside this threat model.
   terminal, through the authenticated page, which shows the review it
   approves. How much of it to read is that person's choice: the button
   works with the review at its top and with files closed. It waits 0.3 s
-  after a review appears (`Reading.svelte`), so the second click of a
-  double click cannot approve a component nobody saw.
+  after a review appears (`settle` in `rest.svelte.ts`), so the second click
+  of a double click cannot approve a component nobody saw.
   `POST /reviews/{id}/mark-reviewed` follows the same rule
   (`403 approval_off`): it writes nothing, but the apply of the update
   turns that consent into ledger lines.
@@ -290,7 +290,7 @@ writes `licenses.md`, the licences of the bundled npm packages, for
 | `web/src/App.svelte` | the frame around every screen: the bar at the top, the screen that the URL hash names (`lib/route.ts`), the report of the last run, and the floating notice |
 | `web/src/app.css` | the tokens and the shared styles, light and dark. The colours come from the project's banner. Orange means what the next install changes, and marks the main action |
 | `web/src/screens/` | one file per screen: `Components`, `ReviewScreen`, `Sources`, `UpdateScreen`, `AddScreen`, `Runtimes`, `InstallScreen`; the other files are parts of these |
-| `web/src/lib/` | what the screens share. Rules without markup are plain modules with unit tests: `next.ts` (the next step), `changes.ts` (what the next install does), `grid.ts` (the slots), `shape.ts` (what fits beside them), `session.ts` (counts and errors), `reading.svelte.ts` (what a review shows and which files are closed), `difflines.ts`, `findings.ts`, `presets.ts`, `library.ts` and `search.svelte.ts` (the search), `tags.ts` |
+| `web/src/lib/` | what the screens share. Rules without markup are plain modules with unit tests: `next.ts` (the next step), `changes.ts` (what the next install does), `grid.ts` (the slots), `shape.ts` (what fits beside them), `session.ts` (counts and errors), `reading.svelte.ts` (what a review shows and which files are closed), `rest.svelte.ts` (when a click comes too soon), `difflines.ts`, `findings.ts`, `presets.ts`, `library.ts` and `search.svelte.ts` (the search), `tags.ts` |
 | `web/src/fonts/` | Barlow, Big Shoulders Stencil and IBM Plex Mono (SIL Open Font License), which the build emits under `assets/` |
 | `web/tests/` | the client tests (Vitest, fake `fetch`) |
 | `web/e2e/` | the Playwright flows against a real `dotcrate-ui` |
@@ -352,6 +352,12 @@ A slow answer moves nobody. A screen goes on by itself only while the reader is
 still where they asked (`isOpen` in `route.ts`). Elsewhere a notice says how it
 ended.
 
+A click can bring another button under the pointer, and then the second click
+of a double click lands on that one. So a button that writes rests for a moment
+when it comes there (`Rest` in `rest.svelte.ts`): **Install**, **Adopt**,
+**Restore**, and **Remove** in a list. So does the backdrop of a panel
+(`Scrim.svelte`), which would close what the first click opened.
+
 A running job, a lost server and the question before an uninstall take the
 place of the next step. A screen with a decision of its own fills the dock
 with it: a review, an update, an install, an add. The links at the top count
@@ -409,8 +415,9 @@ would no longer fit as a table, as with six runtimes below about 1230 px
 (`sideOf`). In both cases the row that was clicked stays where it is. An
 address can open them (`#components/<id>`, the ID in one escaped part): it
 opens the details once, with the row in sight, and then reads `#components`.
-They show what blocks install (a missing review, a refusal, an error of the
-checks, a name conflict; the refusal also while no runtime selects the
+When a filter or the search leaves that row out, all of them are cleared.
+The details show what blocks install (a missing review, a refusal, an error of
+the checks, a name conflict; the refusal also while no runtime selects the
 component), per runtime the slot, what selects the component and
 the files that differ, then the source with its whole pin, the installed name,
 the tags and the file. A file that differs opens its diff.
@@ -453,9 +460,12 @@ index, or a file that an earlier install put where no runtime looks now, shown
 with its whole path. `outcome` words each verdict by its `action`, so an edited
 file reads as one that stays, not as a removal. The view keeps the digest of
 the plan it showed. When the plan changes under it, **Install** gives way to
-**Show the new plan**. When a file stops the install, it gives way to **Check
-again**, because core refuses the whole run before it writes anything. The server compares the digest again under the config
-lock. Uninstall is in the menu at the top and asks once more in the dock.
+**Show the new plan**. A change the reader makes on this screen, by an install,
+an uninstall or an **Adopt**, needs no such step. When a file stops the
+install, **Check again** takes the place of **Install**, because core refuses
+the whole run before it writes anything. The server compares the digest again
+under the config lock. Uninstall is in the menu at the top and asks once more
+in the dock.
 
 **Presets** ([planning.md](planning.md#presets)). A runtime that uses a
 preset has no list of its own, so a checkbox there changes nothing by

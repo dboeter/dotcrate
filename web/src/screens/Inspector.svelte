@@ -12,6 +12,7 @@
   import { act } from "../lib/notice.svelte";
   import { whySelected } from "../lib/presets";
   import { href } from "../lib/route";
+  import Scrim from "../lib/Scrim.svelte";
   import { capital, errorsIn, needsReview, pathIn, plural, typeName } from "../lib/session";
   import { byTag } from "../lib/tags";
   import { regainFocus, trap } from "../lib/trap";
@@ -131,7 +132,7 @@
   </li>
 {/snippet}
 
-{#if !docked}<button class="scrim" tabindex="-1" aria-label="Close details" onclick={onclose}></button>{/if}
+{#if !docked}<Scrim label="Close details" {onclose} />{/if}
 <svelte:element
   this={docked ? "aside" : "div"}
   class="details"
@@ -243,16 +244,6 @@
 {/if}
 
 <style>
-  .scrim,
-  .scrim:hover:not(:disabled) {
-    position: fixed;
-    inset: 0;
-    z-index: 30;
-    border: none;
-    border-radius: 0;
-    background: var(--scrim);
-    cursor: default;
-  }
   .details {
     position: fixed;
     inset: 0 0 0 auto;

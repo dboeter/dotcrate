@@ -62,6 +62,17 @@ export async function holdJob(page: Page): Promise<() => void> {
   return letGo;
 }
 
+/** A person's double click: the second one lands where the first did, whatever stands there by then. */
+export async function twice(page: Page, target: Locator): Promise<void> {
+  await expect(target).toBeEnabled();
+  await target.scrollIntoViewIfNeeded();
+  const box = (await target.boundingBox())!;
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.mouse.click(x, y);
+  await page.waitForTimeout(160);
+  await page.mouse.click(x, y);
+}
+
 /** Opens the review from the next step and approves the only component in it. */
 export async function approveOnly(page: Page, key: string): Promise<void> {
   await go(page, "Components");

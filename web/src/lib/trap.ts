@@ -39,6 +39,9 @@ export function regainFocus(near?: HTMLElement | null): void {
   });
 }
 
+/** Keeps the keyboard at the dock when the button it used there went away. */
+export const regainDock = (): void => regainFocus(document.querySelector<HTMLElement>(".dock"));
+
 const focusable = "button, a[href], input, select, textarea, summary, [tabindex]:not([tabindex='-1'])";
 
 export function trap(node: HTMLElement, options: TrapOptions) {

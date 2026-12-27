@@ -4,15 +4,13 @@
   import Findings from "../lib/Findings.svelte";
   import { listed } from "../lib/presets";
   import type { ReadingState } from "../lib/reading.svelte";
+  import { settle } from "../lib/rest.svelte";
   import { fullPaths, plural, typeName } from "../lib/session";
 
   // One component as it asks for approval: where it goes, what the checks
   // noted, and every file.
   let { reading, session }: { reading: ReadingState; session: State } = $props();
 
-  // Nobody reacts to a new component this soon. A click that comes sooner,
-  // such as the second one of a double click, was meant for the one before.
-  const settle = 300;
   $effect(() => {
     const timer = setTimeout(() => (reading.settled = true), settle);
     return () => clearTimeout(timer);

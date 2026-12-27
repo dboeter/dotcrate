@@ -5,6 +5,7 @@
   import Drawer from "../lib/Drawer.svelte";
   import { backupTime } from "../lib/history";
   import { act, say } from "../lib/notice.svelte";
+  import { Rest } from "../lib/rest.svelte";
   import { href } from "../lib/route";
   import type { View } from "../lib/view";
 
@@ -15,12 +16,16 @@
   const busy = $derived(!!view.job);
   let list = $state.raw<Ref[] | null>(null);
   let failed = $state(false);
+  // the file a restore replaces comes on top, where the button was
+  const rest = new Rest();
   $effect(() => {
     void revision; // a restore keeps the file it replaces as one more
     if (busy) return;
     let late = false;
     void act("Read the backups", () => client.backups(dest), undefined, () => (failed = true)).then((b) => {
-      if (b && !late) list = b.generations.toReversed();
+      if (!b || late) return;
+      list = b.generations.toReversed();
+      rest.start();
     });
     return () => (late = true);
   });
@@ -58,7 +63,7 @@
           <div class="row">
             <span class="time num" title={g.label}>Replaced {backupTime(g.label)}</span>
             <button class="compact" aria-expanded={shown?.of === g.ref} onclick={() => compare(g)}>Compare</button>
-            <button class="compact" disabled={busy} onclick={() => restore(g)}>Restore</button>
+            <button class="compact" disabled={busy} aria-disabled={rest.on} onclick={() => rest.once(() => restore(g))}>Restore</button>
           </div>
           {#if shown?.of === g.ref}<Diff files={shown.d.files} from="this backup" to="the file as it is installed now" bare />{/if}
         </li>

@@ -96,8 +96,7 @@
     }
     if (isOpen("add")) {
       // the next choice is where the new ones go
-      library.clear();
-      library.query = "";
+      library.clearAll();
       library.origin = target;
       location.hash = href("components");
     }
