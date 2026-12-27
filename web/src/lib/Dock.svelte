@@ -7,6 +7,7 @@
   import { act } from "./notice.svelte";
   import { href } from "./route";
   import { useShell } from "./shell";
+  import { regainDock } from "./trap";
   import type { View } from "./view";
 
   // The fixed place at the foot of every screen. It says what comes next
@@ -20,6 +21,11 @@
   const phase = $derived(job?.progress.at(-1) ?? "");
   const step = $derived(view.state ? nextStep(view.state) : null);
 
+  async function reconnect(): Promise<void> {
+    await act("Connecting", () => client.reconnect(), "Connected again.");
+    regainDock();
+  }
+
   const focusOnShow = (node: HTMLElement) => node.focus();
 </script>
 
@@ -28,7 +34,10 @@
     {#if view.closing}
       <p class="say bad">dotcrate-ui is stopping. Start it again to continue.</p>
     {:else if view.offline}
-      <p class="say bad" role="status">Connection lost. Reconnecting…</p>
+      <p class="say bad" role="status">dotcrate-ui does not answer. If it stopped, start it again and open the new link it prints.</p>
+      <div class="do">
+        <button onclick={reconnect}>Try again</button>
+      </div>
     {:else if job}
       <div class="say job" data-testid="job">
         <span class="spin" aria-hidden="true"></span>
