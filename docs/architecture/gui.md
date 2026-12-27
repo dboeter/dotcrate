@@ -322,6 +322,12 @@ revision of the state on screen. Every `POST` but a cancel sends it.
   After `finished` it keeps the result as the last one of its kind and
   loads the state when the revision rose. When no answer comes, it tries
   again every second.
+- **No answer.** Only the following of a job, and the Add screen's check of
+  what was picked, try again by themselves. Otherwise the page stays as
+  it is: a stopped `dotcrate-ui` cannot come back to it, because a new one has
+  another port and other secrets. The dock says to start `dotcrate-ui` again
+  and open its new link. Its **Try again** (`reconnect`) loads the state once,
+  for a server that did not stop.
 - At start the client loads the state, replays the last finished job of
   each kind (**Last run report** in the menu at the top opens the last
   run), and follows a running job.

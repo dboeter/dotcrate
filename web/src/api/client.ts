@@ -243,6 +243,15 @@ export class Client {
     return this.call<StateResponse>("GET", "/state");
   }
 
+  /** Asks once more after no answer. "busy" is an answer too: call() then follows the job. */
+  async reconnect(): Promise<void> {
+    try {
+      await this.loadState();
+    } catch (err) {
+      if (!(err instanceof ApiError) || err.code !== "busy") throw err;
+    }
+  }
+
   /** Loads the pending diff; it is kept only when it is of the shown revision. */
   async loadPending(): Promise<PendingResponse | null> {
     const p = await this.call<PendingResponse>("GET", "/pending");

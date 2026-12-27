@@ -144,6 +144,8 @@ func TestRefusedUpdateKeepsNoCredential(t *testing.T) {
 			if strings.HasPrefix(rel, "cfg/sources.yml") {
 				continue
 			}
+			// the record's ID is random hex, which can spell a secret such as "caf"
+			data = strings.ReplaceAll(data, log.Records[0].ID, "")
 			for _, secret := range append(tc.secrets, "0THERS3CRET", "://") {
 				if strings.Contains(data, secret) {
 					t.Errorf("%s: %s holds %q:\n%s", tc.url, rel, secret, data)

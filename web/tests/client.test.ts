@@ -190,6 +190,30 @@ describe("client", () => {
     expect(c.shown).toBe(2);
   });
 
+  test("reconnect asks once, and an answer ends offline", async () => {
+    const fake = new Fake();
+    const c = await started(fake);
+    fake.on("GET /state", () => Promise.reject(new TypeError("Failed to fetch")), () => json({ revision: 2, state: stateWith(["x"]) }));
+    await expect(c.reconnect()).rejects.toMatchObject({ code: "offline" });
+    expect(c.offline).toBe(true);
+    expect(fake.calls).toHaveLength(2);
+    expect(noSleep.sleeps).toEqual([]);
+    await c.reconnect();
+    expect(c.offline).toBe(false);
+    expect(c.shown).toBe(2);
+  });
+
+  test("a reconnect that finds a running job follows it and does not fail", async () => {
+    const fake = new Fake();
+    const c = await started(fake);
+    fake.on("GET /state", () => json({ code: "busy", message: "m", revision: 1, jobId: "j1" }, 409), () => json({ revision: 2, state: stateWith([]) }));
+    fake.on("GET /jobs/j1/events", () => sse([1, "finished", { jobId: "j1", kind: "run", revision: 2 }]));
+    await c.reconnect();
+    await c.idle();
+    expect(c.finished.run?.revision).toBe(2);
+    expect(c.shown).toBe(2);
+  });
+
   test("busy during a reservation whose checks then fail ends in a reload", async () => {
     const fake = new Fake();
     const c = await started(fake);

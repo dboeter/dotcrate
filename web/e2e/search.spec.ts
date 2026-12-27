@@ -210,7 +210,7 @@ test.describe("a search over many files", () => {
     release();
     await expect(status(page)).toContainText("1 component matches.");
     await expect(rows(page).getByRole("button", { name: "beta", exact: true })).toBeVisible();
-    await expect(page.getByText("Connection lost")).toHaveCount(0);
+    await expect(dock(page)).not.toContainText("does not answer");
   });
 
   test("a refused text says why and still filters by name", async ({ page }) => {
@@ -260,7 +260,22 @@ test.describe("a server that does not answer", () => {
     dotcrate.stop();
     await dotcrate.exited;
     await failsOnce(page, asked, "does not answer");
-    await expect(page.getByText("Connection lost")).toBeVisible();
+    await expect(dock(page)).toContainText("dotcrate-ui does not answer. If it stopped, start it again and open the new link it prints.");
+  });
+
+  test("is asked again from the dock, which goes on once it answers", async ({ page }) => {
+    await page.route("**/api/**", (route) => route.abort());
+    await box(page).fill("alpha");
+    await expect(dock(page)).toContainText("does not answer");
+    const again = dock(page).getByRole("button", { name: "Try again" });
+    await again.click();
+    await expect(page.getByRole("alert").filter({ hasText: "Connecting failed" })).toBeVisible();
+    await expect(again).toBeVisible();
+    await page.unroute("**/api/**");
+    await again.click();
+    await expect(page.getByText("Connected again.")).toBeVisible();
+    await expect(dock(page)).not.toContainText("does not answer");
+    await expect(dock(page)).toBeFocused();
   });
 
   test("is asked once when it is stopping, and again on Try again", async ({ page }) => {
