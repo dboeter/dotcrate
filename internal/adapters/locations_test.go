@@ -36,7 +36,13 @@ func TestPlaceOfFindsEveryDestination(t *testing.T) {
 			}
 		}
 	}
-	for _, path := range []string{filepath.Join(home, "notes.md"), filepath.Join(home, ".claude"), home} {
+	for _, path := range []string{
+		filepath.Join(home, "notes.md"), filepath.Join(home, ".claude"), home,
+		// in a directory a runtime reads, but not as one of its components
+		filepath.Join(home, ".codex", "agents", "foo.md"),
+		filepath.Join(home, ".claude", "agents", "sub", "foo.md"),
+		filepath.Join(home, ".claude", "skills", "notes.md"),
+	} {
 		if p, ok := PlaceOf(home, path); ok {
 			t.Errorf("PlaceOf(%s) = %+v, want none", path, p)
 		}

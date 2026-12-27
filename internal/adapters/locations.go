@@ -170,8 +170,11 @@ func PlaceOf(home, path string) (p Place, ok bool) {
 			if !inside {
 				continue
 			}
-			base, _, _ := strings.Cut(rel, string(filepath.Separator))
-			name, _, _ := l.EntryName(base)
+			base, _, nested := strings.Cut(rel, string(filepath.Separator))
+			name, file, shaped := l.EntryName(base)
+			if !shaped || nested != (file != "") { // no component has this shape here
+				continue
+			}
 			return Place{Runtime: rt.Name, Type: typeOfKind(l.Kind), Name: name}, true
 		}
 	}
