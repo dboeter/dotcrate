@@ -35,8 +35,9 @@
 
   function onKey(e: KeyboardEvent) {
     const all = choices();
+    // -1 when the menu itself has the focus, after a click on its edge
     const at = all.indexOf(document.activeElement as HTMLButtonElement);
-    const to: Record<string, number> = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: -1 };
+    const to: Record<string, number> = { ArrowDown: at + 1, ArrowUp: Math.max(at, 0) - 1, Home: 0, End: -1 };
     if (e.key === "Escape") {
       e.stopPropagation();
       close(true);

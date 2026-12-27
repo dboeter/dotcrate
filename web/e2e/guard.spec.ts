@@ -101,6 +101,12 @@ test("More actions menu supports arrow keys and returns focus on Escape", async 
   await expect(uninstall).toBeFocused();
   await page.keyboard.press("ArrowUp");
   await expect(check).toBeFocused();
+  // a click on the edge of the menu takes the focus off its actions, and ArrowUp then starts at the last one
+  const menu = page.getByRole("menu", { name: "More actions" });
+  await menu.click({ position: { x: 2, y: 2 } });
+  await expect(menu).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(uninstall).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(check).toHaveCount(0);
   await expect(trigger).toBeFocused();
