@@ -171,6 +171,6 @@ skills it has. `dotcrate status --runtimes` reports whether each runtime reads
 the skill.
 
 If you already have a skill with the same name, `install` keeps a copy of it in
-`~/.dotcrate/backups/` and puts the borrowed one in its place. The preview does
-not say so. Run `dotcrate status` before `install`: it marks such a file
-`DRIFTED`.
+`~/.dotcrate/backups/` and puts the borrowed one in its place. The preview names
+such a file under "changes to existing files", and `install` prints it with
+`OVERWROTE`.

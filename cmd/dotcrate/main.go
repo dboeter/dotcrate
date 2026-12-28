@@ -233,6 +233,7 @@ func dryRunCommand(explain bool) command {
 		if err != nil {
 			return err
 		}
+		printFileChanges(changes, home)
 		printTakenOver(changes, home)
 		if noLock != nil {
 			return noLock
@@ -294,6 +295,56 @@ func printKeyChanges(cfg plan.Config, home string, records []plan.Record) (refus
 		}
 	}
 	return refused, nil
+}
+
+// printFileChanges prints, after the settings, the existing files that
+// install replaces ("~"), removes ("-") or leaves behind ("!"). A line of
+// the plan does not say that its file exists, and a file to remove has no
+// line there. Dotcrate's own files change with every selection, so they are
+// left out, but for one that somebody edited: install reports it.
+func printFileChanges(changes []core.Change, home string) {
+	own := core.StateDir(home) + string(filepath.Separator)
+	var lines []string
+	for _, c := range changes {
+		if strings.HasPrefix(c.Destination, own) && !c.LocalEdit {
+			continue
+		}
+		if l := fileChangeLine(c); l != "" {
+			lines = append(lines, "  "+l)
+		}
+	}
+	if len(lines) > 0 {
+		printLines(append([]string{"changes to existing files"}, lines...))
+	}
+}
+
+// fileChangeLine is empty for a change that printFileChanges leaves to
+// another part of the dry run, or that touches no existing file.
+func fileChangeLine(c core.Change) string {
+	if c.Merge {
+		return ""
+	}
+	switch c.Action {
+	case core.ActionReplaceLink:
+		return "~ " + c.Destination + " (replaces a link to " + c.Target + ", which does not exist)"
+	case core.ActionReplace:
+		switch {
+		case c.Link != "":
+			return "~ " + c.Destination + " (replaces a link to " + c.Target + ", which stays unchanged)"
+		case c.LocalEdit && c.Managed:
+			return "~ " + c.Destination + " (overwrites a local edit, after a backup)"
+		case c.LocalEdit:
+			return "~ " + c.Destination + " (overwrites a file dotcrate has no record of placing, after a backup)"
+		}
+		return "~ " + c.Destination
+	case core.ActionDelete:
+		return "- " + c.Destination
+	case core.ActionRetire:
+		return "- " + c.Destination + " (after a backup: " + c.Reason + ")"
+	case core.ActionRelease, core.ActionReleaseOther:
+		return "! " + c.Destination + " left in place (" + c.Reason + ")"
+	}
+	return ""
 }
 
 // printTakenOver prints, after the settings, the files that hold the
@@ -436,10 +487,7 @@ func runInstall(cfg plan.Config, home string) error {
 	}
 	notes := adapters.InstallNotes(home)
 	reports, err := core.ApplyInstall(cfg, home, records)
-	reports = append(reports, notes()...)
-	for _, r := range reports {
-		fmt.Println(r)
-	}
+	printLines(append(reports, notes()...))
 	return err
 }
 
@@ -449,9 +497,7 @@ func runUninstall(cfg plan.Config, home string) error {
 		return err
 	}
 	reports, err := core.ApplyUninstall(cfg, home, records)
-	for _, r := range reports {
-		fmt.Println(r)
-	}
+	printLines(reports)
 	return err
 }
 

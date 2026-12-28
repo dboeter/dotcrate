@@ -171,12 +171,13 @@ func TestInstallRetiresAnEditedFileThatAPlannedOneSupersedes(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got := map[string]Action{}
+			got := map[string]Change{}
 			for _, c := range changes {
-				got[c.Destination] = c.Action
+				got[c.Destination] = c
 			}
-			if got[old.Destination] != ActionRetire || got[other.Destination] != ActionRelease {
-				t.Errorf("forecast = %v", got)
+			why := map[string]string{"edited": "it was edited since", "a link": "it is a link that dotcrate did not place"}[name]
+			if retired := got[old.Destination]; retired.Action != ActionRetire || !strings.HasPrefix(retired.Reason, why) || got[other.Destination].Action != ActionRelease {
+				t.Errorf("forecast = %+v, want the reason to start with %q", got, why)
 			}
 			reports, err := ApplyInstall(cfg, home, records)
 			if err != nil {

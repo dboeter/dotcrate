@@ -82,7 +82,10 @@ flowchart TD
 
 - **render** writes through a temp file and an atomic rename, so a
   failing renderer cannot truncate the previous file. The content hash
-  is recorded in the install state.
+  is recorded in the install state. Install reports `OVERWROTE <dest>`
+  when it replaced something that dotcrate did not write: a file it
+  never placed, one edited since, or a link, which it names with its
+  target. It says nothing about its own file that nobody edited.
 - **seed** copies only when the destination is absent. The entry is
   flagged as seeded, and nothing ever compares, overwrites, or removes it
   after that.
@@ -159,10 +162,11 @@ it, and `Adopt` can make it source.
 destination of a plan and every one the install state holds: create,
 replace, delete, release, nothing, or refuse, with the keys of a settings
 file but never their values. `ApplyInstall` and `Forecast` decide through
-the same functions (`renderAction`, `removeAction`, `previewMerge`,
-`linkedDir`, `placeFor`, `readable`). It writes nothing and goes on after a refusal,
+the same functions (`renderAction`, `overwrites`, `removeAction`,
+`previewMerge`, `linkedDir`, `placeFor`, `readable`). It writes nothing and goes on after a refusal,
 so it names all of them. `Adopts` marks a file or a settings file of
-which install starts to manage something as it is. It cannot foresee a write that fails, such as on
+which install starts to manage something as it is, and `LocalEdit` a file
+whose replacement install reports as `OVERWROTE`. It cannot foresee a write that fails, such as on
 a full disk or in a directory without write access: install then stops at
 that record, and the earlier ones stay applied. `plan.Config.Added` holds a component that is
 not in the config yet; its files are the only sources core accepts

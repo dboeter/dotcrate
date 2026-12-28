@@ -138,7 +138,8 @@ install; then the approval gate, and compose, validate, apply, verify.
 plan it lists, per `merge` destination, each owned key install would
 add, change, remove, leave in place or take over as it is (`core.MergeChanges`, built on
 `core.MergePreview`), so a settings change is reviewed by value, not by
-file name.
+file name. Then it names each existing file that install would replace,
+remove, leave behind or take over as it is (`core.Forecast`).
 
 After each verb but `tui`, `cmd/dotcrate` loads the config through the
 facade and prints the command of the most urgent `Needs` item on stderr
@@ -381,6 +382,7 @@ assertion, its marker, and this row together.
 | facade install with a plan digest | the plan differs from the one previewed | block, before any runtime mutation (after install's fetch, when it fetched); preview again | `TestRunInstallRefusesAChangedPlan` |
 | install | a record fails mid-apply | block; earlier records stay applied and stated | `TestFailedRendererLeavesDestinationAndRecordsPriorState` |
 | install | installed state disagrees with plan after apply | block; placed files stay | `TestInstallFailsWhenInstalledStateDisagreesWithPlan` |
+| install | a file dotcrate never placed, one edited since, or a link stands where a `render` record goes | proceed: replaced and reported `OVERWROTE`; a file is backed up first, and what a link leads to stays | `TestInstallReportsWhatItOverwrites` |
 | install | seeded destination already exists | leave | `TestSeedIsUserOwned` |
 | install, uninstall | a `merge` destination is a symlink or malformed; owned paths overlap; a fragment does not parse, is a JSON value other than an object, or holds an empty object or table; for install also a non-object, other than an unedited value dotcrate wrote, where an owned path needs an object | block, before any mutation | `TestMergeRefusesBeforeAnyWrite` |
 | install, uninstall, status | a `toml` merge destination does not parse, or defines a parent of an owned path as an inline table or an array of tables | block, before any mutation; status reads `INVALID` with the reason | `TestTOMLMergeRefusesWhatItCannotEditInPlace` |

@@ -30,9 +30,10 @@ type fake struct {
 	backups   map[string][]string // dest → generations, oldest first
 	calls     []string
 
-	errNext  error // returned by the next mutating or locking call
-	blockRun bool  // Run waits for its context to end
-	pending  int   // Pending calls
+	errNext  error    // returned by the next mutating or locking call
+	blockRun bool     // Run waits for its context to end
+	lines    []string // what the next run prints, as core reports it
+	pending  int      // Pending calls
 	cfgDir   string
 	upDiff   app.DiffView // what UpstreamDiff returns
 
@@ -282,6 +283,7 @@ func (f *fake) RunProgress(ctx context.Context, verb string, progress func(line 
 	if verb == "update" {
 		rep.Changes = []app.ChangeView{{Kind: "changed", Path: "upstream/src-a/skills/gamma/SKILL.md"}}
 	}
+	rep.Lines = f.lines
 	return rep, nil
 }
 

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dboeter/dotcrate/internal/core"
 	"github.com/dboeter/dotcrate/internal/plan"
 )
 
@@ -71,6 +72,148 @@ func TestDryRunShowsOwnedSettingsChanges(t *testing.T) {
 		"  - /theme (was \"dark\")\n"
 	if !strings.HasSuffix(out, want) {
 		t.Fatalf("dry run output:\n%s\nwant it to end with:\n%s", out, want)
+	}
+}
+
+// The dry run names each existing file that install changes, and install
+// then reports the ones whose content dotcrate did not write. A new file
+// and one that stays as it is have only their line of the plan.
+func TestDryRunNamesTheExistingFilesInstallChanges(t *testing.T) {
+	home := t.TempDir()
+	cfg := plan.Config{RepoRoot: filepath.Join(home, "repo")}
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills: all\n")
+	source := func(name string) string { return filepath.Join(cfg.RepoRoot, "skills", name, "SKILL.md") }
+	installed := func(name string) string { return filepath.Join(home, ".claude", "skills", name, "SKILL.md") }
+	skill := func(name, body string) string {
+		return "---\nname: " + name + "\ndescription: d\n---\n" + body + "\n"
+	}
+	for _, name := range []string{"changed", "dropped", "dropped-edited", "edited", "linked", "same"} {
+		write(t, source(name), skill(name, "v1"))
+	}
+	if out, err := stdoutOf(t, func() error { return runInstall(cfg, home) }); err != nil || out != "" {
+		t.Fatalf("first install: %v\n%s", err, out)
+	}
+
+	write(t, source("changed"), skill("changed", "v2"))
+	write(t, source("new"), skill("new", "v1"))
+	for _, name := range []string{"dropped", "dropped-edited"} {
+		if err := os.RemoveAll(filepath.Dir(source(name))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"dropped-edited", "edited"} {
+		write(t, installed(name), skill(name, "edited in the runtime"))
+	}
+	write(t, source("mine"), skill("mine", "from the config"))
+	write(t, installed("mine"), skill("mine", "written by hand"))
+	// a file name must not change what the terminal shows of the lines around it
+	odd := func(at string) string { return filepath.Join(filepath.Dir(at), "a\u202eb.md") }
+	write(t, odd(source("mine")), "from the config")
+	write(t, odd(installed("mine")), "written by hand")
+	shownOdd := filepath.Join(filepath.Dir(installed("mine")), `a\u202eb.md`)
+	theirs := filepath.Join(home, "dotfiles", "SKILL.md")
+	write(t, theirs, skill("linked", "theirs"))
+	if err := os.Remove(installed("linked")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(theirs, installed("linked")); err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := stdoutOf(t, func() error { return dryRunCommand(false)(cfg, home) })
+	want := "changes to existing files\n" + // but not dotcrate's own skill index, which changes too
+		"  ~ " + installed("changed") + "\n" +
+		"  ~ " + installed("edited") + " (overwrites a local edit, after a backup)\n" +
+		"  ~ " + installed("linked") + " (replaces a link to " + theirs + ", which stays unchanged)\n" +
+		"  ~ " + installed("mine") + " (overwrites a file dotcrate has no record of placing, after a backup)\n" +
+		"  ~ " + shownOdd + " (overwrites a file dotcrate has no record of placing, after a backup)\n" +
+		"  ! " + installed("dropped-edited") + " left in place (it was edited since an install placed it)\n" +
+		"  - " + installed("dropped") + "\n"
+	if err != nil || !strings.HasSuffix(out, want) {
+		t.Errorf("dry run = %v\n%s\nwant it to end with:\n%s", err, out, want)
+	}
+
+	out, err = stdoutOf(t, func() error { return runInstall(cfg, home) })
+	want = "OVERWROTE " + installed("edited") + " (backed up)\n" +
+		"OVERWROTE " + installed("linked") + " (a link to " + theirs + ", which is unchanged)\n" +
+		"OVERWROTE " + installed("mine") + " (backed up)\n" +
+		"OVERWROTE " + shownOdd + " (backed up)\n" +
+		"DRIFTED " + installed("dropped-edited") + " left in place (backed up)\n"
+	if err != nil || out != want {
+		t.Errorf("install = %v\n%s\nwant:\n%s", err, out, want)
+	}
+
+	out, err = stdoutOf(t, func() error { return dryRunCommand(false)(cfg, home) })
+	if err != nil || strings.Contains(out, "existing files") {
+		t.Errorf("after the install, the dry run = %v\n%s", err, out)
+	}
+}
+
+// The dry run also names what is no ordinary file of dotcrate's: a link to
+// nothing, a link in place of a dropped file, a rule that a file with another
+// name replaces, and the skill index when somebody edited it.
+func TestDryRunNamesLinksAndRetiredFiles(t *testing.T) {
+	home := t.TempDir()
+	cfg := plan.Config{RepoRoot: filepath.Join(home, "repo")}
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  antigravity:\n    instructions: AGENTS.md\n  claude:\n    skills: all\n")
+	write(t, filepath.Join(cfg.RepoRoot, "AGENTS.md"), "# me\n")
+	source := func(name string) string { return filepath.Join(cfg.RepoRoot, "skills", name, "SKILL.md") }
+	installed := func(name string) string { return filepath.Join(home, ".claude", "skills", name, "SKILL.md") }
+	write(t, source("dropped"), "---\nname: dropped\ndescription: d\n---\n")
+	records, err := plan.Compose(cfg, home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// as an earlier version placed the rule, under another name
+	var rule string
+	for i, r := range records {
+		if r.Owner == "antigravity" {
+			rule = filepath.Join(filepath.Dir(r.Destination), "earlier.md")
+			records[i].Destination = rule
+		}
+	}
+	if _, err := core.ApplyInstall(cfg, home, records); err != nil || rule == "" {
+		t.Fatalf("first install: %v, rule %q", err, rule)
+	}
+
+	write(t, rule, "my edit\n")
+	index := filepath.Join(home, ".dotcrate", "skill-index.txt")
+	write(t, index, "my edit\n")
+	write(t, source("dead"), "---\nname: dead\ndescription: d\n---\n")
+	theirs, gone := filepath.Join(home, "dotfiles", "SKILL.md"), filepath.Join(home, "gone.md")
+	write(t, theirs, "theirs\n")
+	if err := os.RemoveAll(filepath.Dir(source("dropped"))); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(installed("dropped")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(installed("dead")), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for at, target := range map[string]string{installed("dropped"): theirs, installed("dead"): gone} {
+		if err := os.Symlink(target, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	out, err := stdoutOf(t, func() error { return dryRunCommand(false)(cfg, home) })
+	want := "changes to existing files\n" +
+		"  ~ " + index + " (overwrites a local edit, after a backup)\n" +
+		"  ~ " + installed("dead") + " (replaces a link to " + gone + ", which does not exist)\n" +
+		"  ! " + installed("dropped") + " left in place (something that dotcrate did not place is there: a link, a directory or a special file)\n" +
+		"  - " + rule + " (after a backup: it was edited since an install placed it, and a file with another name replaces it)\n"
+	if err != nil || !strings.HasSuffix(out, want) {
+		t.Errorf("dry run = %v\n%s\nwant it to end with:\n%s", err, out, want)
+	}
+
+	out, err = stdoutOf(t, func() error { return runInstall(cfg, home) })
+	want = "OVERWROTE " + index + " (backed up)\n" +
+		"OVERWROTE " + installed("dead") + " (a link to " + gone + ", which does not exist)\n" +
+		"DRIFTED " + installed("dropped") + " left in place (a symlink dotcrate did not place)\n" +
+		"DRIFTED " + rule + " removed (backed up); the installed file that replaces it has another name\n"
+	if err != nil || out != want {
+		t.Errorf("install = %v\n%s\nwant:\n%s", err, out, want)
 	}
 }
 
