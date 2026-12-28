@@ -134,12 +134,13 @@ a pulled bump, therefore installs without network. It then runs the manifest
 gates and the content gates over the components `install.yml` selects
 (`check.ForInstall`), so a broken component nothing selects blocks no
 install; then the approval gate, and compose, validate, apply, verify.
-`dotcrate install --dry-run` prints the plan and fetches nothing. Under the
-plan it lists, per `merge` destination, each owned key install would
-add, change, remove, leave in place or take over as it is (`core.MergeChanges`, built on
-`core.MergePreview`), so a settings change is reviewed by value, not by
-file name. Then it names each existing file that install would replace,
-remove, leave behind or take over as it is (`core.Forecast`).
+`dotcrate install --dry-run` lists what install would change and fetches
+nothing (ADR 0024). It names each file that install would create, replace,
+remove, leave behind or take over as it is, and what stops it
+(`core.Forecast`). Per `merge` destination it lists each owned key install
+would add, change, remove, leave in place or take over as it is
+(`core.MergeChanges`, built on `core.MergePreview`), so a settings change is
+reviewed by value, not by file name. `--verbose` prints the whole plan first.
 
 After each verb but `tui`, `cmd/dotcrate` loads the config through the
 facade and prints the command of the most urgent `Needs` item on stderr
@@ -345,7 +346,7 @@ assertion, its marker, and this row together.
 | check, install, uninstall, status | a `settings:` fragment owns a key its runtime writes per machine (Codex `projects`, `hooks`, `notice`; Pi `lastChangelogVersion`; agy `trustedWorkspaces`, `gcp`; Freehand `projects`, `web_projects`, `project_scripts`) | block, before any mutation, naming the key | `TestSettingsRefuseMachineKeys` |
 | check, install, uninstall, status | two `merge` records of one destination name different formats | block, before any mutation | `TestValidateRefusesMixedMergeFormatsAtOneDestination` |
 | check, install, uninstall, status | an `instructions:` list names a missing file, a file twice, or a vendored file | block, before any mutation, naming the file | `TestInstructionsListRefusals` |
-| `install --dry-run` | a planned settings file cannot be merged (malformed, a symlink, an uneditable TOML shape) | block, after the plan and the reason are printed, as install would refuse | `TestDryRunRefusesAnUnmergeableSettingsFile` |
+| `install --dry-run` | a planned settings file cannot be merged (malformed, a symlink or below one, an uneditable TOML shape) | block, after the changes and the reason are printed, as install would refuse | `TestDryRunRefusesAnUnmergeableSettingsFile` |
 | `status --strict` | status reports anything: a check error that blocks install, a vendored component waiting for review, or a file that differs from the plan | block, after the report; plain `dotcrate status` exits zero | `TestStatusStrictFailsOnDrift` |
 | check, install, `install --dry-run`, restore | a destination is secret-shaped: under a secret store in `$HOME` (`.ssh`, `.cache`, ...), in or at a path named for credentials, auth, caches, sessions or history, or a credential, session-database or history file name | block, before any mutation, naming the path and the way out (an override, or excluding the component); uninstall and status still take the plan (`TestUninstallAndStatusTakeASecretShapedPlan`) | `TestValidateRefusesSecretShapedDestinations` |
 | install, uninstall, status | `state.json` unreadable | block, before any mutation | `TestCorruptStateFailsClosed` |

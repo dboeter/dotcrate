@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dboeter/dotcrate/internal/core"
 	"github.com/dboeter/dotcrate/internal/plan"
 )
 
@@ -261,11 +262,11 @@ func TestAdoptedRegistrationIsNamed(t *testing.T) {
 	if _, err := importOutput(t, cfg, home, strings.TrimPrefix(m[1], "import ")); err != nil {
 		t.Fatal(err)
 	}
-	for _, explain := range []bool{false, true} {
-		out, err = stdoutOf(t, func() error { return dryRunCommand(explain)(cfg, home) })
+	for _, verbose := range []bool{false, true} {
+		out, err = stdoutOf(t, func() error { return dryRunCommand(verbose)(cfg, home) })
 		if err != nil || !strings.Contains(out, "settings "+settings+"\n  = /hooks/Stop taken over as it is") ||
-			!strings.Contains(out, "uninstall then removes them)\n  = "+filepath.Join(hook, "HOOK.md")+"\n") || strings.Contains(out, "skill-index.txt\n") {
-			t.Errorf("dry run, explain %v = %v\n%s", explain, err, out)
+			!strings.Contains(out, "uninstall then removes them)\n  = "+filepath.Join(hook, "HOOK.md")+"\n") || strings.Contains(out, "  = "+core.StateDir(home)) {
+			t.Errorf("dry run, verbose %v = %v\n%s", verbose, err, out)
 		}
 	}
 	if err := runInstall(cfg, home); err != nil {

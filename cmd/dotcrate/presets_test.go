@@ -179,25 +179,25 @@ func TestAnInvalidPresetReferenceStopsEveryVerbBeforeAWrite(t *testing.T) {
 	}
 }
 
-// TestExplainNamesWhySkillsAreSelected covers the three reasons, and that
+// TestVerboseNamesWhySkillsAreSelected covers the three reasons, and that
 // plain output does not mention them.
-func TestExplainNamesWhySkillsAreSelected(t *testing.T) {
-	cfg, home := explainFixture(t)
+func TestVerboseNamesWhySkillsAreSelected(t *testing.T) {
+	cfg, home := planFixture(t)
 	write(t, filepath.Join(cfg.RepoRoot, "install.yml"),
 		"presets: {shared: {all: true, exclude: [alpha]}}\noverrides: {src-a/alpha: alpha-vendored}\n"+
 			"runtimes:\n  claude: {skills: preset:shared}\n  codex: {skills: preset:shared}\n  opencode: {skills: [alpha]}\n  pi: {skills: all}\n")
-	explained, err := planLines(cfg, home, true)
+	verbose, err := planLines(cfg, home, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := strings.Join(explained, "\n")
+	out := strings.Join(verbose, "\n")
 	for _, want := range []string{
 		"# src-a/alpha, override renames to alpha-vendored, selected by preset:shared",
 		"# own/alpha, selected by list",
 		"# own/alpha, selected by all",
 	} {
 		if !strings.Contains(out, want) {
-			t.Errorf("--explain lacks %q:\n%s", want, out)
+			t.Errorf("--verbose lacks %q:\n%s", want, out)
 		}
 	}
 	if n := strings.Count(out, "selected by preset:shared"); n != 2 {

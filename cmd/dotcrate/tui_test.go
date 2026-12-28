@@ -22,8 +22,11 @@ func TestRouteOpensTUIOnlyOnATerminal(t *testing.T) {
 		{[]string{"dotcrate"}, false, ""},
 		{[]string{"dotcrate", "tui"}, false, "tui"},
 		{[]string{"dotcrate", "status"}, true, "status"},
-		{[]string{"dotcrate", "install", "--dry-run", "--explain"}, false, "install"},
-		{[]string{"dotcrate", "plan"}, false, ""}, // removed: names its replacement
+		{[]string{"dotcrate", "install", "--dry-run", "--verbose"}, false, "install"},
+		{[]string{"dotcrate", "install", "--verbose", "--dry-run"}, false, "install"},
+		{[]string{"dotcrate", "install", "--verbose"}, false, ""},              // only a dry run lists
+		{[]string{"dotcrate", "install", "--dry-run", "--explain"}, false, ""}, // removed: names its replacement
+		{[]string{"dotcrate", "plan"}, false, ""},                              // removed: names its replacement
 		{[]string{"dotcrate", "up"}, false, ""},
 		{[]string{"dotcrate", "lock"}, false, ""},
 		{[]string{"dotcrate", "update"}, false, "update"},

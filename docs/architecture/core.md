@@ -286,7 +286,7 @@ every merge destination the plan or the state names: `add`, `change`
 dotcrate created that the removal leaves empty), or `adopt` (the value is
 equal, so nothing is written, but install records it as its own, and an
 uninstall then removes it). Neither writes nor
-locks. `dotcrate install --dry-run` prints them under the plan, and fails
+locks. `dotcrate install --dry-run` prints them, and fails
 when a planned destination cannot be merged, since install refuses it.
 
 ### Status

@@ -110,20 +110,19 @@ borrowed skill that you did not approve.
 dotcrate install --dry-run
 ```
 
-This changes nothing. It prints one line for each file that `install` manages.
-Here `~` stands for the trial home, which the real output writes in full:
+This changes nothing. It lists what `install` would change. Here `~` stands for
+the trial home, which the real output writes in full:
 
 ```text
-render|shared|~/.config/dotcrate|~/.dotcrate/skill-index.txt|managed
-render|claude|~/.config/dotcrate/upstream/dboeter-dotcrate-example/skills/commit-message/SKILL.md|~/.claude/skills/commit-message/SKILL.md|managed
-render|codex|~/.config/dotcrate/upstream/dboeter-dotcrate-example/skills/commit-message/SKILL.md|~/.codex/skills/commit-message/SKILL.md|managed
+files
+  + ~/.dotcrate/skill-index.txt (dotcrate's own list of your skills)
+  + ~/.claude/skills/commit-message/SKILL.md
+  + ~/.codex/skills/commit-message/SKILL.md
 ```
 
-Read each line as: what DotCrate does, for which runtime, **from** which file,
-**to** which file. `render` writes the file, and `managed` means that DotCrate
-also removes it later. The first line is DotCrate's own list of skills. The
-other two put the same skill into Claude Code and into Codex. On Windows the
-config is in `~\AppData\Roaming\dotcrate` instead.
+A `+` marks a new file, so the same skill goes into Claude Code and into Codex.
+Add `--verbose` to see where each file comes from and why it is selected. The
+[guide](guide.md#commands) explains the other marks.
 
 Before you go on, say which files the next command will write. Then run it:
 
@@ -172,5 +171,5 @@ the skill.
 
 If you already have a skill with the same name, `install` keeps a copy of it in
 `~/.dotcrate/backups/` and puts the borrowed one in its place. The preview names
-such a file under "changes to existing files", and `install` prints it with
+such a file and says what happens to it, and `install` prints it with
 `OVERWROTE`.

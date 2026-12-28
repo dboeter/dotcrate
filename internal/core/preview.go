@@ -42,8 +42,9 @@ type KeyChange struct {
 // DestChanges is what install would do to one merge destination.
 // Planned is false for a destination only the install state names: the
 // plan dropped it, so install only prunes it. Err is the reason install
-// cannot merge it (a symlink, malformed content); install refuses a
-// planned destination for it and leaves an unplanned one.
+// cannot merge it (a symlink there or above it, malformed content); install
+// refuses a planned destination for it and leaves an unplanned one, unless a
+// directory above it is a symlink: then it refuses both.
 type DestChanges struct {
 	Destination string
 	Planned     bool
@@ -78,7 +79,9 @@ func MergeChanges(cfg plan.Config, home string, records []plan.Record) ([]DestCh
 	for _, dest := range dests {
 		recs, planned := groups[dest]
 		dc := DestChanges{Destination: dest, Planned: planned}
-		dc.Changes, dc.Err = destChanges(cfg, st, dest, recs)
+		if dc.Err = blockedPlace(home, dest); dc.Err == nil {
+			dc.Changes, dc.Err = destChanges(cfg, st, dest, recs)
+		}
 		if dc.Err != nil || len(dc.Changes) > 0 {
 			out = append(out, dc)
 		}
