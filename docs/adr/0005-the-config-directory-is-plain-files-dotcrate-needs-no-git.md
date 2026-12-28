@@ -4,6 +4,8 @@ status: accepted
 
 # The config directory is plain files; DotCrate needs no git
 
+Superseded by [0025](0025-the-default-config-directory-on-a-mac-is-the-one-of-linux.md) for the default directory on a Mac.
+
 A newcomer's config should not have to be a git repository. So `dotcrate`
 writes nothing inside the config directory: the shared skill index and
 the per-config repo lock move under `~/.dotcrate/`, the gitignore gate

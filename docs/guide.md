@@ -39,8 +39,8 @@ that directory or set `DOTCRATE_CONFIG=<dir>`.
 
 Which config a command uses: `$DOTCRATE_CONFIG` if set, else the current
 directory if it holds an `install.yml` or `sources.yml`, else
-`~/.config/dotcrate` (`os.UserConfigDir()`, so `%AppData%\dotcrate` on Windows and
-`~/Library/Application Support/dotcrate` on macOS).
+`~/.config/dotcrate`. On Windows that last one is `%AppData%\dotcrate`; on Linux
+and macOS it is `$XDG_CONFIG_HOME/dotcrate` if you set that variable.
 This repo holds only the tool: no `install.yml`, so running `dotcrate`
 inside a clone uses `~/.config/dotcrate`. Personal components never go in
 the repo. The maintainer keeps theirs in a separate, private repository.

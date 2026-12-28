@@ -40,7 +40,7 @@ func asUser(t *testing.T, home string) func(args ...string) (string, error) {
 	t.Helper()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("XDG_CONFIG_HOME", "") // so ~/.config
 	t.Setenv("AppData", filepath.Join(home, ".config"))
 	t.Setenv("DOTCRATE_CONFIG", "")
 	t.Setenv("PATH", t.TempDir()) // no git or vendir
@@ -85,12 +85,8 @@ func TestFreshInstallThenASecondChangesNothing(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(home, ".claude"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	cfgDir, err := os.UserConfigDir()
-	if err != nil {
-		t.Fatal(err)
-	}
 	mustRun(t, run, "init")
-	write(t, filepath.Join(cfgDir, "dotcrate", "skills", "hello", "SKILL.md"), "---\nname: hello\ndescription: Says hello.\n---\n\nSay hello.\n")
+	write(t, filepath.Join(home, ".config", "dotcrate", "skills", "hello", "SKILL.md"), "---\nname: hello\ndescription: Says hello.\n---\n\nSay hello.\n")
 	mustRun(t, run, "install")
 	mustBeClean(t, run)
 	before := homeFiles(t, home)
@@ -119,11 +115,7 @@ func TestInstallFindsTheConfig(t *testing.T) {
 				}
 				t.Chdir(dir)
 			default:
-				userConfig, err := os.UserConfigDir()
-				if err != nil {
-					t.Fatal(err)
-				}
-				dir = filepath.Join(userConfig, "dotcrate")
+				dir = filepath.Join(home, ".config", "dotcrate")
 			}
 			helloConfig(t, dir)
 			mustRun(t, run, "install")

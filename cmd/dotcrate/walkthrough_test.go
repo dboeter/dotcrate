@@ -193,11 +193,7 @@ func TestWalkthrough(t *testing.T) {
 	if !strings.Contains(read(t, filepath.Join(home, ".claude", "skills", "nested", "SKILL.md")), "but better") {
 		t.Error("an update of one source moved another")
 	}
-	userConfig, err := os.UserConfigDir() // macOS ignores XDG_CONFIG_HOME
-	if err != nil {
-		t.Fatal(err)
-	}
-	if lock := read(t, filepath.Join(userConfig, "dotcrate", "dotcrate.lock")); strings.Contains(lock, `\`) || !strings.Contains(lock, "path: nested/skills\n") {
+	if lock := read(t, filepath.Join(config, "dotcrate", "dotcrate.lock")); strings.Contains(lock, `\`) || !strings.Contains(lock, "path: nested/skills\n") {
 		t.Errorf("the lock does not work on every platform:\n%s", lock)
 	}
 }

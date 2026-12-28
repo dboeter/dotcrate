@@ -3,6 +3,7 @@ package configdir
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -72,5 +73,29 @@ func TestResolveAndForInit(t *testing.T) {
 				t.Fatalf("got %q, %v; want %q", got, err, c.want)
 			}
 		})
+	}
+}
+
+// A Mac follows the rule that Go has for Linux (ADR 0025), so on Linux
+// UserDir must agree with Go, also on what it refuses.
+func TestUserDir(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Go decides there: %AppData%")
+	}
+	home, elsewhere := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	for _, c := range []struct{ xdg, want string }{
+		{"", filepath.Join(home, ".config")},
+		{elsewhere, elsewhere},
+		{"relative", ""}, // refused
+	} {
+		t.Setenv("XDG_CONFIG_HOME", c.xdg)
+		got, err := UserDir(home)
+		if got != c.want || (err != nil) != (c.want == "") {
+			t.Errorf("XDG_CONFIG_HOME=%q: got %q, %v; want %q", c.xdg, got, err, c.want)
+		}
+		if std, stdErr := os.UserConfigDir(); runtime.GOOS == "linux" && (got != std || (err == nil) != (stdErr == nil)) {
+			t.Errorf("XDG_CONFIG_HOME=%q: got %q, %v; Go says %q, %v", c.xdg, got, err, std, stdErr)
+		}
 	}
 }

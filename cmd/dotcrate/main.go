@@ -150,7 +150,7 @@ func runResolved(run command, verb, arg string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	userConfig, err := os.UserConfigDir()
+	userConfig, err := configdir.UserDir(home)
 	if err != nil {
 		return "", err
 	}

@@ -87,7 +87,7 @@ tar -xzf "dotcrate_${tag}_macos_${arch}.tar.gz" -C bin
 install -m 755 "vendir-darwin-${arch}" bin/vendir
 mkdir -p home/.claude home/.codex
 echo "my own file" | tee home/.claude/note.txt > home/.codex/note.txt
-export PATH="$PWD/bin:$PATH" HOME="$PWD/home"
+export PATH="$PWD/bin:$PATH" HOME="$PWD/home" XDG_CONFIG_HOME="$PWD/home/.config"
 unset DOTCRATE_CONFIG
 ```
 

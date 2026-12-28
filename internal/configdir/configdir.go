@@ -8,10 +8,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 )
 
-// Name names the default config directory under os.UserConfigDir; Env
-// is the variable that overrides it.
+// Name names the default config directory under UserDir; Env is the
+// variable that overrides it.
 const (
 	Name = "dotcrate"
 	Env  = "DOTCRATE_CONFIG"
@@ -48,6 +49,23 @@ func ForInit(arg string, getenv func(string) string, cwd, userConfigDir string) 
 		return env
 	}
 	return filepath.Join(userConfigDir, Name)
+}
+
+// UserDir returns the directory that holds the default config directory:
+// %AppData% on Windows, elsewhere $XDG_CONFIG_HOME or else .config in home.
+// os.UserConfigDir has another answer for a Mac (ADR 0025).
+func UserDir(home string) (string, error) {
+	if runtime.GOOS == "windows" {
+		return os.UserConfigDir()
+	}
+	dir := os.Getenv("XDG_CONFIG_HOME")
+	if dir == "" {
+		return filepath.Join(home, ".config"), nil
+	}
+	if !filepath.IsAbs(dir) {
+		return "", errors.New("path in $XDG_CONFIG_HOME is relative")
+	}
+	return dir, nil
 }
 
 // absFrom resolves p against cwd: plan validation needs absolute paths.

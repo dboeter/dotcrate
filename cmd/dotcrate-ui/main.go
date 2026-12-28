@@ -55,7 +55,7 @@ func run(noOpen bool) error {
 	if err != nil {
 		return err
 	}
-	userConfig, err := os.UserConfigDir()
+	userConfig, err := configdir.UserDir(home)
 	if err != nil {
 		return err
 	}
