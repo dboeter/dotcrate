@@ -84,7 +84,7 @@ func TestCodexSettingsRoundTripKeepsMachineTables(t *testing.T) {
 
 	var err error
 	out := captureStdout(t, func() { err = dryRun(t)(cfg, home) })
-	if err != nil || !strings.Contains(out, "merge|codex|"+frag+"|"+dest+"|toml") ||
+	if err != nil || !strings.Contains(out, "settings "+dest+"\n") ||
 		!strings.Contains(out, "  + /model_reasoning_effort = \"high\"") || !strings.Contains(out, "  + /tui/animations = false") {
 		t.Fatalf("dry run err %v:\n%s", err, out)
 	}

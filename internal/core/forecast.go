@@ -240,13 +240,20 @@ func Forecast(cfg plan.Config, home string, records []plan.Record) ([]Change, er
 	return out, nil
 }
 
+// blockedPlace returns an error when no file can be written at dest,
+// whatever its content: below a linked directory, or where something else
+// stands.
+func blockedPlace(home, dest string) error {
+	if err := linkedDir(home, dest); err != nil {
+		return err
+	}
+	return placeFor(home, dest)
+}
+
 // refusedPlace reports, and notes in c, that nothing can be written at
 // c.Destination.
 func (c *Change) refusedPlace(home string, seed bool) bool {
-	err := linkedDir(home, c.Destination)
-	if err == nil {
-		err = placeFor(home, c.Destination)
-	}
+	err := blockedPlace(home, c.Destination)
 	if err == nil && !c.Merge && !seed {
 		err = readable(c.Destination)
 	}

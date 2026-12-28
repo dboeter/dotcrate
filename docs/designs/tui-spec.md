@@ -192,7 +192,7 @@ DotCrate's ownership or mutation invariants:
 27. As an operator in the Plan view, I want to filter records by owner
     `shared` or any runtime, by kind `render`, `seed`, or `merge`,
     or by search substring, and see each record's canonical 5-field line
-    alongside its `--explain` attribution and current disk verdict, so that I
+    alongside its attribution and current disk verdict, so that I
     know both what `dotcrate` will do and why.
 28. As an operator in the Check view, I want findings grouped by gate
     `structural`, `junk`, `collision`, `override`, `static`, `injection`,
@@ -659,7 +659,7 @@ verdicts. Both panes reflect the staged draft.
 ```
 
 `Enter` on a record or finding opens the detail full-width. A record shows
-its canonical 5-field line, its `--explain` attribution, renderer, verdict,
+its canonical 5-field line, its attribution, renderer, verdict,
 and the diff; a finding shows the flagged file scrolled to the offending
 line:
 

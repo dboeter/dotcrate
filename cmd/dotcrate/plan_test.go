@@ -8,7 +8,7 @@ import (
 	"github.com/dboeter/dotcrate/internal/plan"
 )
 
-func explainFixture(t *testing.T) (plan.Config, string) {
+func planFixture(t *testing.T) (plan.Config, string) {
 	t.Helper()
 	cfg, home := minimalRepo(t)
 	repo := cfg.RepoRoot
@@ -21,8 +21,24 @@ func explainFixture(t *testing.T) (plan.Config, string) {
 	return cfg, home
 }
 
-func TestPlainPlanIsTheCanonicalSerialization(t *testing.T) {
-	cfg, home := explainFixture(t)
+// planLines is the plan as dotcrate install --dry-run --verbose prints it.
+// Without verbose, each line ends before the tab, as the canonical one does.
+func planLines(cfg plan.Config, home string, verbose bool) ([]string, error) {
+	records, err := validPlan(cfg, home)
+	if err != nil {
+		return nil, err
+	}
+	lines, err := recordLines(cfg, records)
+	for i := range lines {
+		if !verbose {
+			lines[i], _, _ = strings.Cut(lines[i], "\t")
+		}
+	}
+	return lines, err
+}
+
+func TestVerbosePlanStartsWithTheCanonicalSerialization(t *testing.T) {
+	cfg, home := planFixture(t)
 	records, err := plan.Compose(cfg, home)
 	if err != nil {
 		t.Fatal(err)
@@ -44,9 +60,9 @@ func TestPlainPlanIsTheCanonicalSerialization(t *testing.T) {
 // TestPlanGolden pins both serializations byte for byte. The temp home
 // is written as $HOME so the files are stable across runs and machines.
 func TestPlanGolden(t *testing.T) {
-	cfg, home := explainFixture(t)
-	for golden, explain := range map[string]bool{"plan.golden": false, "plan-explain.golden": true} {
-		lines, err := planLines(cfg, home, explain)
+	cfg, home := planFixture(t)
+	for golden, verbose := range map[string]bool{"plan.golden": false, "plan-verbose.golden": true} {
+		lines, err := planLines(cfg, home, verbose)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -59,12 +75,12 @@ func TestPlanGolden(t *testing.T) {
 	}
 }
 
-// agentsFixture extends the explain fixture with agent definitions: an
+// agentsFixture extends planFixture with agent definitions: an
 // own one, and a vendored src-a/alpha that the src-a/alpha override
 // renames along with the skill of the same key.
 func agentsFixture(t *testing.T) (plan.Config, string) {
 	t.Helper()
-	cfg, home := explainFixture(t)
+	cfg, home := planFixture(t)
 	repo := cfg.RepoRoot
 	write(t, filepath.Join(repo, "agents", "reviewer.md"),
 		"---\nname: reviewer\ndescription: own reviewer\n---\n")
@@ -78,8 +94,8 @@ func agentsFixture(t *testing.T) (plan.Config, string) {
 
 func TestPlanAgentsGolden(t *testing.T) {
 	cfg, home := agentsFixture(t)
-	for golden, explain := range map[string]bool{"plan-agents.golden": false, "plan-agents-explain.golden": true} {
-		lines, err := planLines(cfg, home, explain)
+	for golden, verbose := range map[string]bool{"plan-agents.golden": false, "plan-agents-verbose.golden": true} {
+		lines, err := planLines(cfg, home, verbose)
 		if err != nil {
 			t.Fatal(err)
 		}

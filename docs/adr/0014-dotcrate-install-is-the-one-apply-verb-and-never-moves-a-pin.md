@@ -4,6 +4,8 @@ status: accepted
 
 # `dotcrate install` is the one apply verb and never moves a pin
 
+Superseded by [0024](0024-the-dry-run-lists-what-changes-and-verbose-adds-the-plan.md) for what the dry run prints.
+
 [ADR 0001](0001-naming-family.md) kept `dotcrate up` (fetch, lock when the
 lock is absent, check, install) beside a plain `dotcrate install` that ran no
 check, plus `dotcrate fetch` and `dotcrate plan`. Users could not tell which of

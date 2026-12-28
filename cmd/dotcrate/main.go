@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/charmbracelet/x/term"
@@ -49,7 +50,7 @@ var removed = map[string]string{
 	"vet":   "dotcrate review",
 }
 
-const usage = "usage: dotcrate [tui|init [dir]|add [<git-url>|<source>] [--ref R] [--name N] [--pick P,...]|import [<type>/<name>] [--from <runtime>] [--apply <preview>]|update [<source>] [--ref R] [--note <reason>]|history [<source>]|review [<origin>/<name>]|check|install [--dry-run [--explain]]|uninstall|status [--strict|--runtimes]|--version]"
+const usage = "usage: dotcrate [tui|init [dir]|add [<git-url>|<source>] [--ref R] [--name N] [--pick P,...]|import [<type>/<name>] [--from <runtime>] [--apply <preview>]|update [<source>] [--ref R] [--note <reason>]|history [<source>]|review [<origin>/<name>]|check|install [--dry-run [--verbose]]|uninstall|status [--strict|--runtimes]|--version]"
 
 func main() {
 	if len(os.Args) == 2 && os.Args[1] == "--version" { // needs no config
@@ -126,8 +127,10 @@ func route(args []string, interactive bool) (command, string, string, error) {
 		return runtimeStatus, "status", "--runtimes", nil
 	case len(args) == 3 && args[1] == "install" && args[2] == "--dry-run":
 		return withRepoReadLock(dryRunCommand(false)), "install", "--dry-run", nil // applied nothing: next may be install
-	case len(args) == 4 && args[1] == "install" && args[2] == "--dry-run" && args[3] == "--explain":
+	case len(args) == 4 && args[1] == "install" && slices.Contains(args, "--dry-run") && slices.Contains(args, "--verbose"):
 		return withRepoReadLock(dryRunCommand(true)), "install", "--dry-run", nil
+	case len(args) > 2 && args[1] == "install" && slices.Contains(args, "--explain"):
+		return nil, "", "", errors.New("install --explain is gone: use dotcrate install --dry-run --verbose")
 	}
 	return nil, "", "", nil
 }
@@ -182,12 +185,12 @@ func initCommand(cfg plan.Config, home string) error {
 	return nil
 }
 
-// dryRunCommand is dotcrate install --dry-run: it prints the plan install
-// would apply on stdout, and fetches and writes
-// nothing. On stderr it says what install would do first (fetch) or
-// why it would refuse, and it fails when install would refuse, or when
-// the plan cannot be read until that fetch has run.
-func dryRunCommand(explain bool) command {
+// dryRunCommand is dotcrate install --dry-run: it lists what install would
+// change on stdout, and fetches and writes nothing (ADR 0024). verbose
+// prints the whole plan before that. On stderr it says what install would
+// do first (fetch) or why it would refuse, and it fails when install would
+// refuse, or when the plan cannot be read until that fetch has run.
+func dryRunCommand(verbose bool) command {
 	return func(cfg plan.Config, home string) error {
 		// what install would fetch comes first: the plan may read a
 		// component only that fetch brings
@@ -209,7 +212,7 @@ func dryRunCommand(explain bool) command {
 			}
 		}
 		for _, name := range stale {
-			fmt.Fprintf(os.Stderr, "note: upstream/%s is out of sync with %s; install fetches it first, and this plan reads it as it is now\n", textfmt.EscapeLine(name), manifest.LockName)
+			fmt.Fprintf(os.Stderr, "note: upstream/%s is out of sync with %s; install fetches it first, and this dry run reads it as it is now\n", textfmt.EscapeLine(name), manifest.LockName)
 		}
 		records, err := validPlan(cfg, home)
 		if err != nil && len(stale) > 0 {
@@ -218,14 +221,16 @@ func dryRunCommand(explain bool) command {
 		if err != nil {
 			return err
 		}
-		lines, err := recordLines(cfg, records, explain)
-		if err != nil {
-			return err
+		if verbose {
+			lines, err := recordLines(cfg, records)
+			if err != nil {
+				return err
+			}
+			for _, l := range lines {
+				fmt.Println(l)
+			}
 		}
-		for _, l := range lines {
-			fmt.Println(l)
-		}
-		unmergeable, err := printKeyChanges(cfg, home, records)
+		keys, unmergeable, err := keyLines(cfg, home, records)
 		if err != nil {
 			return err
 		}
@@ -233,8 +238,15 @@ func dryRunCommand(explain bool) command {
 		if err != nil {
 			return err
 		}
-		printFileChanges(changes, home)
-		printTakenOver(changes, home)
+		verdicts, _ := core.Status(cfg, home, records) // changes has a refusal for what this cannot read
+		lines := slices.Concat(fileLines(changes), keys, takenOverLines(changes, home), goneLines(verdicts))
+		if len(lines) == 0 && len(stale) == 0 && noLock == nil { // else more can change than this shows
+			lines = []string{"no changes"}
+		}
+		if verbose && len(records) > 0 && len(lines) > 0 {
+			fmt.Println()
+		}
+		printLines(lines)
 		if noLock != nil {
 			return noLock
 		}
@@ -265,103 +277,129 @@ func dryRunCommand(explain bool) command {
 	}
 }
 
-// printKeyChanges prints, after the plan, each owned settings path
-// install would change, one line each, indented under the destination:
-// "+ path = new", "~ path = old -> new", "- path (was old)", "- path
-// (a parent dotcrate created, left empty)", or "! path left in place
-// (edited)", or "= path taken over as it is". A destination install cannot merge
-// gets "! cannot merge: reason"; for a planned one the first such reason
-// comes back, since install refuses it.
-func printKeyChanges(cfg plan.Config, home string, records []plan.Record) (refused, err error) {
-	dests, err := core.MergeChanges(cfg, home, records)
-	if err != nil {
-		return nil, err
-	}
-	for _, d := range dests {
-		head := "settings " + d.Destination
-		if !d.Planned {
-			head += " (no longer planned: install removes its owned keys)"
-		}
-		fmt.Println(textfmt.EscapeLine(head))
-		if d.Err != nil {
-			fmt.Println("  ! cannot merge: " + textfmt.EscapeLine(d.Err.Error()))
-			if d.Planned && refused == nil {
-				refused = d.Err
-			}
-			continue
-		}
-		for _, c := range d.Changes {
-			fmt.Println("  " + textfmt.EscapeLine(keyChangeLine(c)))
-		}
-	}
-	return refused, nil
-}
-
-// printFileChanges prints, after the settings, the existing files that
-// install replaces ("~"), removes ("-") or leaves behind ("!"). A line of
-// the plan does not say that its file exists, and a file to remove has no
-// line there. Dotcrate's own files change with every selection, so they are
-// left out, but for one that somebody edited: install reports it.
-func printFileChanges(changes []core.Change, home string) {
-	own := core.StateDir(home) + string(filepath.Separator)
-	var lines []string
+// fileLines lists each file that install creates ("+"), replaces ("~"),
+// removes ("-") or leaves behind ("!"), and each thing in the way that
+// stops it ("!").
+func fileLines(changes []core.Change) []string {
+	lines := []string{"files"}
 	for _, c := range changes {
-		if strings.HasPrefix(c.Destination, own) && !c.LocalEdit {
-			continue
-		}
-		if l := fileChangeLine(c); l != "" {
+		// one linked directory stops every file below it: name it once
+		if l := fileLine(c); l != "" && !slices.Contains(lines, "  "+l) {
 			lines = append(lines, "  "+l)
 		}
 	}
-	if len(lines) > 0 {
-		printLines(append([]string{"changes to existing files"}, lines...))
+	if len(lines) == 1 {
+		return nil
 	}
+	return lines
 }
 
-// fileChangeLine is empty for a change that printFileChanges leaves to
-// another part of the dry run, or that touches no existing file.
-func fileChangeLine(c core.Change) string {
+// fileLine is empty for a file that stays as it is, and for a change that
+// keyLines or takenOverLines shows.
+func fileLine(c core.Change) string {
 	if c.Merge {
 		return ""
 	}
+	note := ""
+	if c.Owner == "shared" { // the plan has one record that serves no runtime
+		note = " (dotcrate's own list of your skills)"
+	}
 	switch c.Action {
+	case core.ActionCreate:
+		return "+ " + c.Destination + note
 	case core.ActionReplaceLink:
 		return "~ " + c.Destination + " (replaces a link to " + c.Target + ", which does not exist)"
 	case core.ActionReplace:
 		switch {
 		case c.Link != "":
-			return "~ " + c.Destination + " (replaces a link to " + c.Target + ", which stays unchanged)"
+			note = " (replaces a link to " + c.Target + ", which stays unchanged)"
 		case c.LocalEdit && c.Managed:
-			return "~ " + c.Destination + " (overwrites a local edit, after a backup)"
+			note = " (overwrites a local edit, after a backup)"
 		case c.LocalEdit:
-			return "~ " + c.Destination + " (overwrites a file dotcrate has no record of placing, after a backup)"
+			note = " (overwrites a file dotcrate has no record of placing, after a backup)"
 		}
-		return "~ " + c.Destination
+		return "~ " + c.Destination + note
 	case core.ActionDelete:
 		return "- " + c.Destination
 	case core.ActionRetire:
 		return "- " + c.Destination + " (after a backup: " + c.Reason + ")"
 	case core.ActionRelease, core.ActionReleaseOther:
 		return "! " + c.Destination + " left in place (" + c.Reason + ")"
+	case core.ActionRefuse:
+		if c.Link != "" {
+			return "! " + c.Link + " stops the install: it is a link to " + c.Target + "; replace it with a real directory first"
+		}
+		return "! " + c.Destination + " stops the install: " + c.Reason
 	}
 	return ""
 }
 
-// printTakenOver prints, after the settings, the files that hold the
-// planned content already and that install starts to manage. No line of
-// the plan shows that, and an uninstall then removes them.
-func printTakenOver(changes []core.Change, home string) {
-	head := "files taken over as they are (install writes nothing; uninstall then removes them)"
-	for _, c := range changes {
-		if !c.Adopts || c.Merge || strings.HasPrefix(c.Destination, core.StateDir(home)+string(filepath.Separator)) {
+// keyLines lists, per settings file, each owned path install would change,
+// one line each, indented under the file:
+// "+ path = new", "~ path = old -> new", "- path (was old)", "- path
+// (a parent dotcrate created, left empty)", or "! path left in place
+// (edited)", or "= path taken over as it is". A destination install cannot merge
+// gets "! cannot merge: reason"; for a planned one the first such reason
+// comes back, since install refuses it.
+func keyLines(cfg plan.Config, home string, records []plan.Record) (lines []string, refused, err error) {
+	dests, err := core.MergeChanges(cfg, home, records)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, d := range dests {
+		head := "settings " + d.Destination
+		if !d.Planned {
+			head += " (no longer planned: install removes its owned keys)"
+		}
+		lines = append(lines, head)
+		if d.Err != nil {
+			lines = append(lines, "  ! cannot merge: "+d.Err.Error())
+			if d.Planned && refused == nil {
+				refused = d.Err
+			}
 			continue
 		}
-		if head != "" {
-			fmt.Println(head)
-			head = ""
+		for _, c := range d.Changes {
+			lines = append(lines, "  "+keyChangeLine(c))
 		}
-		fmt.Println("  = " + textfmt.EscapeLine(c.Destination))
 	}
+	return lines, refused, nil
+}
+
+// takenOverLines lists the files that hold the planned content already and
+// that install starts to manage: an uninstall then removes them. It leaves
+// out dotcrate's own.
+func takenOverLines(changes []core.Change, home string) []string {
+	lines := []string{"files taken over as they are (install writes nothing; uninstall then removes them)"}
+	for _, c := range changes {
+		if c.Adopts && !c.Merge && !strings.HasPrefix(c.Destination, core.StateDir(home)+string(filepath.Separator)) {
+			lines = append(lines, "  = "+c.Destination)
+		}
+	}
+	if len(lines) == 1 {
+		return nil
+	}
+	return lines
+}
+
+// goneLines lists each file and settings key that the plan dropped and that
+// is already gone. Status reports it as STALE until install drops the record.
+func goneLines(verdicts []core.Verdict) []string {
+	lines := []string{"already gone (install only drops dotcrate's record of it)"}
+	for _, v := range verdicts {
+		if v.Code != core.StatusStale || v.Action != core.ActionNone {
+			continue
+		}
+		line := "  - " + v.Destination
+		if v.Key != "" {
+			line += "#" + v.Key
+		}
+		lines = append(lines, line)
+	}
+	if len(lines) == 1 {
+		return nil
+	}
+	return lines
 }
 
 func keyChangeLine(c core.KeyChange) string {
@@ -385,17 +423,6 @@ func keyChangeLine(c core.KeyChange) string {
 	}
 }
 
-// planLines returns the canonical serialization, one line per record.
-// With explain, records that carry attribution get it, and the reason
-// for the selection, appended after a tab and "#", so the canonical prefix stays intact.
-func planLines(cfg plan.Config, home string, explain bool) ([]string, error) {
-	records, err := validPlan(cfg, home)
-	if err != nil {
-		return nil, err
-	}
-	return recordLines(cfg, records, explain)
-}
-
 // validPlan composes the plan and validates it, as install would.
 func validPlan(cfg plan.Config, home string) ([]plan.Record, error) {
 	records, err := plan.Compose(cfg, home)
@@ -405,25 +432,27 @@ func validPlan(cfg plan.Config, home string) ([]plan.Record, error) {
 	return records, core.ValidateInstall(cfg, home, records)
 }
 
-// recordLines serializes records. With explain, a component's record says
-// where it comes from and why install.yml selects it: by all, by a list
-// that names it, or by a preset. That reason stays out of the record, so
-// a preset and the same list written out have one plan (ADR 0022).
-func recordLines(cfg plan.Config, records []plan.Record, explain bool) ([]string, error) {
+// recordLines is the plan as --verbose prints it: the canonical line of
+// each record and, for a component's, a tab and "#" with where it comes from
+// and why install.yml selects it: by all, by a list that names it, or by a
+// preset. That reason stays out of the record, so a preset and the same
+// list written out have one plan (ADR 0022). The lines are escaped, but for
+// that tab: a component chooses the names in them.
+func recordLines(cfg plan.Config, records []plan.Record) ([]string, error) {
 	inst, err := cfg.LoadInstall()
 	if err != nil {
 		return nil, err
 	}
 	lines := make([]string, len(records))
 	for i, r := range records {
-		lines[i] = r.Line()
-		if a := r.From; explain && a != (plan.Attribution{}) {
-			lines[i] += "\t# " + a.Origin + "/" + a.Component
+		lines[i] = textfmt.EscapeLine(r.Line())
+		if a := r.From; a != (plan.Attribution{}) {
+			why := a.Origin + "/" + a.Component
 			if a.Installed != a.Component {
-				lines[i] += ", override renames to " + a.Installed
+				why += ", override renames to " + a.Installed
 			}
 			l, _ := inst.Runtimes[r.Owner].List(a.Type)
-			lines[i] += ", selected by " + l.Why()
+			lines[i] += "\t# " + textfmt.EscapeLine(why+", selected by "+l.Why())
 		}
 	}
 	return lines, nil

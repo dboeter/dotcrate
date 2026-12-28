@@ -3,8 +3,8 @@
 ## Summary
 
 Planning turns the repository into one ordered list of operation
-records: the plan. Nothing is mutated while planning. `dotcrate install --dry-run` prints
-the plan, `dotcrate check` validates it, and install, uninstall, and status
+records: the plan. Nothing is mutated while planning. `dotcrate install --dry-run` lists
+what the plan would change, `dotcrate check` validates it, and install, uninstall, and status
 each compose it afresh and hand it to [core](core.md).
 
 ```mermaid
@@ -119,7 +119,7 @@ preset's list and keeps the name in `IncludeList.Preset`
 approval gate, status and prune see an ordinary list, so a preset and the
 same list written out give the same result
 (`TestAPresetEqualsItsExplicitList`). The name is not in a plan record.
-`dotcrate install --dry-run --explain` reads it from the manifest and ends
+`dotcrate install --dry-run --verbose` reads it from the manifest and ends
 each component's line with `selected by all`, `selected by list` or
 `selected by preset:<name>`.
 
@@ -132,7 +132,7 @@ names the preset.
 ### Records
 
 A record is one desired filesystem operation. Its canonical
-serialization is the pipe-delimited line that `dotcrate install --dry-run` prints and that
+serialization is the pipe-delimited line that `dotcrate install --dry-run --verbose` prints and that
 golden tests diff:
 
 ```text
@@ -148,7 +148,7 @@ render|claude|/repo/skills/tdd/SKILL.md|/home/u/.claude/skills/tdd/SKILL.md|mana
 
 The owner is `shared` or a runtime ID. A record also carries fields
 outside the line: the renderer name, and an attribution (origin, shipped
-name, installed name) that only `dotcrate install --dry-run --explain` prints. Core
+name, installed name) that only `dotcrate install --dry-run --verbose` prints. Core
 ignores the attribution.
 
 ### Adapters
@@ -415,12 +415,12 @@ not by planning.
 
 ## Further exploration
 
-- `dotcrate install --dry-run`, with and without `--explain`, on a config.
+- `dotcrate install --dry-run`, with and without `--verbose`, on a config.
 - `internal/plan/plan.go`: `Record`, `RegisterPlanner`, `Compose`.
 - `internal/components/components.go`: `Discover`, `Resolve`, `Select`.
 - `internal/adapters/adapters.go`: `planTypes`, `renderSkillName`.
 - `internal/adapters/*_test.go`: exact normalized records for `all`,
   include lists, `exclude`, agent definitions, and override renames,
   against a fixed repo and a fake `HOME`.
-- `cmd/dotcrate/plan_test.go`: plan and `--explain` goldens, with and without
+- `cmd/dotcrate/plan_test.go`: plan and `--verbose` goldens, with and without
   agent definitions.

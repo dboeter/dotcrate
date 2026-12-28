@@ -48,7 +48,7 @@ func TestNextFor(t *testing.T) {
 // route hands the dry run's flag on as arg, so the next-step line can
 // still name dotcrate install after it.
 func TestDryRunCanSuggestInstall(t *testing.T) {
-	for _, args := range [][]string{{"dotcrate", "install", "--dry-run"}, {"dotcrate", "install", "--dry-run", "--explain"}} {
+	for _, args := range [][]string{{"dotcrate", "install", "--dry-run"}, {"dotcrate", "install", "--dry-run", "--verbose"}} {
 		_, verb, arg, _ := route(args, false)
 		if verb != "install" || arg == "" {
 			t.Errorf("route(%q) = verb %q, arg %q: nextFor would hide dotcrate install", args, verb, arg)
