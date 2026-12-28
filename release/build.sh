@@ -16,9 +16,9 @@ mtime="@$(git log -1 --format=%ct)"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-for platform in linux/amd64 windows/amd64; do
+for platform in linux/amd64 darwin/arm64 darwin/amd64 windows/amd64; do
   os=${platform%/*} arch=${platform#*/}
-  name="dotcrate_${tag}_${os}_${arch}"
+  name="dotcrate_${tag}_${os/darwin/macos}_${arch}"
   dir="$work/$name"
   mkdir "$dir"
   GOOS=$os GOARCH=$arch go build -buildvcs=true -trimpath -ldflags='-s -w' \
@@ -44,4 +44,4 @@ for platform in linux/amd64 windows/amd64; do
 done
 
 cd "$out"
-sha256sum "dotcrate_${tag}_linux_amd64.tar.gz" "dotcrate_${tag}_windows_amd64.zip" | tee SHA256SUMS
+sha256sum "dotcrate_${tag}_"* | tee SHA256SUMS

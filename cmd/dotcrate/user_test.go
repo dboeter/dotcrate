@@ -40,7 +40,7 @@ func asUser(t *testing.T, home string) func(args ...string) (string, error) {
 	t.Helper()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("XDG_CONFIG_HOME", "") // so ~/.config
 	t.Setenv("AppData", filepath.Join(home, ".config"))
 	t.Setenv("DOTCRATE_CONFIG", "")
 	t.Setenv("PATH", t.TempDir()) // no git or vendir
@@ -70,13 +70,6 @@ func mustBeClean(t *testing.T, run func(...string) (string, error)) {
 	}
 }
 
-// configDirIn reports whether os.UserConfigDir follows the environment
-// asUser sets; on macOS it does not need to.
-func configDirIn(home string) bool {
-	dir, err := os.UserConfigDir()
-	return err == nil && dir == filepath.Join(home, ".config")
-}
-
 // helloConfig writes a config with one skill to dir.
 func helloConfig(t *testing.T, dir string) {
 	t.Helper()
@@ -92,12 +85,8 @@ func TestFreshInstallThenASecondChangesNothing(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(home, ".claude"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	cfgDir, err := os.UserConfigDir()
-	if err != nil {
-		t.Fatal(err)
-	}
 	mustRun(t, run, "init")
-	write(t, filepath.Join(cfgDir, "dotcrate", "skills", "hello", "SKILL.md"), "---\nname: hello\ndescription: Says hello.\n---\n\nSay hello.\n")
+	write(t, filepath.Join(home, ".config", "dotcrate", "skills", "hello", "SKILL.md"), "---\nname: hello\ndescription: Says hello.\n---\n\nSay hello.\n")
 	mustRun(t, run, "install")
 	mustBeClean(t, run)
 	before := homeFiles(t, home)
@@ -126,9 +115,6 @@ func TestInstallFindsTheConfig(t *testing.T) {
 				}
 				t.Chdir(dir)
 			default:
-				if !configDirIn(home) {
-					return // macOS fixes the config directory
-				}
 				dir = filepath.Join(home, ".config", "dotcrate")
 			}
 			helloConfig(t, dir)

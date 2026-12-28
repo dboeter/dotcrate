@@ -236,7 +236,7 @@ DotCrate's ownership or mutation invariants:
   `usage: dotcrate [tui|init [dir]|fetch|lock|check|plan [--explain]|install|uninstall|status|up]`.
 - The TUI runs against the config directory every verb resolves
   (`$DOTCRATE_CONFIG`, else the current directory when it holds a manifest,
-  else `os.UserConfigDir()/dotcrate`; ADR 0005), so bare `dotcrate` opens the same
+  else the default directory; ADR 0005 and 0025), so bare `dotcrate` opens the same
   config from any directory. With no config found it prints the
   `dotcrate init` hint and exits 1 instead of opening.
 

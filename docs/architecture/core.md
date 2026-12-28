@@ -393,7 +393,7 @@ step.
   them.
 - **`INVALID` settings file, or install refuses with "is a symlink"**:
   replace the link with a regular copy
-  (`cp --remove-destination "$(readlink -f F)" F`), stop whatever
+  (`cp "$(readlink -f F)" F.tmp && mv F.tmp F`), stop whatever
   managed the link from managing it, then install. `install.yml` is
   shared through git but the link is per machine, so do this on each
   machine before the commit adding `settings:` reaches it. Owned values equal
@@ -416,7 +416,7 @@ step.
      (`CLAUDE.md`) needs nothing: install replaces the link with a
      regular file and takes a backup. A linked settings file is copied
      in place, from its directory: `F=settings.json; cp
-     --remove-destination "$(readlink -f $F)" $F` (the `INVALID` settings
+     "$(readlink -f $F)" $F.tmp && mv $F.tmp $F` (the `INVALID` settings
      item above). A linked directory is replaced by hand, from
      its parent: `D=agents; cp -R "$(readlink -f $D)" $D.tmp && rm $D &&
      mv $D.tmp $D`. The copied files stay; dotcrate places its own beside

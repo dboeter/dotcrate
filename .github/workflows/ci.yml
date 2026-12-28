@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -32,11 +32,12 @@ jobs:
         shell: bash
         run: |
           url=https://github.com/carvel-dev/vendir/releases/download/v0.47.0
-          name=vendir-linux-amd64 exe=vendir
+          name=vendir-linux-amd64 exe=vendir sum=sha256sum
           if [ "$RUNNER_OS" = Windows ]; then name=vendir-windows-amd64.exe exe=vendir.exe; fi
+          if [ "$RUNNER_OS" = macOS ]; then name=vendir-darwin-arm64 sum='shasum -a 256'; fi
           mkdir "$RUNNER_TEMP/vendir" && cd "$RUNNER_TEMP/vendir"
           curl -fsSL --retry 3 --remote-name-all "$url/$name" "$url/checksums.txt"
-          sha256sum --check --ignore-missing checksums.txt
+          $sum --check --ignore-missing checksums.txt
           install -m 755 "$name" "$exe"
           ./"$exe" version
           if [ "$RUNNER_OS" = Windows ]; then cygpath -w "$PWD"; else pwd; fi >>"$GITHUB_PATH"
@@ -47,7 +48,7 @@ jobs:
         run: |
           # the tests make thousands of small files; drive C is twice as slow
           if [ "$RUNNER_OS" = Windows ]; then TMP=$(cygpath -w "$RUNNER_TEMP"); export TMP TEMP="$TMP"; fi
-          go test -v ./... >"$RUNNER_TEMP/test.log" 2>&1 || { grep -v -- '^ *--- \(PASS\|SKIP\)\|^=== ' "$RUNNER_TEMP/test.log"; exit 1; }
+          go test -v ./... >"$RUNNER_TEMP/test.log" 2>&1 || { grep -vE -- '^ *--- (PASS|SKIP)|^=== ' "$RUNNER_TEMP/test.log"; exit 1; }
           grep -E '^(ok|FAIL)' "$RUNNER_TEMP/test.log"
           if grep -E '_test\.go:[0-9]+: (git|vendir|sh) not on PATH' "$RUNNER_TEMP/test.log"; then exit 1; fi
       # dotcrate against a fresh config, into the runner's throwaway HOME. The

@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://github.com/dboeter/dotcrate/actions/workflows/ci.yml"><img src="https://github.com/dboeter/dotcrate/actions/workflows/ci.yml/badge.svg?branch=main" alt="ci"></a>
   <a href="go.mod"><img src="https://img.shields.io/badge/go-1.27-00ADD8?logo=go&logoColor=white" alt="Go 1.27"></a>
-  <img src="https://img.shields.io/badge/platforms-linux%20%7C%20windows-2b5d80" alt="platforms: linux | windows">
+  <img src="https://img.shields.io/badge/platforms-linux%20%7C%20macos%20%7C%20windows-2b5d80" alt="platforms: linux | macos | windows">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-3b7d4f" alt="license: MIT"></a>
   <a href=".golangci.yml"><img src="https://img.shields.io/badge/lint-golangci--lint-1f6feb" alt="lint: golangci-lint"></a>
   <a href="https://carvel.dev/vendir/"><img src="https://img.shields.io/badge/vendored%20with-vendir-ff7a1a" alt="vendored with vendir"></a>
@@ -54,19 +54,19 @@ skill, see what would change, install it into two runtimes and remove it
 again, all in a directory that you throw away.
 
 To use it for real, [download a release](docs/guide.md#release-archives) for
-Linux or Windows, or build it with [Go](https://go.dev/dl/):
+Linux, macOS or Windows, or build it with [Go](https://go.dev/dl/):
 `go install github.com/dboeter/dotcrate/cmd/dotcrate@latest`. To borrow from
 other repositories you also need git and
 [vendir](https://github.com/carvel-dev/vendir/releases).
 
-```sh
-dotcrate init                        # creates your config in ~/.config/dotcrate
-dotcrate add <git-url>               # see what a repository offers
-dotcrate add <git-url> --pick <path> # take the pieces you want
-dotcrate review                      # read each new piece and approve it
-dotcrate install                     # install everything into your runtimes
-dotcrate status                      # prints nothing when all is in place
-```
+| Command | What it does |
+| --- | --- |
+| `dotcrate init` | creates your config in `~/.config/dotcrate` |
+| `dotcrate add <git-url>` | shows what a repository offers |
+| `dotcrate add <git-url> --pick <path>` | takes the pieces you want |
+| `dotcrate review` | shows each new piece, for you to read and approve |
+| `dotcrate install` | installs everything into your runtimes |
+| `dotcrate status` | prints nothing when all is in place |
 
 Write your own skills in `skills/<name>/SKILL.md` and they install the
 same way. Do your runtimes hold skills already? `dotcrate import` shows
@@ -89,11 +89,12 @@ skills and configs live in your own config directory, never here.
 
 ```sh
 git clone https://github.com/dboeter/dotcrate && cd dotcrate
-git config core.hooksPath githooks  # lint and tests before each commit
+git config core.hooksPath githooks
 golangci-lint run
 go test ./...
 ```
 
+The `git config` line makes git run the linter and the tests before each commit.
 You need Go 1.27 and [golangci-lint](https://golangci-lint.run/). Node
 (see `web/.nvmrc`) is only needed when you change the browser interface
 in `web/`. Run the checks that "Developing the page" in

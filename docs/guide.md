@@ -14,9 +14,12 @@ plain directory of your own, not a clone of this repo.
 
 ```sh
 go install github.com/dboeter/dotcrate/cmd/dotcrate@latest
-dotcrate init   # writes ~/.config/dotcrate: empty skills/, agents/ and hooks/, sources.yml, install.yml
-dotcrate install  # installs nothing yet: the config is empty
+dotcrate init
+dotcrate install
 ```
+
+`init` writes `~/.config/dotcrate`: empty `skills/`, `agents/` and `hooks/`,
+`sources.yml` and `install.yml`. This first `install` places no component yet.
 
 `install.yml` targets the runtimes `dotcrate init` found in your home
 directory; the others are listed as comments. Add a skill of your own as
@@ -36,7 +39,8 @@ that directory or set `DOTCRATE_CONFIG=<dir>`.
 
 Which config a command uses: `$DOTCRATE_CONFIG` if set, else the current
 directory if it holds an `install.yml` or `sources.yml`, else
-`~/.config/dotcrate` (`os.UserConfigDir()`, so `%AppData%\dotcrate` on Windows).
+`~/.config/dotcrate`. On Windows that last one is `%AppData%\dotcrate`; on Linux
+and macOS it is `$XDG_CONFIG_HOME/dotcrate` if you set that variable.
 This repo holds only the tool: no `install.yml`, so running `dotcrate`
 inside a clone uses `~/.config/dotcrate`. Personal components never go in
 the repo. The maintainer keeps theirs in a separate, private repository.
@@ -56,15 +60,23 @@ settings file is one. To move over:
    only `SKILL.md`.
 2. Remove it from the other installer's list, so that its next run does not link
    it again.
-3. Replace the link by a real copy. With GNU `mv` 9.5 or newer this is one step,
-   so an open session never misses a file:
+3. Replace the link by a real copy. Make the copy on the same disk first. With
+   GNU `mv` 9.5 or newer the swap is one step, so an open session never misses a
+   file:
 
    ```sh
-   cp -a ~/.config/dotcrate/skills/<name> ~/<name>.new   # on the same disk
+   cp -a ~/.config/dotcrate/skills/<name> ~/<name>.new
    mv --exchange -T ~/<name>.new ~/.claude/skills/<name>
    ```
 
-   `~/<name>.new` is now the old link. Keep it as the way back.
+   `~/<name>.new` is now the old link. Keep it as the way back. Without that
+   `mv`, as on macOS, the swap takes two steps, and `~/<name>.old` is the link:
+
+   ```sh
+   mv ~/.claude/skills/<name> ~/<name>.old
+   mv ~/<name>.new ~/.claude/skills/<name>
+   ```
+
 4. Run `dotcrate install --dry-run`, then `dotcrate install`. Equal files are
    taken over without a write, and others are backed up first. The dry run names
    both.
@@ -86,12 +98,13 @@ settings files.
 ### Importing a component
 
 `dotcrate import` brings skills, agent definitions and hook components that
-already stand in a runtime's directory into your config, one at a time. Only the
-last of these commands writes, and it writes only to the config:
+already stand in a runtime's directory into your config, one at a time. The first
+of these commands lists what is there and what differs, and the second shows a
+preview. Only the last one writes, and it writes only to the config:
 
 ```sh
-dotcrate import                              # what is there, and what differs
-dotcrate import skills/<name> --from claude  # a preview; writes nothing
+dotcrate import
+dotcrate import skills/<name> --from claude
 dotcrate import skills/<name> --from claude --apply <ID from the preview>
 ```
 
@@ -162,8 +175,10 @@ write it.
 
 ## Release archives
 
-A release holds `dotcrate` and `dotcrate-ui` as ready programs for 64-bit Intel
-and AMD computers, so you need neither Go nor Node. New to DotCrate? The
+A release holds `dotcrate` and `dotcrate-ui` as ready programs, so you need
+neither Go nor Node. There is an archive for Linux and one for Windows, both for
+64-bit Intel and AMD computers. For macOS 13 and newer there are two: `arm64` for
+Apple silicon and `amd64` for Intel. New to DotCrate? The
 [walkthrough](walkthrough.md) tries it in a throwaway directory first. The
 archive also holds DotCrate's licence, `LICENSE`, and the licences of the
 software and fonts inside the programs, `THIRD_PARTY_NOTICES`.
@@ -188,6 +203,25 @@ mkdir -p ~/.local/bin
 tar -xzf "dotcrate_${tag}_linux_amd64.tar.gz" -C ~/.local/bin dotcrate dotcrate-ui
 install -m 755 vendir-linux-amd64 ~/.local/bin/vendir
 ```
+
+On macOS, in the directory with the downloads. The last line adds `~/.local/bin`
+to your `PATH`; leave it out if that directory is there already. Open a new
+terminal after it:
+
+```bash
+tag=v0.3.0
+arch=amd64; if [ "$(uname -m)" = arm64 ]; then arch=arm64; fi
+mkdir -p ~/.local/bin
+tar -xzf "dotcrate_${tag}_macos_${arch}.tar.gz" -C ~/.local/bin dotcrate dotcrate-ui
+install -m 755 "vendir-darwin-${arch}" ~/.local/bin/vendir
+echo 'export PATH="$HOME/.local/bin:$PATH"' >>~/.zprofile
+```
+
+The programs are not signed by Apple. macOS lets you start them when you
+downloaded them with `curl`, as the walkthrough does. A browser marks a download,
+and macOS then refuses to start the program. If that happens, compare the
+checksum of the download first, then remove the mark:
+`xattr -d com.apple.quarantine <program>`.
 
 On Windows, in PowerShell. The last two lines add the directory to your `PATH` if
 it is not there yet; open a new window after them:
@@ -360,10 +394,11 @@ takes and by which rule, and is the place to give one a
 
 ```sh
 go install github.com/dboeter/dotcrate/cmd/dotcrate-ui@latest
-dotcrate-ui            # opens the launch URL in your browser
-dotcrate-ui --no-open  # prints it only
-dotcrate-ui --version  # prints the version, as dotcrate --version does
+dotcrate-ui
 ```
+
+It opens the launch URL in your browser; with `--no-open` it only prints the URL.
+`dotcrate-ui --version` prints the version, as `dotcrate --version` does.
 
 It finds the config as `dotcrate` does and serves it on 127.0.0.1 on a
 random port. The launch URL works once, for 60 seconds; press Enter in
@@ -632,15 +667,14 @@ codex:
 
 ## Platforms
 
-Linux and Windows, both tested in CI. macOS shares the unix code paths
-but is untested. Only the verbs that reach a remote need anything on
-the PATH. `dotcrate add` with a URL or source name needs `git` to browse;
+Linux, macOS and Windows. CI runs the tests on all three, on macOS only with
+Apple silicon. Only the verbs that reach a remote need anything on the PATH. `dotcrate add` with a URL or source name needs `git` to browse;
 `dotcrate add --pick`, `dotcrate update`, and `dotcrate install` when it has to fetch,
 need [vendir](https://github.com/carvel-dev/vendir/releases),
 which fetches with `git`. On Windows vendir is `vendir-windows-amd64.exe` saved as
 `vendir.exe`.
 
-A config works on both systems: `dotcrate.lock` and the borrowed files have
+A config works on every system: `dotcrate.lock` and the borrowed files have
 the same bytes on each. Version 0.1.0 did not do this on Windows. It could not
 update one source by name there, add a source from a nested directory, fetch
 during `dotcrate install`, or check for updates in `dotcrate-ui`, and it wrote

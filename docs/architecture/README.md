@@ -85,14 +85,17 @@ flowchart LR
 
 Every verb runs against one config directory: `$DOTCRATE_CONFIG`, else the
 current directory when it holds `install.yml` or `sources.yml`, else
-`os.UserConfigDir()/dotcrate`; a verb fails when none of those is a config.
+the default directory; a verb fails when none of those is a config. The default
+is `%AppData%\dotcrate` on Windows. On Linux and on a Mac it is
+`$XDG_CONFIG_HOME/dotcrate` if that variable is set, else `~/.config/dotcrate`
+([ADR 0025](../adr/0025-the-default-config-directory-on-a-mac-is-the-one-of-linux.md)).
 `internal/configdir` holds that resolution, so that `dotcrate` and `dotcrate-ui`
 find the same directory (another binary cannot import `cmd/dotcrate`'s
 `package main`). `cmd/dotcrate` calls it once and passes the result
 in as `plan.Config.RepoRoot`.
 
 `dotcrate init [dir]` sits before the pipeline. It targets `dir`, else
-`$DOTCRATE_CONFIG`, else `os.UserConfigDir()/dotcrate`, never the current
+`$DOTCRATE_CONFIG`, else the default directory, never the current
 directory implicitly, and creates it. It writes the smallest config
 `dotcrate install` accepts: empty `skills/`, `agents/` and `hooks/`, a `sources.yml` with only a
 commented example source, and an `install.yml` that targets each runtime
@@ -162,8 +165,8 @@ facade `Save` of manifest edits the operator staged, and a facade
 A facade `Restore` writes a backup generation back to its runtime
 destination through core, never into the config.
 
-CI (`.github/workflows/ci.yml`, ubuntu and windows) runs lint and
-`go test` with a real vendir, so borrowing and updating run on both, then `dotcrate check`, `dotcrate install`, `dotcrate status --strict`
+CI (`.github/workflows/ci.yml`, ubuntu, macos and windows) runs lint and
+`go test` with a real vendir, so borrowing and updating run on each, then `dotcrate check`, `dotcrate install`, `dotcrate status --strict`
 (which fails unless the install is clean), and `dotcrate uninstall` against a config that `dotcrate init`
 writes, with one own skill. Nothing is vendored, so install fetches
 nothing and needs neither vendir nor the network.
@@ -483,8 +486,10 @@ assertion, its marker, and this row together.
 - **No scheduled update job.** Upstream bumps are manual. A job that
   opens update PRs is worth building once more than a handful of
   upstreams change regularly.
-- **Platforms.** Linux and Windows run in CI. macOS shares the unix code
-  paths but is untested.
+- **Platforms.** The tests run on macOS with Apple silicon only; for an Intel
+  Mac the release workflow just starts the programs. They carry no Apple
+  signature, so macOS stops them after a download with a browser
+  ([guide](../guide.md#install-a-release)).
 
 ## Evidence for the cutover
 

@@ -19,9 +19,6 @@ func TestHandoverRunbook(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("symlinks and the runbook's shell commands")
 	}
-	if out, err := exec.Command("cp", "--remove-destination", "--version").CombinedOutput(); err != nil {
-		t.Skipf("the runbook's cp --remove-destination needs GNU cp: %s", out)
-	}
 	cfg, home := fixture(t, "runtimes:\n  claude:\n    agents: [helper]\n    instructions: instructions/claude.md\n    settings: settings/claude.json\n")
 	repo := cfg.RepoRoot
 	write(t, filepath.Join(repo, "agents", "helper.md"), "---\nname: helper\ndescription: d\n---\nmine\n")
@@ -68,7 +65,7 @@ func TestHandoverRunbook(t *testing.T) {
 	}
 	// the runbook's commands, verbatim but for the placeholder
 	sh(`D=agents; cp -R "$(readlink -f $D)" $D.tmp && rm $D && mv $D.tmp $D`)
-	sh(`F=settings.json; cp --remove-destination "$(readlink -f $F)" $F`)
+	sh(`F=settings.json; cp "$(readlink -f $F)" $F.tmp && mv $F.tmp $F`)
 	if err := installErr(); err != nil {
 		t.Fatalf("install after the handover: %v", err)
 	}
