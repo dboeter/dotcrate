@@ -799,7 +799,9 @@ func (m *Model) logView(w, h int) []string {
 		for _, f := range m.report.Findings {
 			lines = append(lines, m.findingLine(f, w))
 		}
-		lines = append(lines, m.report.Lines...)
+		for _, l := range m.report.Lines {
+			lines = append(lines, textfmt.EscapeLine(l))
+		}
 		if m.repErr != nil {
 			// an install refusal lists one component per line
 			lines = append(lines, "")

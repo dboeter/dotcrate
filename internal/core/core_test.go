@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -121,6 +122,112 @@ func TestRenderInstallRoundTrip(t *testing.T) {
 	b = backupsFor(t, home, rec.Destination)
 	if len(b) != 2 || read(t, b[1]) != "hacked" {
 		t.Fatalf("backup generations = %v", b)
+	}
+}
+
+// Install names what it replaces and did not write itself, so an edit is
+// never lost without a word. Its own unedited file changes in silence.
+// matrix: proceed
+func TestInstallReportsWhatItOverwrites(t *testing.T) {
+	for _, tc := range []struct {
+		name                    string
+		source, installed, link string // what each holds before the second install; empty leaves it
+		placed                  bool
+		want                    string // the report after the destination; empty when there is none
+		backup                  string
+	}{
+		{name: "a file dotcrate never placed", installed: "mine", want: " (backed up)", backup: "mine"},
+		{name: "a file edited since", placed: true, installed: "edited", want: " (backed up)", backup: "edited"},
+		{name: "a file edited since, and a new source", placed: true, source: "v2", installed: "edited", want: " (backed up)", backup: "edited"},
+		{name: "its own file, and a new source", placed: true, source: "v2", backup: "v1"},
+		{name: "an equal file dotcrate never placed", installed: "v1"},
+		{name: "a link", link: "theirs", want: " (a link to $TARGET, which is unchanged)", backup: "theirs"},
+		{name: "a link to the bytes it wrote", placed: true, link: "v1", want: " (a link to $TARGET, which is unchanged)", backup: "v1"},
+		{name: "a link to nothing", link: "nothing", want: " (a link to $TARGET, which does not exist)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, home := testEnv(t)
+			rec := renderRec(cfg, home, "a.md")
+			write(t, rec.Source, "v1")
+			if tc.placed {
+				if reports, err := ApplyInstall(cfg, home, []plan.Record{rec}); err != nil || len(reports) != 0 {
+					t.Fatalf("first install: %v, %v", reports, err)
+				}
+			}
+			if tc.source != "" {
+				write(t, rec.Source, tc.source)
+			}
+			if tc.installed != "" {
+				write(t, rec.Destination, tc.installed)
+			}
+			target := filepath.Join(home, "elsewhere.md")
+			if tc.link != "" {
+				if tc.link != "nothing" {
+					write(t, target, tc.link)
+				}
+				if err := os.MkdirAll(filepath.Dir(rec.Destination), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Remove(rec.Destination); err != nil && !errors.Is(err, fs.ErrNotExist) {
+					t.Fatal(err)
+				}
+				if os.Symlink(target, rec.Destination) != nil {
+					return // this system makes no links, so none can be there
+				}
+			}
+
+			changes, err := Forecast(cfg, home, []plan.Record{rec})
+			if err != nil || len(changes) != 1 || changes[0].LocalEdit != (tc.want != "") || changes[0].Managed != tc.placed {
+				t.Errorf("forecast = %+v, %v; want LocalEdit %v and Managed %v", changes, err, tc.want != "", tc.placed)
+			}
+			reports, err := ApplyInstall(cfg, home, []plan.Record{rec})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var want []string
+			if tc.want != "" {
+				want = []string{"OVERWROTE " + rec.Destination + strings.ReplaceAll(tc.want, "$TARGET", target)}
+			}
+			if !slices.Equal(reports, want) {
+				t.Errorf("reports = %q, want %q", reports, want)
+			}
+			var backups []string
+			for _, b := range backupsFor(t, home, rec.Destination) {
+				backups = append(backups, read(t, b))
+			}
+			if got := strings.Join(backups, ","); got != tc.backup {
+				t.Errorf("backups hold %q, want %q", got, tc.backup)
+			}
+			if tc.link != "" && tc.link != "nothing" && read(t, target) != tc.link {
+				t.Error("install changed what the link leads to")
+			}
+			if reports, err := ApplyInstall(cfg, home, []plan.Record{rec}); err != nil || len(reports) != 0 {
+				t.Errorf("a second install reports %q, %v", reports, err)
+			}
+		})
+	}
+}
+
+// Owning keys of a settings file is not owning the file: when the plan then
+// places it whole, install overwrites a file it did not place.
+func TestInstallOverwritesAFileItOwnedOnlyKeysOf(t *testing.T) {
+	cfg, home := testEnv(t)
+	keys := mergeRec(cfg, home, "keys.json")
+	write(t, keys.Source, `{"theirs": "from the config"}`)
+	write(t, keys.Destination, `{"mine": "written by hand"}`)
+	if _, err := ApplyInstall(cfg, home, []plan.Record{keys}); err != nil {
+		t.Fatal(err)
+	}
+	whole := renderRec(cfg, home, "whole.json")
+	whole.Destination = keys.Destination
+	write(t, whole.Source, `{}`)
+	changes, err := Forecast(cfg, home, []plan.Record{whole})
+	if err != nil || len(changes) != 1 || !changes[0].LocalEdit || changes[0].Managed {
+		t.Errorf("forecast = %+v, %v; want a local edit of a file that no install placed", changes, err)
+	}
+	reports, err := ApplyInstall(cfg, home, []plan.Record{whole})
+	if want := "OVERWROTE " + whole.Destination + " (backed up)"; err != nil || !slices.Equal(reports, []string{want}) {
+		t.Errorf("reports = %q, %v; want %q", reports, err, want)
 	}
 }
 

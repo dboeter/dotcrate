@@ -523,7 +523,9 @@ func ApplyInstall(cfg plan.Config, home string, records []plan.Record) (reports 
 			}
 			continue
 		}
-		if aerr := applyRecord(cfg, home, st, r); aerr != nil {
+		rep, aerr := applyRecord(cfg, home, st, r)
+		reports = append(reports, rep...)
+		if aerr != nil {
 			return reports, recordErr(r, aerr)
 		}
 	}
@@ -550,49 +552,70 @@ func ApplyInstall(cfg plan.Config, home string, records []plan.Record) (reports 
 	return reports, nil
 }
 
-func applyRecord(cfg plan.Config, home string, st state, r plan.Record) error {
+// applyRecord places one render or seed record, and reports what a render
+// replaced that dotcrate did not write.
+func applyRecord(cfg plan.Config, home string, st state, r plan.Record) ([]string, error) {
 	dest := filepath.Clean(r.Destination)
 	switch r.Kind {
 	case plan.KindRender:
 		render, _ := rendererFor(r.Renderer)
 		data, err := render(cfg, r.Source, r.Destination)
 		if err != nil {
-			return fmt.Errorf("renderer %s: %w", r.Renderer, err)
+			return nil, fmt.Errorf("renderer %s: %w", r.Renderer, err)
 		}
 		action, cur, err := renderAction(dest, data)
 		if err != nil {
-			return err
+			return nil, err
+		}
+		var reports []string
+		if overwrites(action, dest, cur, st.Entries[dest]) {
+			reports = []string{overwroteLine(action, dest)} // before the write: it reads the link that the write replaces
 		}
 		if action == ActionReplace {
 			if err := backup(home, dest, cur); err != nil {
-				return err
+				return nil, err
 			}
 		}
 		if action != ActionNone { // none: already the desired bytes, so reapplying is byte-stable
 			if err := writeAtomic(dest, data); err != nil {
-				return err
+				return nil, err
 			}
 		}
 		st.Entries[dest] = stateEntry{Hash: hashOf(data)}
+		return reports, nil
 	case plan.KindSeed:
 		if _, err := os.Lstat(dest); err == nil {
 			// exists: user-owned, never compared or overwritten; flag it
 			// seeded so prune never touches it.
 			st.Entries[dest] = stateEntry{Seeded: true}
-			return nil
+			return nil, nil
 		} else if !errors.Is(err, fs.ErrNotExist) {
-			return err
+			return nil, err
 		}
 		data, err := os.ReadFile(r.Source)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if err := writeAtomic(dest, data); err != nil {
-			return err
+			return nil, err
 		}
 		st.Entries[dest] = stateEntry{Seeded: true}
 	}
-	return nil
+	return nil, nil
+}
+
+// overwroteLine reports a render that overwrites. A link gets its target,
+// which is what the user needs to put it back.
+func overwroteLine(action Action, dest string) string {
+	if !isLink(dest) {
+		return fmt.Sprintf("OVERWROTE %s (backed up)", dest)
+	}
+	target, _ := os.Readlink(dest) // best effort: only the text of the report
+	what := "is unchanged"
+	if action == ActionReplaceLink {
+		what = "does not exist"
+	}
+	return fmt.Sprintf("OVERWROTE %s (a link to %s, which %s)", dest, target, what)
 }
 
 // backupDir mirrors dest under the backup root. A drive or UNC volume

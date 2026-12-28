@@ -54,16 +54,20 @@ type Change struct {
 	Owner       string // empty for a destination the plan no longer names
 	From        plan.Attribution
 	Action      Action
-	// Managed: an earlier install placed it.
+	// Managed: an earlier install placed it, or keys of it for a settings
+	// file (Merge).
 	Managed bool
 	// Adopts: nothing is written, since the content is equal already, but
 	// install records it as placed, so an uninstall then removes it. That
 	// holds for a file without a record and for one edited since. Of a
 	// settings file it says so about at least one key (ChangeAdopt).
 	Adopts bool
-	Reason string // for ActionRefuse and the releases
-	Link   string // the link in the way, or the one that is replaced
-	Target string // where Link leads
+	// LocalEdit: install replaces something dotcrate did not write, and
+	// reports OVERWROTE. Of a settings file, Keys says so per key.
+	LocalEdit bool
+	Reason    string // for ActionRefuse and the releases
+	Link      string // the link in the way, or the one that is replaced
+	Target    string // where Link leads
 	// Keys: what changes in a settings file, of which dotcrate owns only
 	// some keys. Values are left out: they may be secrets.
 	Merge bool
@@ -85,6 +89,14 @@ func renderAction(dest string, data []byte) (Action, []byte, error) {
 		return ActionCreate, nil, nil
 	}
 	return "", nil, err
+}
+
+// overwrites reports whether action, which renderAction chose for dest,
+// replaces something dotcrate did not write: a file it never placed, one
+// edited since, or a link. cur is what is there now, and e what the install
+// state holds for dest.
+func overwrites(action Action, dest string, cur []byte, e stateEntry) bool {
+	return action == ActionReplaceLink || action == ActionReplace && (isLink(dest) || e.Hash != hashOf(cur))
 }
 
 // ReadInstalled reads the file at dest, through a link. Anything but a
@@ -160,7 +172,7 @@ func Forecast(cfg plan.Config, home string, records []plan.Record) ([]Change, er
 	for _, r := range records {
 		dest := filepath.Clean(r.Destination)
 		e, stated := st.Entries[dest]
-		c := Change{Destination: dest, Owner: r.Owner, From: r.From, Managed: stated && !e.Seeded}
+		c := Change{Destination: dest, Owner: r.Owner, From: r.From, Managed: stated && !e.Seeded && (r.Kind == plan.KindMerge || !e.keyed())}
 		var recs []plan.Record
 		if r.Kind == plan.KindMerge {
 			var first bool
@@ -181,8 +193,10 @@ func Forecast(cfg plan.Config, home string, records []plan.Record) ([]Change, er
 			default:
 				data, err := Render(cfg, r)
 				if err == nil {
-					c.Action, _, err = renderAction(dest, data)
+					var cur []byte
+					c.Action, cur, err = renderAction(dest, data)
 					c.Adopts = c.Action == ActionNone && e.Hash != hashOf(data)
+					c.LocalEdit = overwrites(c.Action, dest, cur, e)
 				}
 				if err != nil {
 					c.Action, c.Reason = ActionRefuse, err.Error()
@@ -214,6 +228,9 @@ func Forecast(cfg plan.Config, home string, records []plan.Record) ([]Change, er
 				c.Reason = "it was edited since an install placed it"
 			case c.Action == ActionRetire:
 				c.Reason = "it was edited since an install placed it, and a file with another name replaces it"
+				if isLink(dest) {
+					c.Reason = "it is a link that dotcrate did not place, and a file with another name replaces it"
+				}
 			case c.Action == ActionReleaseOther:
 				c.Reason = "something that dotcrate did not place is there: a link, a directory or a special file"
 			}

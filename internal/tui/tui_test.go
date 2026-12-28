@@ -773,6 +773,16 @@ func TestRunLogShowsTheProgressLines(t *testing.T) {
 	}
 }
 
+// The lines of an install name files that a borrowed component chose, so
+// the run log escapes them like every other name.
+func TestRunLogEscapesTheInstallLines(t *testing.T) {
+	f := newFake()
+	f.lines = []string{"OVERWROTE /h/.claude/skills/pdf/a\x1b[8mb.md (backed up)"}
+	h := drive(t, f, 120, 30)
+	h.press("i")
+	h.contains(`OVERWROTE /h/.claude/skills/pdf/a\x1b[8mb.md (backed up)`)
+}
+
 // An add reports no phases, so it shows none of an earlier run, and a
 // finished run keeps no phases for the next one.
 func TestRunLogShowsNoPhasesOfAnEarlierRun(t *testing.T) {
