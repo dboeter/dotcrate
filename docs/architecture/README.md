@@ -162,8 +162,8 @@ facade `Save` of manifest edits the operator staged, and a facade
 A facade `Restore` writes a backup generation back to its runtime
 destination through core, never into the config.
 
-CI (`.github/workflows/ci.yml`, ubuntu and windows) runs lint and
-`go test` with a real vendir, so borrowing and updating run on both, then `dotcrate check`, `dotcrate install`, `dotcrate status --strict`
+CI (`.github/workflows/ci.yml`, ubuntu, macos and windows) runs lint and
+`go test` with a real vendir, so borrowing and updating run on each, then `dotcrate check`, `dotcrate install`, `dotcrate status --strict`
 (which fails unless the install is clean), and `dotcrate uninstall` against a config that `dotcrate init`
 writes, with one own skill. Nothing is vendored, so install fetches
 nothing and needs neither vendir nor the network.
@@ -483,8 +483,10 @@ assertion, its marker, and this row together.
 - **No scheduled update job.** Upstream bumps are manual. A job that
   opens update PRs is worth building once more than a handful of
   upstreams change regularly.
-- **Platforms.** Linux and Windows run in CI. macOS shares the unix code
-  paths but is untested.
+- **Platforms.** The tests run on macOS with Apple silicon only; for an Intel
+  Mac the release workflow just starts the programs. They carry no Apple
+  signature, so macOS stops them after a download with a browser
+  ([guide](../guide.md#install-a-release)).
 
 ## Evidence for the cutover
 

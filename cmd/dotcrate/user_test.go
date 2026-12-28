@@ -70,13 +70,6 @@ func mustBeClean(t *testing.T, run func(...string) (string, error)) {
 	}
 }
 
-// configDirIn reports whether os.UserConfigDir follows the environment
-// asUser sets; on macOS it does not need to.
-func configDirIn(home string) bool {
-	dir, err := os.UserConfigDir()
-	return err == nil && dir == filepath.Join(home, ".config")
-}
-
 // helloConfig writes a config with one skill to dir.
 func helloConfig(t *testing.T, dir string) {
 	t.Helper()
@@ -126,10 +119,11 @@ func TestInstallFindsTheConfig(t *testing.T) {
 				}
 				t.Chdir(dir)
 			default:
-				if !configDirIn(home) {
-					return // macOS fixes the config directory
+				userConfig, err := os.UserConfigDir()
+				if err != nil {
+					t.Fatal(err)
 				}
-				dir = filepath.Join(home, ".config", "dotcrate")
+				dir = filepath.Join(userConfig, "dotcrate")
 			}
 			helloConfig(t, dir)
 			mustRun(t, run, "install")

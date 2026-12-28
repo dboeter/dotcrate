@@ -56,8 +56,8 @@ names.
   `path: acme\skills`. `dotcrate` gives vendir the lock and `-d` in the form
   of the system it runs on, and puts slashes back afterwards
   (`internal/manifest/lockpaths.go`). Only those characters change, so the lock
-  has the same bytes on Linux and Windows. v0.1.0 left backslashes on Windows;
-  such a lock is read as it is, on either system, and the next successful fetch
+  has the same bytes on every system. v0.1.0 left backslashes on Windows;
+  such a lock is read as it is, on every system, and the next successful fetch
   repairs it.
 - **Stable lock.** When no SHA moved, the lock's original bytes are
   restored, so `dotcrate.lock` changes only when a pin does. `dotcrate add`
@@ -453,7 +453,7 @@ Per-gate severities are pinned in the
   real git and vendir on a local repository (skipped without them).
 - `internal/fetch/fetch.go`, `internal/fetch/snapshot.go`,
   `internal/fetch/fetch_test.go` (fake vendir on `PATH`), and
-  `internal/fetch/portable_test.go` (the lock on both systems).
+  `internal/fetch/portable_test.go` (the lock on every system).
 - `internal/check/check.go`, `internal/check/check_test.go`: a clean
   fixture passes every gate, and each broken fixture fails its own gate.
 - `sources.yml`, `dotcrate.lock`.

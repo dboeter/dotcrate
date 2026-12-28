@@ -1,10 +1,12 @@
 # Releasing DotCrate
 
-For maintainers. A release is a GitHub release with three files:
+For maintainers. A release is a GitHub release with five files:
 
 | File | Holds |
 | --- | --- |
 | `dotcrate_<tag>_linux_amd64.tar.gz` | `dotcrate`, `dotcrate-ui`, `LICENSE` and `THIRD_PARTY_NOTICES` |
+| `dotcrate_<tag>_macos_arm64.tar.gz` | the same, for a Mac with Apple silicon |
+| `dotcrate_<tag>_macos_amd64.tar.gz` | the same, for a Mac with an Intel processor |
 | `dotcrate_<tag>_windows_amd64.zip` | `dotcrate.exe`, `dotcrate-ui.exe`, `LICENSE` and `THIRD_PARTY_NOTICES` |
 | `SHA256SUMS` | the SHA-256 checksum of each archive |
 
@@ -14,9 +16,9 @@ For maintainers. A release is a GitHub release with three files:
    `internal/ui/dist` differs ([ADR 0013](adr/0013-the-gui-s-built-frontend-is-committed-and-only-dotcrate-ui-needs-node-to-build-it.md)).
 2. **build** runs `release/build.sh`, which fails when a binary does not
    carry exactly the tag as its version.
-3. **verify** runs on Linux and on Windows. It downloads the archives,
-   verifies the checksums, unpacks them, looks for the licence and the
-   third-party notices, and starts both programs. It loads
+3. **verify** runs once for each archive, on a machine of that kind. It
+   downloads the archives, verifies the checksums, unpacks its own, looks for
+   the licence and the third-party notices, and starts both programs. It loads
    the page of `dotcrate-ui` over HTTP. It uses neither Go nor Node.
 4. **draft** runs for a pushed tag only. It makes a *draft* release from the
    files that the verify job tested. Only people with write access can see a
@@ -69,7 +71,8 @@ The archives are on the page of the run, as the artifact `release`.
 4. When the workflow has passed, read the draft on the releases page, correct
    the generated notes, and publish it.
 5. Download the files from the public page into an empty directory and verify
-   them there: `sha256sum --check SHA256SUMS`, or on Windows compare
+   them there: `sha256sum --check SHA256SUMS`, on macOS
+   `shasum -a 256 --check SHA256SUMS`, or on Windows compare
    `Get-FileHash <file>` with the line in `SHA256SUMS`.
 
 If a job fails for a reason outside the commit, run the failed jobs again.

@@ -39,7 +39,7 @@ func TestNoticesAreCurrent(t *testing.T) {
 	}
 	for _, part := range []string{
 		"Go module gopkg.in/yaml.v3 ",
-		"Used by dotcrate on linux.\n", // a module that Windows does not need
+		"Used by dotcrate on linux, dotcrate on macos.\n", // a module that Windows does not need
 		"Copyright 2009 The Go Authors.",
 		"Lucent Technologies",
 		"svelte - ",

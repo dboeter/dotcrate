@@ -72,7 +72,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        # macos-latest has Apple silicon. macos-26-intel hangs now and then
+        # (actions/runner-images#15596).
+        os: [ubuntu-latest, macos-latest, macos-15-intel, windows-latest]
     runs-on: ${{ matrix.os }}
     permissions: {}
     defaults:
@@ -88,11 +90,19 @@ jobs:
       - name: verify the checksums
         working-directory: release
         run: |
-          [ "$(wc -l <SHA256SUMS)" -eq 2 ]
-          sha256sum --check --strict SHA256SUMS
+          [ "$(wc -l <SHA256SUMS)" -eq 4 ]
+          sum=sha256sum
+          if [ "$RUNNER_OS" = macOS ]; then sum='shasum -a 256'; fi
+          $sum --check --strict SHA256SUMS
       - name: unpack (Linux)
         if: runner.os == 'Linux'
         run: mkdir bin && tar -xzf "release/dotcrate_${TAG}_linux_amd64.tar.gz" -C bin
+      - name: unpack (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          arch=amd64
+          if [ "$RUNNER_ARCH" = ARM64 ]; then arch=arm64; fi
+          mkdir bin && tar -xzf "release/dotcrate_${TAG}_macos_${arch}.tar.gz" -C bin
       - name: unpack (Windows)
         if: runner.os == 'Windows'
         shell: pwsh

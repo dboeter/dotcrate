@@ -8,8 +8,9 @@ runtimes and settings are not touched.
 The walkthrough uses Claude Code and Codex. You do not need to have them
 installed: DotCrate only writes files into their directories.
 
-You need a 64-bit Intel or AMD computer with Linux or Windows, and
-[git](https://git-scm.com/downloads). Check git with `git --version`. You do not
+You need a Mac with macOS 13 or newer, or a 64-bit Intel or AMD computer with
+Linux or Windows. You also need [git](https://git-scm.com/downloads). Check it
+with `git --version`; a Mac without git then offers to install it. You do not
 need Go or Node.
 
 ## 1. Get the programs
@@ -30,6 +31,19 @@ curl -fLO "https://github.com/dboeter/dotcrate/releases/download/$tag/SHA256SUMS
 curl -fLO https://github.com/carvel-dev/vendir/releases/download/v0.47.0/vendir-linux-amd64
 curl -fLO https://github.com/carvel-dev/vendir/releases/download/v0.47.0/checksums.txt
 sha256sum --check --ignore-missing SHA256SUMS checksums.txt
+```
+
+On **macOS** (from v0.3.0 on), open a new terminal:
+
+```bash
+mkdir ~/dotcrate-trial && cd ~/dotcrate-trial && mkdir bin
+tag=v0.3.0
+arch=amd64; if [ "$(uname -m)" = arm64 ]; then arch=arm64; fi
+curl -fLO "https://github.com/dboeter/dotcrate/releases/download/$tag/dotcrate_${tag}_macos_${arch}.tar.gz"
+curl -fLO "https://github.com/dboeter/dotcrate/releases/download/$tag/SHA256SUMS"
+curl -fLO "https://github.com/carvel-dev/vendir/releases/download/v0.47.0/vendir-darwin-${arch}"
+curl -fLO https://github.com/carvel-dev/vendir/releases/download/v0.47.0/checksums.txt
+shasum -a 256 --check --ignore-missing SHA256SUMS checksums.txt
 ```
 
 On **Windows**, open a new PowerShell window:
@@ -66,6 +80,17 @@ export PATH="$PWD/bin:$PATH" HOME="$PWD/home" XDG_CONFIG_HOME="$PWD/home/.config
 unset DOTCRATE_CONFIG
 ```
 
+On **macOS**:
+
+```bash
+tar -xzf "dotcrate_${tag}_macos_${arch}.tar.gz" -C bin
+install -m 755 "vendir-darwin-${arch}" bin/vendir
+mkdir -p home/.claude home/.codex
+echo "my own file" | tee home/.claude/note.txt > home/.codex/note.txt
+export PATH="$PWD/bin:$PATH" HOME="$PWD/home"
+unset DOTCRATE_CONFIG
+```
+
 On **Windows**:
 
 ```powershell
@@ -78,7 +103,7 @@ $env:DOTCRATE_CONFIG = $null
 ```
 
 Use this same terminal for the rest of the walkthrough. From here on, the
-commands are the same on both systems.
+commands are the same on every system.
 
 ## 3. Borrow one skill
 
@@ -135,7 +160,7 @@ Both commands print nothing when all is well.
 
 ## 6. See it, and remove it again
 
-List the files in both runtimes. On **Linux**:
+List the files in both runtimes. On **Linux** and **macOS**:
 
 ```bash
 find ~/.claude ~/.codex -type f
