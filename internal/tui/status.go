@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/dboeter/dotcrate/internal/app"
+	"github.com/dboeter/dotcrate/internal/textfmt"
 )
 
 // stRow is one row of the Status master pane: an owner group, one
@@ -67,10 +68,10 @@ func (m *Model) statusRows() []stRow {
 		}
 		paths := make([]string, len(vs))
 		for i, v := range vs {
-			paths[i] = m.short(v.Destination)
+			paths[i] = m.shorten(v.Destination)
 		}
-		dir := commonDir(paths)
-		rows = append(rows, stRow{kind: rowGroup, owner: o, dir: dir, text: fmt.Sprintf("%s %-12s %s", glyph, o, strings.Join(parts, ", "))})
+		dir := textfmt.EscapeLine(commonDir(paths))
+		rows = append(rows, stRow{kind: rowGroup, owner: o, dir: dir, text: fmt.Sprintf("%s %-12s %s", glyph, textfmt.EscapeLine(o), strings.Join(parts, ", "))})
 		if !open {
 			continue
 		}
@@ -289,7 +290,7 @@ func (m *Model) statusView(w, h int) []string {
 		lines = append(lines, stOK.Render(fmt.Sprintf("All %d destinations match the plan.", len(m.verdicts))), "")
 	}
 	if m.planErr != "" {
-		lines = append(lines, stErr.Render("✗ The staged config does not compose: "+m.planErr), "")
+		lines = append(lines, stErr.Render("✗ The staged config does not compose: "+textfmt.EscapeLine(m.planErr)), "")
 	}
 	inner := masterW - 4
 	start, end := window(len(rows), m.stCur, h-2-len(lines))
@@ -340,7 +341,7 @@ func (m *Model) verdictDetail(v app.VerdictView) []string {
 	} else if v.Code != "STALE" {
 		from = "dotcrate itself (shared)"
 	}
-	lines = append(lines, stDim.Render("From     ")+from)
+	lines = append(lines, stDim.Render("From     ")+textfmt.EscapeLine(from))
 	gens, err := m.f.Backups(v.Destination)
 	if err != nil {
 		return append(lines, stErr.Render("✗ "+errLine(err)))
@@ -351,7 +352,7 @@ func (m *Model) verdictDetail(v app.VerdictView) []string {
 	if n > 0 {
 		cmp = fmt.Sprintf("backup %d of %d, %s vs installed", n, len(gens), m.compare)
 	}
-	lines = append(lines, stDim.Render("Compare  ")+cmp+"     "+stDim.Render(fmt.Sprintf("[ / ] backups (%d)", len(gens))), "")
+	lines = append(lines, stDim.Render("Compare  ")+textfmt.EscapeLine(cmp)+"     "+stDim.Render(fmt.Sprintf("[ / ] backups (%d)", len(gens))), "")
 
 	var d app.DiffView
 	var oldL, newL string
@@ -376,7 +377,7 @@ func (m *Model) verdictDetail(v app.VerdictView) []string {
 	}
 	lines = append(lines, "", stChrome.Render("──"))
 	if why := adoptBlocked(v); why != "" {
-		lines = append(lines, stDim.Render("a  Adopt unavailable: "+why))
+		lines = append(lines, stDim.Render("a  Adopt unavailable: "+textfmt.EscapeLine(why)))
 	} else {
 		lines = append(lines, "a  Adopt: copy the installed version into the config")
 	}
@@ -425,5 +426,5 @@ func keySuffix(v app.VerdictView) string {
 	if v.Key == "" {
 		return ""
 	}
-	return "#" + v.Key
+	return "#" + textfmt.EscapeLine(v.Key)
 }

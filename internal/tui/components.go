@@ -8,6 +8,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/dboeter/dotcrate/internal/app"
+	"github.com/dboeter/dotcrate/internal/textfmt"
 )
 
 // shownComponents are the components of the shown type that match the
@@ -181,8 +182,8 @@ func (m *Model) componentsView(w, h int) []string {
 	from, presets := fit("", nameW)+" "+fit("preset", originW)+" ", false
 	for i, rt := range m.rts {
 		p := rt.Lists[m.cType].Preset
-		from, presets = from+fit(p, colW-1)+" ", presets || p != ""
-		label := fit(rt.Name, colW-1) + " "
+		from, presets = from+fit(textfmt.EscapeLine(p), colW-1)+" ", presets || p != ""
+		label := fit(textfmt.EscapeLine(rt.Name), colW-1) + " "
 		if i == m.cCol {
 			label = stAccent.Render(label)
 		} else {
@@ -200,11 +201,11 @@ func (m *Model) componentsView(w, h int) []string {
 	start, end := window(len(cs), m.cCur, h-2-len(lines)-2)
 	for i := start; i < end; i++ {
 		c := cs[i]
-		name := c.Installed
+		name := textfmt.EscapeLine(c.Installed)
 		if c.Installed != c.Name {
 			name += " *"
 		}
-		row := fit(name, nameW) + " " + fit(c.Origin, originW) + " "
+		row := fit(name, nameW) + " " + fit(textfmt.EscapeLine(c.Origin), originW) + " "
 		for j, rt := range m.rts {
 			cell := m.cell(c, rt)
 			if i == m.cCur && j == m.cCol && m.focus[tabComponents] == 0 {
@@ -249,14 +250,14 @@ func (m *Model) componentDetail(w, h int) []string {
 	key := "comp|" + c.Preview + "|" + c.Installed
 	body, ok := m.cache[key]
 	if !ok {
-		body = []string{stDim.Render("Origin      ") + c.Origin}
+		body = []string{stDim.Render("Origin      ") + textfmt.EscapeLine(c.Origin)}
 		if c.Installed != c.Name {
-			body = append(body, stDim.Render("Shipped as  ")+c.Name+", renamed by override")
+			body = append(body, stDim.Render("Shipped as  ")+textfmt.EscapeLine(c.Name)+", renamed by override")
 		}
 		label := "Selected by "
 		for _, rt := range m.rts {
 			if c.Runtimes[rt.Name] == app.Included {
-				for i, l := range wrapWords(rt.Name+": "+m.why(rt, c.Type), w-6-len(label)) {
+				for i, l := range wrapWords(textfmt.EscapeLine(rt.Name+": "+m.why(rt, c.Type)), w-6-len(label)) {
 					if i > 0 {
 						l = "  " + l
 					}
@@ -270,9 +271,7 @@ func (m *Model) componentDetail(w, h int) []string {
 		if err != nil {
 			body = append(body, stErr.Render("✗ "+errLine(err)))
 		} else {
-			for _, l := range strings.Split(string(data), "\n") {
-				body = append(body, strings.TrimRight(l, "\r"))
-			}
+			body = append(body, fileLines(string(data))...)
 		}
 		m.cache[key] = body
 	}

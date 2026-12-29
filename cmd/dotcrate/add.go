@@ -75,9 +75,7 @@ func addCommand(a addArgs, interactive bool) command {
 			return err
 		}
 		if a.url == "" {
-			for _, l := range sourceLines(s) {
-				fmt.Println(l)
-			}
+			printLines(sourceLines(s))
 			return nil
 		}
 		source := ""
@@ -103,9 +101,7 @@ func addCommand(a addArgs, interactive bool) command {
 			return err
 		}
 		if len(a.picks) == 0 {
-			for _, l := range candidateLines(b) {
-				fmt.Println(l)
-			}
+			printLines(candidateLines(b))
 			return nil
 		}
 		paths, err := pickPaths(b, a.picks)
@@ -121,7 +117,7 @@ func addCommand(a addArgs, interactive bool) command {
 			if l.Extends {
 				how = "extends " + l.Source
 			}
-			fmt.Printf("%s: %s\n", l.Path, how)
+			fmt.Println(textfmt.EscapeLine(l.Path + ": " + how))
 		}
 		// the first Ctrl-C undoes the add and cleans up, a second one kills
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -129,16 +125,16 @@ func addCommand(a addArgs, interactive bool) command {
 		context.AfterFunc(ctx, stop)
 		rep, err := s.Add(ctx, b, a.name, paths)
 		for _, c := range rep.Changes {
-			fmt.Println(changeLine(c))
+			fmt.Println(textfmt.EscapeLine(changeLine(c)))
 		}
 		if err != nil {
 			return err
 		}
 		for _, f := range rep.Findings {
-			fmt.Println(strings.Join([]string{f.Level, f.Gate, f.Path, f.Message}, "|"))
+			fmt.Println(textfmt.EscapeLine(strings.Join([]string{f.Level, f.Gate, f.Path, f.Message}, "|")))
 		}
 		errs := rep.Errors()
-		fmt.Printf("added %d component(s) from %s at %s\n", len(paths), b.URL, textfmt.Short(b.Commit))
+		fmt.Printf("added %d component(s) from %s at %s\n", len(paths), textfmt.EscapeLine(b.URL), textfmt.Short(b.Commit))
 		if errs > 0 {
 			// the source is added; the operator fixes the gate (an
 			// override, say) rather than redoing the add
@@ -170,13 +166,13 @@ func pickPaths(b app.BrowseView, picks []string) ([]string, error) {
 		case 1:
 			i := slices.IndexFunc(b.Candidates, func(c app.CandidateView) bool { return c.Path == match[0] })
 			if v := b.Candidates[i].Vendored; v != "" {
-				return nil, fmt.Errorf("%s is already vendored in %s", match[0], v)
+				return nil, fmt.Errorf("%s is already vendored in %s", textfmt.EscapeLine(match[0]), v)
 			}
 			if !slices.Contains(out, match[0]) {
 				out = append(out, match[0])
 			}
 		default:
-			return nil, fmt.Errorf("%q names %s; pick by path", p, strings.Join(match, " and "))
+			return nil, fmt.Errorf("%q names %s; pick by path", p, textfmt.EscapeLine(strings.Join(match, " and ")))
 		}
 	}
 	return out, nil

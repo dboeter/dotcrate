@@ -16,6 +16,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/dboeter/dotcrate/internal/manifest"
+	"github.com/dboeter/dotcrate/internal/textfmt"
 )
 
 // Candidate is a component found in a tree that is not vendored yet: a
@@ -392,16 +393,17 @@ func Hosts(picks []Candidate, entries []manifest.Source) (hosted map[string][]st
 // checkPick refuses a flagged candidate and a name or path vendir's
 // globs would misread.
 func checkPick(c Candidate) error {
+	shown := textfmt.EscapeLine(c.Path)
 	if c.Problem != "" {
-		return fmt.Errorf("%s: %s", c.Path, c.Problem)
+		return fmt.Errorf("%s: %s", shown, textfmt.EscapeLine(c.Problem))
 	}
 	if !validName.MatchString(c.Name) {
-		return fmt.Errorf("%s: name %q cannot be vendored (letters, digits, '.', '_', '-' only)", c.Path, c.Name)
+		return fmt.Errorf("%s: name %q cannot be vendored (letters, digits, '.', '_', '-' only)", shown, c.Name)
 	}
 	if c.Path != "." {
 		for _, seg := range strings.Split(c.Path, "/") {
 			if !validName.MatchString(seg) {
-				return fmt.Errorf("%s: path segment %q cannot be vendored (letters, digits, '.', '_', '-' only)", c.Path, seg)
+				return fmt.Errorf("%s: path segment %q cannot be vendored (letters, digits, '.', '_', '-' only)", shown, seg)
 			}
 		}
 	}

@@ -5,7 +5,6 @@ import (
 	"fmt"
 
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 
 	"github.com/dboeter/dotcrate/internal/app"
 	"github.com/dboeter/dotcrate/internal/textfmt"
@@ -164,21 +163,8 @@ func (m *Model) clampVet() {
 	m.scroll = max(0, min(m.scroll, len(m.vetRows())-shown))
 }
 
-// multiRows is multi-line text as escaped rows; rows after the first
-// start with indent.
-func multiRows(s, first, indent string, st *lipgloss.Style) []row {
-	var out []row
-	for i, l := range textLines(s) {
-		p := indent
-		if i == 0 {
-			p = first
-		}
-		out = append(out, row{text: p + textfmt.Escape(l), st: st})
-	}
-	return out
-}
-
-// vetBody is what printVet prints for v, in its order.
+// vetBody is what printVet prints for v, in its order. A message is one
+// row, since a line break in it can come from a file name.
 func (m *Model) vetBody(v app.VetView) []row {
 	var out []row
 	if len(m.dirty) > 0 {
@@ -188,7 +174,7 @@ func (m *Model) vetBody(v app.VetView) []row {
 		out = append(out, row{text: "from upstream/" + textfmt.EscapeLine(v.Source)})
 	}
 	if v.Refused != "" {
-		return append(out, multiRows(v.Refused, "Cannot be approved: ", "  ", &stErr)...)
+		return append(out, row{text: "Cannot be approved: " + textfmt.EscapeLine(v.Refused), st: &stErr})
 	}
 	if v.Base != "" {
 		out = append(out, row{text: "Changes since snapshot " + textfmt.EscapeLine(v.Base) + ", the newest this ledger approves"})
@@ -203,8 +189,7 @@ func (m *Model) vetBody(v app.VetView) []row {
 		if f.Level == "error" {
 			glyph, st = "✗", &stErr
 		}
-		lead := glyph + " " + textfmt.EscapeLine(f.Gate) + " " + textfmt.EscapeLine(f.Path) + "  "
-		out = append(out, multiRows(f.Message, lead, "    ", st)...)
+		out = append(out, row{text: glyph + " " + textfmt.EscapeLine(f.Gate+" "+f.Path+"  "+f.Message), st: st})
 	}
 	out = append(out, row{})
 	if len(v.Files) == 0 {
@@ -284,7 +269,7 @@ func (m *Model) approve() tea.Cmd {
 			m.say("Approved; n for the next component")
 		}
 	case errors.Is(err, app.ErrDigestChanged):
-		m.msgErr, m.msg = true, fmt.Sprintf("✗ %s changed since it was shown; showing it again", textfmt.EscapeLine(v.Key))
+		m.msgErr, m.msg = true, fmt.Sprintf("✗ %s changed since it was shown; showing it again", v.Key)
 		return m.rereadView(i)
 	case errors.Is(err, app.ErrUnknownReview):
 		// the TUI uses each ID once, so this is a bug: start over
@@ -303,7 +288,7 @@ func (m *Model) vetView(w, h int) []string {
 		return box(runningTitle("vet"), nil, w, h, true)
 	}
 	v := m.vet.views[m.vet.cur]
-	title := fmt.Sprintf("Review %d of %d: %s (%s)", m.vet.cur+1, len(m.vet.views), textfmt.EscapeLine(v.Key), v.Type)
+	title := fmt.Sprintf("Review %d of %d: %s (%s)", m.vet.cur+1, len(m.vet.views), v.Key, v.Type)
 	if v.Approved {
 		title += " · approved"
 	}
@@ -334,12 +319,12 @@ func (m *Model) vetFooter() string {
 		approveHint = stAccent.Render("y approve")
 	}
 	keys := renderHints([]hint{{"j/k", "scroll"}, {"n/p", "next/previous"}, {"esc", "close"}})
-	msg := ""
+	msg := textfmt.EscapeLine(m.msg)
+	if m.msgErr {
+		msg = stErr.Render(msg)
+	}
 	if m.msg != "" {
-		msg = m.msg + "   "
-		if m.msgErr {
-			msg = stErr.Render(m.msg) + "   "
-		}
+		msg += "   "
 	}
 	return fit(" "+approveHint+"   "+msg+keys, m.w)
 }

@@ -21,9 +21,6 @@ linters:
         linters: [gocyclo]
       # Functions that were over the limit when gocyclo was added. Remove an
       # entry when its function is simplified; never add one.
-      - path: ^cmd/dotcrate/add\.go$
-        text: func `addCommand` is high
-        linters: [gocyclo]
       - path: ^cmd/dotcrate/import\.go$
         text: func `previewLines` is high
         linters: [gocyclo]

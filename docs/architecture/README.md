@@ -233,6 +233,7 @@ flowchart TD
   check --> plan
   check --> components
   components --> manifest
+  components --> textfmt
   check --> manifest
   core --> components
   core --> plan

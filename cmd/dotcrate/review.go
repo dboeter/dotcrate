@@ -91,7 +91,7 @@ func printVet(w *errWriter, v app.VetView) {
 	}
 	w.printf("\n")
 	if v.Refused != "" {
-		w.printf("cannot be approved: %s\n\n", v.Refused)
+		w.printf("cannot be approved: %s\n\n", textfmt.EscapeLine(v.Refused))
 		return
 	}
 	if v.Base == "" {

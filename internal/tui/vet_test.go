@@ -311,7 +311,7 @@ func TestVetEscapesEveryField(t *testing.T) {
 	h := driveVet(t, vetFake(v), 140, 40)
 	h.press("V")
 	got := noRawControl(t, strings.Split(h.m.render(), "\n"))
-	for _, want := range []string{`k\x1b[8m\r\n`, `src\r-a`, `snap\x1b[2J`, `p\x1b[31m`, `msg`, `next \u202e\xff`, `f\x1b[8m`, `x\x1b[31m\ry`} {
+	for _, want := range []string{`k\x1b[8m\r\n`, `src\r-a`, `snap\x1b[2J`, `p\x1b[31m`, `msg\r\nnext \u202e\xff`, `f\x1b[8m`, `x\x1b[31m\ry`} {
 		if !strings.Contains(got, want) {
 			t.Errorf("review lacks %q:\n%s", want, got)
 		}
@@ -320,7 +320,7 @@ func TestVetEscapesEveryField(t *testing.T) {
 	h = driveVet(t, vetFake(refused), 140, 40)
 	h.press("V")
 	got = noRawControl(t, strings.Split(h.m.render(), "\n"))
-	if !strings.Contains(got, `line \x1b[8m`) {
+	if !strings.Contains(got, `bad\r\nline \x1b[8m`) {
 		t.Errorf("refusal not escaped:\n%s", got)
 	}
 }

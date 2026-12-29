@@ -339,3 +339,17 @@ func TestContentsVendorsHookDirectories(t *testing.T) {
 		t.Fatalf("Contents = %+v\nwant %+v", got, want)
 	}
 }
+
+// A refused pick is an error, which can take several lines; the borrowed name
+// in it takes one.
+func TestCheckPickKeepsANameOnOneLine(t *testing.T) {
+	for _, c := range []Candidate{
+		{Name: "x", Path: "skills/a\nb/x", Problem: "frontmatter: one\ntwo"},
+		{Name: "a\nb", Path: "skills/a\nb"},
+		{Name: "x", Path: "skills/a\nb/x"},
+	} {
+		if err := checkPick(c); err == nil || strings.Contains(err.Error(), "\n") {
+			t.Errorf("%q: %v", c.Path, err)
+		}
+	}
+}

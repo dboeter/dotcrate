@@ -358,7 +358,7 @@ func Gate(cfg plan.Config) error {
 	for _, it := range pending {
 		fmt.Fprintf(&list, "\n  %s (%s)", textfmt.EscapeLine(it.Key()), it.Component.Type.Dir())
 		if it.Err != nil {
-			fmt.Fprintf(&list, ": cannot be approved: %v", it.Err)
+			list.WriteString(": cannot be approved: " + textfmt.EscapeLine(it.Err.Error()))
 		}
 	}
 	return fmt.Errorf("%w: %d selected vendored component(s) not approved; review each with dotcrate review, or deselect it in install.yml:%s",

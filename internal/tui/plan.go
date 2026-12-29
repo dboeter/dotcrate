@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/dboeter/dotcrate/internal/app"
+	"github.com/dboeter/dotcrate/internal/textfmt"
 )
 
 var gates = []string{"structural", "junk", "collision", "override", "static", "injection", "lock", "vetted", "plan"}
@@ -64,8 +65,11 @@ func (m *Model) planKey(s string) {
 	case "enter":
 		if m.focus[tabPlan] == 0 {
 			if len(m.finds) > 0 {
-				m.detail, m.detailFinding = true, true
-				m.scroll = findingLineNo(m.finds[min(m.fCur, len(m.finds)-1)])
+				m.detail, m.detailFinding, m.scroll = true, true, 0
+				f := m.finds[min(m.fCur, len(m.finds)-1)]
+				if _, rest := findingRows(f, m.w, m.bodyHeight()); len(rest) == 0 { // else the message is read first
+					m.scroll = findingLineNo(f)
+				}
 			}
 		} else if len(recs) > 0 {
 			m.detail, m.detailFinding, m.scroll = true, false, 0
@@ -76,8 +80,19 @@ func (m *Model) planKey(s string) {
 
 var lineNo = regexp.MustCompile(`(?i)\bline (\d+)`)
 
+// findingRows is a finding's message as the rows that stay above its file
+// in a pane of w by h cells, and the rest of a message that would take more
+// than half of the pane. The rest scrolls with the file.
+func findingRows(f app.FindingView, w, h int) (head, rest []string) {
+	cols, _ := boxInner(w, h)
+	msg := row{text: f.Level + "  " + f.Gate + "  " + textfmt.EscapeLine(f.Message)}
+	rows := append(wrapLines([]row{msg}, cols), "")
+	n := min(len(rows), h/2)
+	return rows[:n:n], rows[n:]
+}
+
 // findingLineNo is where the detail scrolls to for a finding that names
-// a line; header lines come first.
+// a line; the message stays above it.
 func findingLineNo(f app.FindingView) int {
 	if mm := lineNo.FindStringSubmatch(f.Message); mm != nil {
 		n, _ := strconv.Atoi(mm[1])
@@ -140,7 +155,7 @@ func (m *Model) planView(w, h int) []string {
 	}
 	var fl []string
 	if m.planErr != "" {
-		fl = append(fl, stErr.Render("✗ plan does not compose: "+m.planErr))
+		fl = append(fl, stErr.Render("✗ plan does not compose: "+textfmt.EscapeLine(m.planErr)))
 	}
 	start, end := window(len(m.finds), m.fCur, findH-3-len(fl))
 	for i := start; i < end; i++ {
@@ -149,7 +164,8 @@ func (m *Model) planView(w, h int) []string {
 	if len(m.finds) == 0 && m.planErr == "" {
 		fl = append(fl, "No findings.")
 	}
-	top := box("Gates  "+strings.Join(bar, "  "), fl, w, findH, m.focus[tabPlan] == 0)
+	head := "Gates  " + strings.Join(bar, "  ")
+	top := headedBox(head, fl, w, findH, m.focus[tabPlan] == 0)
 
 	recs := m.shownRecords()
 	destW := max(20, (w-40)/2)
@@ -169,7 +185,8 @@ func (m *Model) planView(w, h int) []string {
 				from += " as " + r.Installed
 			}
 		}
-		row := verdictWord(code) + fit(r.Kind, 8) + stDim.Render(fit(r.Owner, 13)) + fitPath(m.short(r.Destination), destW) + " " + stDim.Render(from)
+		row := verdictWord(code) + fit(r.Kind, 8) + stDim.Render(fit(textfmt.EscapeLine(r.Owner), 13)) +
+			fitPath(m.short(r.Destination), destW) + " " + stDim.Render(textfmt.EscapeLine(from))
 		rl = append(rl, cursorRow(row, i == m.rCur && m.focus[tabPlan] == 1, w-4))
 	}
 	owner, kind := m.ownerF, m.kindF
@@ -193,17 +210,16 @@ func (m *Model) planDetail(w, h int) []string {
 			return m.planView(w, h)
 		}
 		f := m.finds[min(m.fCur, len(m.finds)-1)]
-		head := []string{fmt.Sprintf("%s  %s  %s", f.Level, f.Gate, f.Message), ""}
+		head, body := findingRows(f, w, h)
 		data, err := m.f.File(f.Path)
-		var body []string
 		if err != nil {
-			body = []string{stDim.Render("(no file to show: " + errLine(err) + ")")}
+			body = append(body, stDim.Render("(no file to show: "+errLine(err)+")"))
 		} else {
-			for i, l := range strings.Split(string(data), "\n") {
-				body = append(body, stDim.Render(fmt.Sprintf("%4d  ", i+1))+strings.TrimRight(l, "\r"))
+			for i, l := range fileLines(string(data)) {
+				body = append(body, stDim.Render(fmt.Sprintf("%4d  ", i+1))+l)
 			}
 		}
-		return box(f.Path, append(head, m.scrolledBy(body, h-4)...), w, h, true)
+		return box(f.Path, append(head, m.scrolledBy(body, h-2-len(head))...), w, h, true)
 	}
 	var r app.RecordView
 	for _, x := range m.recs {
@@ -227,9 +243,9 @@ func (m *Model) planDetail(w, h int) []string {
 		}
 		code := m.verdictOf(r.Destination)
 		body = []string{
-			stDim.Render("Record   ") + r.Line,
-			stDim.Render("From     ") + from,
-			stDim.Render("Renderer ") + r.Renderer + stDim.Render("   Verdict ") + verdictGlyph(code) + " " + code,
+			stDim.Render("Record   ") + textfmt.EscapeLine(r.Line),
+			stDim.Render("From     ") + textfmt.EscapeLine(from),
+			stDim.Render("Renderer ") + textfmt.EscapeLine(r.Renderer) + stDim.Render("   Verdict ") + verdictGlyph(code) + " " + code,
 			"",
 		}
 		d, err := m.f.Diff(r.Destination)

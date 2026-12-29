@@ -201,14 +201,15 @@ func TestVendoredWithSymlinkIsRefused(t *testing.T) {
 	}
 	repo := fixture(t)
 	dir := filepath.Join(repo, "upstream", "src", "skills", "theirs")
-	if err := os.Symlink("ref/x.md", filepath.Join(dir, "link.md")); err != nil {
+	if err := os.Symlink("ref/x.md", filepath.Join(dir, "a\nlink.md")); err != nil {
 		t.Fatal(err)
 	}
 	c := components.Component{Type: components.Skill, Name: "theirs", Origin: "src", Path: dir}
 	if _, err := Digest(repo, c); err == nil || !strings.Contains(err.Error(), "link.md") {
 		t.Fatalf("Digest = %v; want a refusal naming link.md", err)
 	}
-	if err := Gate(plan.Config{RepoRoot: repo}); err == nil || !strings.Contains(err.Error(), "link.md") {
+	// the list takes one line per component, whatever a file is called
+	if err := Gate(plan.Config{RepoRoot: repo}); err == nil || !strings.Contains(err.Error(), `a\nlink.md`) {
 		t.Fatalf("Gate = %v; want a refusal naming link.md", err)
 	}
 

@@ -265,13 +265,14 @@ func (m *Model) addView(w, h int) []string {
 		if a.picked[c.Path] {
 			box = "[x]"
 		}
-		text := fmt.Sprintf("%s %s %s", box, fit(string(c.Type), 6), c.Path)
+		what := fit(string(c.Type), 6) + " " + textfmt.EscapeLine(c.Path)
+		text := box + " " + what
 		if c.Problem != "" {
-			text = stDim.Render("✗   "+fit(string(c.Type), 6)+" "+c.Path) + "  " + stErr.Render(c.Problem)
+			text = stDim.Render("✗   "+what) + "  " + stErr.Render(textfmt.EscapeLine(c.Problem))
 		} else if c.Vendored != "" {
-			text = stDim.Render("[v] " + fit(string(c.Type), 6) + " " + c.Path + "  vendored in " + c.Vendored)
+			text = stDim.Render("[v] " + what + "  vendored in " + textfmt.EscapeLine(c.Vendored))
 		} else if c.Description != "" {
-			text += "  " + stDim.Render(textfmt.FirstLine(c.Description, 0))
+			text += "  " + stDim.Render(textfmt.EscapeLine(textfmt.FirstLine(c.Description, 0)))
 		}
 		lines = append(lines, cursorRow(text, i == a.cur, inner))
 	}
@@ -288,7 +289,7 @@ func (m *Model) addView(w, h int) []string {
 			if l.Extends {
 				how = "extends " + l.Source
 			}
-			lines = append(lines, "  "+l.Path+"  "+stDim.Render(how))
+			lines = append(lines, "  "+textfmt.EscapeLine(l.Path)+"  "+stDim.Render(textfmt.EscapeLine(how)))
 		}
 	}
 	list := box(title, lines, listW, h, true)
@@ -296,6 +297,6 @@ func (m *Model) addView(w, h int) []string {
 		return list
 	}
 	c := a.b.Candidates[a.cur]
-	preview := strings.Split(strings.TrimRight(c.Preview, "\n"), "\n")
+	preview := fileLines(strings.TrimRight(c.Preview, "\n"))
 	return sideBySide(list, box(c.Path, scrolled(preview, m.scroll, h-2), w-listW-1, h, false))
 }

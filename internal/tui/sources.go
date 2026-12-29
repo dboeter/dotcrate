@@ -187,7 +187,7 @@ func (m *Model) reviewPane(w, h int) []string {
 			body = m.reviewDiff(m.review)
 			m.cache[key] = body
 		}
-		return box("Review: "+textfmt.EscapeLine(m.review), m.scrolledBy(body, h-2), w, h, focused)
+		return box("Review: "+m.review, m.scrolledBy(body, h-2), w, h, focused)
 	}
 	cs := m.changes()
 	title := "Review"
