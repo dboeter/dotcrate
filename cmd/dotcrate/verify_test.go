@@ -79,13 +79,19 @@ func TestCleanInstallPassesVerificationSilently(t *testing.T) {
 
 func captureStdout(t *testing.T, fn func()) string {
 	t.Helper()
+	return capture(t, &os.Stdout, fn)
+}
+
+// capture returns what fn writes to f, which is os.Stdout or os.Stderr.
+func capture(t *testing.T, f **os.File, fn func()) string {
+	t.Helper()
 	r, w, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
 	}
-	orig := os.Stdout
-	os.Stdout = w
-	defer func() { os.Stdout = orig }()
+	orig := *f
+	*f = w
+	defer func() { *f = orig }()
 	fn()
 	if err := w.Close(); err != nil {
 		t.Fatal(err)

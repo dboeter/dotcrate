@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/dboeter/dotcrate/internal/manifest"
+	"github.com/dboeter/dotcrate/internal/textfmt"
 )
 
 // Fetch reproduces exactly what dotcrate.lock pins (vendir --locked).
@@ -63,9 +64,19 @@ type SyncError struct {
 	Output []byte
 }
 
-func (e *SyncError) Error() string { return fmt.Sprintf("vendir sync: %v\n%s", e.Err, e.Output) }
+func (e *SyncError) Error() string { return fmt.Sprintf("vendir sync: %v%s", e.Err, quoted(e.Output)) }
 
 func (e *SyncError) Unwrap() error { return e.Err }
+
+// quoted is what a tool printed, below the error that it belongs to. Each
+// line has a mark: the text can name a borrowed file, and after a line break
+// in that name the rest would read as a line of dotcrate.
+func quoted(out []byte) string {
+	if out = bytes.TrimSpace(out); len(out) == 0 {
+		return ""
+	}
+	return "\n  | " + strings.ReplaceAll(string(out), "\n", "\n  | ")
+}
 
 type syncOpts struct {
 	snapshots string
@@ -304,7 +315,7 @@ func removeVendirTemps(dir string, before []string) error {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	return fmt.Errorf("vendir's temporary clone could not be removed and can hold the source's password: delete %s (%v)", strings.Join(left, ", "), err)
+	return fmt.Errorf("vendir's temporary clone could not be removed and can hold the source's password: delete %s (%s)", strings.Join(left, ", "), textfmt.EscapeError(err))
 }
 
 // hashTree maps each file and symlink under repoRoot/dir to a hash of

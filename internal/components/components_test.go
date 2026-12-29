@@ -90,6 +90,14 @@ func TestOverrideToUnsafeNameIsRefused(t *testing.T) {
 	}
 }
 
+// The key holds a component name, which can hold a line break.
+func TestARefusedOverrideStaysOnOneLine(t *testing.T) {
+	_, err := Resolve([]Component{{Type: Skill, Name: "a\nb", Origin: "own"}}, map[string]string{"own/a\nb": "x y"})
+	if err == nil || !strings.HasPrefix(err.Error(), `override own/a\nb: `) {
+		t.Errorf("Resolve: %v", err)
+	}
+}
+
 // resolved: two skills (b shipped twice by two origins) and one agent
 // definition that shares the name a.
 func resolved() []Component {

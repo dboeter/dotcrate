@@ -5,6 +5,9 @@ package textfmt
 
 import (
 	"fmt"
+	"io/fs"
+	"os"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -43,6 +46,49 @@ func Escape(s string) string { return escape(s, false) }
 // name cannot fake a line of the output around it. It escapes every
 // carriage return, also one before a newline.
 func EscapeLine(s string) string { return escape(s, true) }
+
+// EscapeError is Escape for the text of an error, which can take several
+// lines. The operating system quotes a path in it as it is, so a path stays
+// on one line, as EscapeLine shows it.
+func EscapeError(err error) string {
+	s, paths := err.Error(), errorPaths(err)
+	// the longest first, since one path can start with another
+	slices.SortFunc(paths, func(a, b string) int { return len(b) - len(a) })
+	for _, p := range paths {
+		s = strings.ReplaceAll(s, p, EscapeLine(p))
+	}
+	return Escape(s)
+}
+
+// errorPaths are the paths in the errors of the operating system that err
+// wraps.
+func errorPaths(err error) []string {
+	switch e := err.(type) {
+	case *fs.PathError:
+		return []string{e.Path}
+	case *os.LinkError:
+		return []string{e.Old, e.New}
+	case interface{ Unwrap() error }:
+		return errorPaths(e.Unwrap())
+	case interface{ Unwrap() []error }:
+		var out []string
+		for _, w := range e.Unwrap() {
+			out = append(out, errorPaths(w)...)
+		}
+		return out
+	}
+	return nil
+}
+
+// OneLine is err with its text escaped by EscapeLine. An error can take
+// several lines, but one about a borrowed file can quote a name or a text
+// with a line break, and what follows it would read as output of its own.
+func OneLine(err error) error { return oneLineError{err} }
+
+type oneLineError struct{ error }
+
+func (e oneLineError) Error() string { return EscapeLine(e.error.Error()) }
+func (e oneLineError) Unwrap() error { return e.error }
 
 func escape(s string, oneLine bool) string {
 	var b strings.Builder

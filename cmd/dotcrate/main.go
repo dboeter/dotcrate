@@ -79,7 +79,7 @@ func main() {
 
 // errorLine is how dotcrate prints a failure, escaped: an error can name a
 // component, and a name can hold control characters.
-func errorLine(err error) string { return "dotcrate: " + textfmt.Escape(err.Error()) }
+func errorLine(err error) string { return "dotcrate: " + textfmt.EscapeError(err) }
 
 // route picks the command for args. Bare dotcrate opens the TUI only when
 // stdin and stdout are terminals, so a pipeline gets usage and exit 2

@@ -421,6 +421,9 @@ func expandTabs(s string) string {
 // errLine is an error as one escaped row: an error can quote content.
 func errLine(err error) string { return textfmt.EscapeLine(err.Error()) }
 
+// errLines is an error as escaped rows.
+func errLines(err error) []string { return textLines(textfmt.EscapeError(err)) }
+
 func (m *Model) View() tea.View {
 	v := tea.NewView(m.render())
 	v.AltScreen = true
@@ -768,7 +771,7 @@ func runTitle(verb string, rep *app.Report, err error, verdicts []app.VerdictVie
 		return refusedTitle
 	}
 	if err != nil { // the run log shows the lines after the first
-		return fmt.Sprintf("%s failed: %s", verb, textLines(err.Error())[0])
+		return fmt.Sprintf("%s failed: %s", verb, errLines(err)[0])
 	}
 	clean := 0
 	for _, v := range verdicts {
@@ -826,8 +829,7 @@ func (m *Model) logView(w, h int) []string {
 		if m.repErr != nil {
 			// an install refusal lists one component per line
 			lines = append(lines, "")
-			for i, l := range textLines(m.repErr.Error()) {
-				l = textfmt.Escape(l)
+			for i, l := range errLines(m.repErr) {
 				if i == 0 {
 					l = "✗ " + l
 				}

@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -559,6 +560,36 @@ func TestSyncDropsAnInheritedRepository(t *testing.T) {
 	}
 	if !strings.Contains(string(env), "GIT_CONFIG_KEY_0=user.name\n") {
 		t.Error("vendir env lost the user's GIT_CONFIG_*")
+	}
+}
+
+// What vendir and git print can name a borrowed file. Each line of it is
+// marked, so a line break in that name starts no line of dotcrate.
+func TestAnErrorMarksTheOutputOfATool(t *testing.T) {
+	fakeVendir(t, "printf 'vendir: Error: lstat a\\nremoved 3 files: too long\\n'\nexit 1\n")
+	if _, err := Fetch(repoWithSource(t), ""); err == nil || err.Error() != "vendir sync: exit status 1\n  | vendir: Error: lstat a\n  | removed 3 files: too long" {
+		t.Errorf("vendir: %q", err)
+	}
+	if _, err := git(context.Background(), "", "ls-remote", "--", "a\nremoved 3 files"); err == nil || !strings.Contains(err.Error(), "a\n  | removed 3 files") {
+		t.Errorf("git: %q", err)
+	}
+}
+
+// A clone holds borrowed files. A line break in the name of one does not start
+// a line in the error that the clone cannot be removed.
+func TestAnErrorNamesAFileOfACloneOnOneLine(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		t.Skip("needs a line break in a file name and a directory that cannot be written")
+	}
+	repo := t.TempDir()
+	putFiles(t, repo, map[string]string{".vendir-tmp-1/a\nb/x": ""})
+	dir := filepath.Join(repo, ".vendir-tmp-1", "a\nb")
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	if err := removeVendirTemps(repo, nil); err == nil || !strings.Contains(err.Error(), `a\nb/x: permission denied`) {
+		t.Errorf("got %v", err)
 	}
 }
 

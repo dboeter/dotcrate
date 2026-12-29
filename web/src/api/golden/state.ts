@@ -145,7 +145,7 @@ export const state: StateResponse = {
         "source": "src-b",
         "pins": [],
         "approval": "refused",
-        "refused": "z.md is not a regular file\na vendored component must be plain files",
+        "refused": "z.md is not a regular file\\na vendored component must be plain files",
         "digest": "",
         "selected": false,
         "update": "",
@@ -285,7 +285,7 @@ export const state: StateResponse = {
           "label": "skills/hello/SKILL.md",
           "ref": "c2tpbGxzL2hlbGxvL1NLSUxMLm1k"
         },
-        "message": "no description\nadd one",
+        "message": "no description\\nadd one",
         "unselected": false
       },
       {
@@ -316,7 +316,7 @@ export const state: StateResponse = {
         "unselected": false
       }
     ],
-    "planError": "runtime codex has no destination for agents\nremove the agents list",
+    "planError": "runtime codex has no destination for agents\\nremove the agents list",
     "status": [
       {
         "code": "OK",
@@ -498,7 +498,7 @@ export const state: StateResponse = {
           "ref": "L2hvbWUvdS8uY2xhdWRlL3NldHRpbmdzLmpzb24"
         },
         "key": "/hooks",
-        "reason": "not an object\nfix the file",
+        "reason": "not an object\\nfix the file",
         "action": "",
         "componentId": "",
         "type": "",
@@ -756,7 +756,7 @@ export const state: StateResponse = {
             "currentDigest": "",
             "proposedDigest": "",
             "approval": "refused",
-            "refused": "run.sh is not a regular file\na vendored component must be plain files",
+            "refused": "run.sh is not a regular file\\na vendored component must be plain files",
             "findings": []
           }
         ],

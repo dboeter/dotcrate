@@ -129,9 +129,9 @@ func (s *Session) vendoredByKey(key string) ([]vet.Item, error) {
 	}
 	if len(out) == 0 {
 		if slices.ContainsFunc(discovered, func(c components.Component) bool { return c.Key() == key }) {
-			return nil, fmt.Errorf("%s is not vendored; only vendored components need approval", key)
+			return nil, fmt.Errorf("%s is not vendored; only vendored components need approval", textfmt.EscapeLine(key))
 		}
-		return nil, fmt.Errorf("no component %s (want origin/name)", key)
+		return nil, fmt.Errorf("no component %s (want origin/name)", textfmt.EscapeLine(key))
 	}
 	return out, nil
 }

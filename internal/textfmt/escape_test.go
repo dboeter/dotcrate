@@ -1,6 +1,12 @@
 package textfmt
 
-import "testing"
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"testing"
+)
 
 func TestEscapeMakesHiddenCharactersVisible(t *testing.T) {
 	for in, want := range map[string]string{
@@ -33,5 +39,25 @@ func TestEscapeLineEscapesEveryCR(t *testing.T) {
 	}
 	if got := Escape("line\r\nnext"); got != "line\r\nnext" {
 		t.Errorf("Escape = %q", got)
+	}
+}
+
+// An error can take several lines, but a path that the operating system
+// names in it takes one.
+func TestEscapeErrorKeepsAPathOnOneLine(t *testing.T) {
+	open := &fs.PathError{Op: "open", Path: "/c/a\nremoved 3 files", Err: errors.New("denied")}
+	below := &fs.PathError{Op: "open", Path: "/c/a\nremoved 3 files/x\ny", Err: errors.New("denied")}
+	for _, c := range []struct {
+		err  error
+		want string
+	}{
+		{fmt.Errorf("planner claude: %w", open), `planner claude: open /c/a\nremoved 3 files: denied`},
+		{errors.Join(open, below), `open /c/a\nremoved 3 files: denied` + "\n" + `open /c/a\nremoved 3 files/x\ny: denied`},
+		{&os.LinkError{Op: "rename", Old: "a\nb", New: "c\nd", Err: errors.New("denied")}, `rename a\nb c\nd: denied`},
+		{errors.New("yaml: unmarshal errors:\n  line 4: \x1b[8m"), "yaml: unmarshal errors:\n  line 4: " + `\x1b[8m`},
+	} {
+		if got := EscapeError(c.err); got != c.want {
+			t.Errorf("got  %q\nwant %q", got, c.want)
+		}
 	}
 }

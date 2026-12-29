@@ -1,7 +1,6 @@
 package app
 
 import (
-	"errors"
 	"os/exec"
 
 	"github.com/dboeter/dotcrate/internal/adapters"
@@ -21,8 +20,8 @@ type DiagnosticView struct {
 // now, writes nothing and starts no runtime. It is separate from Status
 // and Needs: an ignored file is not drift, and blocks nothing.
 func (s *Session) Diagnose() ([]DiagnosticView, error) {
-	if e := s.PlanError(); e != "" {
-		return nil, errors.New(e)
+	if s.planErr != nil {
+		return nil, s.planErr
 	}
 	var out []DiagnosticView
 	for _, d := range adapters.Diagnose(s.home, s.records, func(program string) bool {

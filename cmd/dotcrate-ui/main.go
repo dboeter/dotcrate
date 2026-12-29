@@ -41,7 +41,7 @@ func main() {
 	if err := run(*noOpen); err != nil {
 		// An error can name a component, and a name can hold control
 		// characters.
-		fmt.Fprintln(os.Stderr, "dotcrate-ui: "+textfmt.Escape(err.Error()))
+		fmt.Fprintln(os.Stderr, "dotcrate-ui: "+textfmt.EscapeError(err))
 		os.Exit(1)
 	}
 }

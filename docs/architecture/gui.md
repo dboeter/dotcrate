@@ -70,12 +70,13 @@ is the file. A `pin` or `no-snapshot` line carries only the source.
 facade's views in three ways.
 
 - **Every string is escaped** as `dotcrate review` escapes it: a one-line field
-  (a name, a path, a key) through `textfmt.EscapeLine`, multi-line text
-  (a diff line, a preview, a message) through `textfmt.Escape`. So no
-  answer can carry a character that hides or reorders what a reviewer
-  sees. `encoding/json` alone would not do this: it turns invalid UTF-8
-  into U+FFFD and passes a bidi override through. Escaped, they show as
-  `\xNN` and `\u202e`. A preview is plain text, never rendered Markdown.
+  (a name, a path, a finding, why a component is refused) through
+  `textfmt.EscapeLine`, multi-line text (a diff line, a preview) through
+  `textfmt.Escape`, and an error through `textfmt.EscapeError`, which keeps a
+  path on one line. So no answer can carry a character that hides or reorders
+  what a reviewer sees. `encoding/json` alone would not do this: it turns
+  invalid UTF-8 into U+FFFD and passes a bidi override through. Escaped, they
+  show as `\xNN` and `\u202e`. A preview is plain text, never rendered Markdown.
 - **A value the page sends back is a pair** `{label, ref}`. The escape
   cannot be undone and two values can share a label, so the page shows
   `label` and returns `ref`, the base64url of the raw bytes. The server

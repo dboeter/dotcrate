@@ -10,6 +10,7 @@ import (
 	"github.com/dboeter/dotcrate/internal/components"
 	"github.com/dboeter/dotcrate/internal/flock"
 	"github.com/dboeter/dotcrate/internal/manifest"
+	"github.com/dboeter/dotcrate/internal/textfmt"
 )
 
 // Toggle stages including (on) or excluding the component of type typ
@@ -237,7 +238,7 @@ func (s *Session) SetOverride(key, installed string) (Outcome, error) {
 		// Checked only here: a reset to the shipped name must stay
 		// possible, since it repairs a config that holds a refused name.
 		if err := components.CheckInstalledName(installed); err != nil {
-			return Outcome{}, fmt.Errorf("override %s: %w", key, err)
+			return Outcome{}, fmt.Errorf("override %s: %w", textfmt.EscapeLine(key), err)
 		}
 		draft.Overrides[key] = installed
 	}

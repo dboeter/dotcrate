@@ -22,6 +22,7 @@ import (
 	"github.com/dboeter/dotcrate/internal/history"
 	"github.com/dboeter/dotcrate/internal/manifest"
 	"github.com/dboeter/dotcrate/internal/plan"
+	"github.com/dboeter/dotcrate/internal/textfmt"
 )
 
 // ErrVendored: Add refuses a candidate already in upstream/.
@@ -225,11 +226,11 @@ func (s *Session) planAdd(b BrowseView, name string, paths []string) (addPlan, e
 	for _, path := range paths {
 		i := slices.IndexFunc(b.Candidates, func(c CandidateView) bool { return c.Path == path })
 		if i < 0 {
-			return p, fmt.Errorf("%s is not a candidate of %s", path, b.URL)
+			return p, fmt.Errorf("%s is not a candidate of %s", textfmt.EscapeLine(path), b.URL)
 		}
 		c := b.Candidates[i]
 		if c.Vendored != "" {
-			return p, fmt.Errorf("%s is in upstream/%s: %w", path, c.Vendored, ErrVendored)
+			return p, fmt.Errorf("%s is in upstream/%s: %w", textfmt.EscapeLine(path), c.Vendored, ErrVendored)
 		}
 		t, _ := c.Type.internal()
 		p.picks = append(p.picks, components.Candidate{Type: t, Name: c.Name, Path: c.Path, Problem: c.Problem})

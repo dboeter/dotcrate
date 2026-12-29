@@ -202,7 +202,7 @@ func parseTags(data []byte) (map[string][]string, error) {
 	for id, tags := range file.Tags {
 		clean, err := cleanTags(tags)
 		if err != nil {
-			return nil, fmt.Errorf("%s: %s: %w", tagsFile, id, err)
+			return nil, fmt.Errorf("%s: %s: %w", tagsFile, textfmt.EscapeLine(id), err)
 		}
 		out[id] = clean
 	}

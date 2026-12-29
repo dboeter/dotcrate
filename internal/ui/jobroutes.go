@@ -129,7 +129,7 @@ func (s *Server) failure(j *job, err error) *JobError {
 	if s.jobs.wasCanceled(j) || interruptedChild(err) {
 		code = CodeCanceled
 	}
-	return jobError(code, err.Error())
+	return jobError(code, errorText(err))
 }
 
 // unsaved refuses a job that needs the saved config while edits are

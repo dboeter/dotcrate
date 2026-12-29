@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	goruntime "runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"github.com/dboeter/dotcrate/internal/core"
 	"github.com/dboeter/dotcrate/internal/fetch"
 	"github.com/dboeter/dotcrate/internal/fetch/fetchtest"
+	"github.com/dboeter/dotcrate/internal/history"
 	"github.com/dboeter/dotcrate/internal/manifest"
 	"github.com/dboeter/dotcrate/internal/vet"
 	"github.com/dboeter/dotcrate/internal/vet/vettest"
@@ -541,6 +543,28 @@ func TestCheckReportsUnchangedAndFailedSeparately(t *testing.T) {
 	}
 	if _, err := s.CheckUpdates(context.Background(), []string{"nope"}, nil); err == nil {
 		t.Fatal("check of an undeclared source succeeded")
+	}
+}
+
+// A failed check, and a run that the history does not hold, keep an error as
+// text. A path in it stays on one line.
+func TestAStoredErrorKeepsAPathOnOneLine(t *testing.T) {
+	if goruntime.GOOS == "windows" || os.Getuid() == 0 {
+		t.Skip("needs a line break in a file name and a directory that cannot be read")
+	}
+	repo, home, _ := updEnv(t)
+	s := load(t, repo, home)
+	us, err := s.CheckUpdates(context.Background(), nil, func(string) {
+		if err := os.Mkdir(filepath.Join(repo, "upstream", "acme", "skills", "go-profiling", "a\nb"), 0); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if err != nil || us[0].Result != UpdateFailed || !strings.Contains(us[0].Error, `a\nb: permission denied`) {
+		t.Errorf("check: %+v, %v", us, err)
+	}
+	var rep Report
+	if _ = finish(s.record(history.Update, ""), &rep, nil); !strings.Contains(rep.Unrecorded, `a\nb: permission denied`) {
+		t.Errorf("history: %+v", rep)
 	}
 }
 

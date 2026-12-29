@@ -257,6 +257,15 @@ func TestTagsRefusals(t *testing.T) {
 	}
 }
 
+// An entry is named by its component. A line break in that name does not
+// start a line in the error about the entry.
+func TestAnErrorNamesATaggedComponentOnOneLine(t *testing.T) {
+	_, err := parseTags([]byte("tags:\n  \"skills/src/a\\nb\": [\"\"]\n"))
+	if err == nil || !strings.Contains(err.Error(), `skills/src/a\nb: a tag is empty`) {
+		t.Errorf("got %v", err)
+	}
+}
+
 // An outside edit of the same component is refused and then shown; one of
 // another component is kept.
 func TestSetTagsKeepsAnOutsideEdit(t *testing.T) {

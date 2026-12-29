@@ -177,7 +177,7 @@ func (s *Session) record(kind history.Kind, note string, sources ...string) *his
 // change happened, and the report says it is not in the history.
 func finish(rec *history.Recorder, rep *Report, runErr error) error {
 	if _, err := rec.Finish(runErr); err != nil {
-		rep.Unrecorded = err.Error()
+		rep.Unrecorded = textfmt.EscapeError(err)
 		rep.Lines = append(rep.Lines, "not recorded in the source history: "+rep.Unrecorded)
 	}
 	return runErr
