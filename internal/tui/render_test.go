@@ -2,15 +2,19 @@ package tui
 
 import (
 	"errors"
+	"fmt"
 	"image/color"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/dboeter/dotcrate/internal/app"
+	"github.com/dboeter/dotcrate/internal/textfmt"
 )
 
 // noRawControl fails when a row holds one of the content's escape
@@ -267,4 +271,63 @@ func TestBackgroundColourRedrawsTheReview(t *testing.T) {
 	if !strings.Contains(lineWith(h.m.render(), "+new"), lightOK) {
 		t.Fatal("the review's added line kept the dark palette")
 	}
+}
+
+// A repository chooses how many tabs a line has. Measuring the whole line
+// again at each tab froze the screen for minutes on such a line.
+func TestALineOfTabsDoesNotFreezeTheScreen(t *testing.T) {
+	done := make(chan string)
+	go func() { done <- expandTabs(strings.Repeat("\t", 200_000) + "ab\tc") }()
+	select {
+	case got := <-done:
+		if want := strings.Repeat(" ", 8*200_000) + "ab      c"; got != want {
+			t.Fatalf("%d cells, want %d", len(got), len(want))
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("still expanding after 10 s")
+	}
+}
+
+// A finding that names a line opens its file there, under the message.
+func TestAFindingShowsItsMessageAndItsLine(t *testing.T) {
+	f := newFake()
+	var text strings.Builder
+	for i := range 200 {
+		fmt.Fprintf(&text, "text %d\n", i+1)
+	}
+	f.files = map[string]string{"/cfg/x": text.String()}
+	f.finds = []app.FindingView{{Gate: "injection", Level: "warning", Path: "/cfg/x", Message: "line 120: eval"}}
+	h := drive(t, f, 120, 30)
+	h.press("4", "enter")
+	h.contains("warning  injection  line 120: eval", " 120  text 120")
+	h.press("j", "j")
+	h.contains("warning  injection  line 120: eval", " 122  text 122")
+}
+
+// A message can be longer than the pane is wide, or high. What does not fit
+// above the file scrolls with it, so both can be read to the end. A line
+// break in it, which a file name can hold, does not start a row.
+func TestALongFindingMessageScrolls(t *testing.T) {
+	f := newFake()
+	f.files = map[string]string{"/cfg/x": "the file"}
+	f.finds = []app.FindingView{{Gate: "plan", Level: "error", Path: "/cfg/x", Message: "line 1\nof" + strings.Repeat(" more", 1000) + " the end"}}
+	h := drive(t, f, 120, 30)
+	h.press("4", "enter")
+	h.contains(`error  plan  line 1\nof more`)
+	for range 70 {
+		h.press("j")
+	}
+	h.contains(`error  plan  line 1\nof more`, "the end", "the file")
+}
+
+// Status groups destinations by the directory they share, and names it once.
+// On Windows an escaped character starts with the path separator, but it
+// separates nothing.
+func TestStatusGroupsByRealDirectories(t *testing.T) {
+	f := newFake()
+	dir := filepath.Join(".claude", "skills", "x\u202ey")
+	f.verdicts = []app.VerdictView{{Code: "MISSING", Owner: "claude", Destination: filepath.Join(f.Home(), dir, "a\u202eb.md")}}
+	h := drive(t, f, 120, 30)
+	h.press("3")
+	h.contains(filepath.Join("~", textfmt.EscapeLine(dir))+string(filepath.Separator), ` a\u202eb.md`)
 }

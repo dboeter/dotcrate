@@ -42,7 +42,7 @@ func updateCommand(source, ref, note string) command {
 			report, err = fetch.UpdateSource(ctx, cfg.RepoRoot, snapshots, source, ref)
 		}
 		for _, c := range report {
-			fmt.Println(c)
+			fmt.Println(textfmt.EscapeLine(c.String()))
 		}
 		finishRecord(rec, err, note)
 		return err

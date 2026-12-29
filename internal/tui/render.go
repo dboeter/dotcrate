@@ -105,9 +105,13 @@ func fitPath(p string, w int) string {
 	return fit(p, w)
 }
 
-// short shows a path under the config directory relative to it and one
-// under home as ~/…; the full path stays in detail pane titles.
-func (m *Model) short(p string) string {
+// short is a path as the screens show it: escaped and shortened. The full
+// path stays in detail pane titles.
+func (m *Model) short(p string) string { return textfmt.EscapeLine(m.shorten(p)) }
+
+// shorten makes a path under the config directory relative to it and one
+// under home ~/….
+func (m *Model) shorten(p string) string {
 	for _, root := range []struct{ dir, label string }{{m.f.ConfigDir(), ""}, {m.f.Home(), "~"}} {
 		if root.dir == "" {
 			continue
@@ -148,22 +152,25 @@ func rule(n int) string { return strings.Repeat("─", max(0, n)) }
 // box draws a pane of exactly w by h cells: a heading, a rule under it,
 // and the body, with no frame around it. The focused pane's heading is
 // in the accent and underlined with ━, an unfocused one in bold with a
-// light rule, so focus reads without colour.
+// light rule, so focus reads without colour. box escapes the title; the
+// rows of the body are drawn as they are, so they come escaped.
 func box(title string, body []string, w, h int, focused bool) []string {
+	st := stBold
+	if focused {
+		st = stAccent
+	}
+	return headedBox(st.Render(textfmt.EscapeLine(title)), body, w, h, focused)
+}
+
+// headedBox is box with a heading that has its own colours.
+func headedBox(head string, body []string, w, h int, focused bool) []string {
 	w, h = max(w, 6), max(h, 3)
 	cols, rows := boxInner(w, h)
-	t := ansi.Truncate(title, cols, "…")
-	tw := ansi.StringWidth(t)
-	plain := !strings.Contains(t, "\x1b") // a title with its own colours keeps them
-	head, under := t, stChrome.Render(rule(cols))
-	switch {
-	case focused:
-		under = stAccent.Render(strings.Repeat("━", tw)) + stChrome.Render(rule(cols-tw))
-		if plain {
-			head = stAccent.Render(t)
-		}
-	case plain:
-		head = stBold.Render(t)
+	head = ansi.Truncate(head, cols, "…")
+	under := stChrome.Render(rule(cols))
+	if focused {
+		n := ansi.StringWidth(head)
+		under = stAccent.Render(strings.Repeat("━", n)) + stChrome.Render(rule(cols-n))
 	}
 	out := []string{"  " + fit(head, cols) + "  ", "  " + under + "  "}
 	for i := 0; i < rows; i++ {
@@ -177,12 +184,13 @@ func box(title string, body []string, w, h int, focused bool) []string {
 }
 
 // modal draws a dialog that floats over the screen: the one place with a
-// full frame, since it sits on top of panes.
+// full frame, since it sits on top of panes. It escapes the title, as box
+// does.
 func modal(title string, body []string, w, h int) []string {
 	w, h = max(w, 6), max(h, 3)
 	inner := w - 2
 	cols, rows := boxInner(w, h)
-	t := ansi.Truncate(" "+title+" ", inner-1, "…")
+	t := ansi.Truncate(" "+textfmt.EscapeLine(title)+" ", inner-1, "…")
 	out := []string{stDim.Render("╭─") + stAccent.Render(t) + stDim.Render(rule(inner-1-ansi.StringWidth(t))+"╮")}
 	for i := 0; i < rows; i++ {
 		line := ""
@@ -207,6 +215,15 @@ func textLines(s string) []string {
 	lines := strings.Split(s, "\n")
 	for i, l := range lines {
 		lines[i] = strings.TrimSuffix(l, "\r")
+	}
+	return lines
+}
+
+// fileLines is the text of a file as the rows of a pane.
+func fileLines(text string) []string {
+	lines := textLines(text)
+	for i, l := range lines {
+		lines[i] = expandTabs(textfmt.Escape(l))
 	}
 	return lines
 }
@@ -280,7 +297,7 @@ type row struct {
 }
 
 func (r row) render() string {
-	s := r.text
+	s := expandTabs(r.text)
 	if r.st != nil {
 		s = r.st.Render(s)
 	}
@@ -394,7 +411,8 @@ func expandTabs(s string) string {
 	for i, p := range parts {
 		b.WriteString(p)
 		if i < len(parts)-1 {
-			b.WriteString(strings.Repeat(" ", 8-ansi.StringWidth(b.String())%8))
+			// p starts at a stop, so its own width gives the next one
+			b.WriteString(strings.Repeat(" ", 8-ansi.StringWidth(p)%8))
 		}
 	}
 	return b.String()
@@ -485,6 +503,7 @@ func (m *Model) topBar() string {
 	if home := m.f.Home(); home != "" && cfg != home && strings.HasPrefix(cfg, home+string(filepath.Separator)) {
 		cfg = "~" + strings.TrimPrefix(cfg, home)
 	}
+	cfg = textfmt.EscapeLine(cfg)
 	if ansi.StringWidth(cfg) > room {
 		cfg = strings.TrimRight(fitPath(cfg, max(room, 8)), " ")
 	}
@@ -581,9 +600,10 @@ func hintBar(local, global []hint, w int) string {
 }
 
 func (m *Model) footer() string {
+	msg := textfmt.EscapeLine(m.msg)
 	switch {
 	case m.in.active:
-		return fit(" "+m.in.label+": "+m.in.buf+"█   "+renderHints([]hint{{"enter", "apply"}, {"esc", "cancel"}}), m.w)
+		return fit(" "+textfmt.EscapeLine(m.in.label+": "+m.in.buf)+"█   "+renderHints([]hint{{"enter", "apply"}, {"esc", "cancel"}}), m.w)
 	case m.running != "" && m.ending:
 		return fit(" "+stWarn.Render("Cancelling "+m.running+"…"), m.w)
 	case m.running != "" && !m.cancellable() && m.ctrlC:
@@ -595,11 +615,11 @@ func (m *Model) footer() string {
 	case m.overlay == ovVet:
 		return m.vetFooter()
 	case m.msg == refusedMsg && m.msgErr:
-		return fit(" "+stErr.Render(m.msg)+"   "+renderHints([]hint{{"V", "review"}}), m.w)
+		return fit(" "+stErr.Render(msg)+"   "+renderHints([]hint{{"V", "review"}}), m.w)
 	case m.msg != "" && m.msgErr:
-		return fit(" "+stErr.Render(m.msg), m.w)
+		return fit(" "+stErr.Render(msg), m.w)
 	case m.msg != "":
-		return fit(" "+m.msg+"   "+renderHints([]hint{{"?", "keys"}}), m.w)
+		return fit(" "+msg+"   "+renderHints([]hint{{"?", "keys"}}), m.w)
 	}
 	local, global := footerKeys(m.tab, m.overlay)
 	if m.tab == tabOverview && m.overlay == ovNone && (m.ovMore > 0 || m.ovScroll > 0) {
@@ -738,7 +758,8 @@ func runningTitle(verb string) string {
 	return "Running " + verb + "…"
 }
 
-// runTitle summarises a finished run in the action's own word.
+// runTitle summarises a finished run in the action's own word. It is for a
+// pane title or the footer, which escape it.
 func runTitle(verb string, rep *app.Report, err error, verdicts []app.VerdictView, added int) string {
 	if errors.Is(err, context.Canceled) {
 		return fmt.Sprintf("Cancelled %s.", verb)
@@ -747,7 +768,7 @@ func runTitle(verb string, rep *app.Report, err error, verdicts []app.VerdictVie
 		return refusedTitle
 	}
 	if err != nil { // the run log shows the lines after the first
-		return fmt.Sprintf("%s failed: %s", verb, textfmt.EscapeLine(textLines(err.Error())[0]))
+		return fmt.Sprintf("%s failed: %s", verb, textLines(err.Error())[0])
 	}
 	clean := 0
 	for _, v := range verdicts {
@@ -832,7 +853,7 @@ func (m *Model) findingLine(f app.FindingView, w int) string {
 	if f.Level == "error" {
 		g = stErr.Render("✗")
 	}
-	return g + " " + fit(f.Gate, 10) + " " + fitPath(m.short(f.Path), max(20, w/3)) + "  " + f.Message
+	return g + " " + fit(f.Gate, 10) + " " + fitPath(m.short(f.Path), max(20, w/3)) + "  " + textfmt.EscapeLine(f.Message)
 }
 
 // overlayWidth is how wide a modal is on a screen of w cells.
@@ -853,7 +874,7 @@ func (m *Model) overlayLines() []string {
 		for _, r := range m.recs {
 			if !owners[r.Owner] {
 				owners[r.Owner] = true
-				names = append(names, r.Owner)
+				names = append(names, textfmt.EscapeLine(r.Owner))
 			}
 		}
 		return modal("Uninstall everything dotcrate installed?", []string{
@@ -878,7 +899,7 @@ func (m *Model) overlayLines() []string {
 // action: the verb, with the one source an update moves.
 func (m *Model) saveThen() string {
 	if m.afterSave == "update" && m.updating != "" {
-		return "update " + textfmt.EscapeLine(m.updating)
+		return "update " + m.updating
 	}
 	return m.afterSave
 }
@@ -908,7 +929,7 @@ func (m *Model) saveOverlay(w int) []string {
 				del++
 			}
 		}
-		label := fmt.Sprintf("%s  +%d −%d", d.Path, add, del)
+		label := fmt.Sprintf("%s  +%d −%d", textfmt.EscapeLine(d.Path), add, del)
 		if d.Path == cur.Path {
 			label = stBold.Render("[" + label + "]")
 		}
@@ -924,6 +945,6 @@ func (m *Model) saveOverlay(w int) []string {
 	for len(lines) < h-4 {
 		lines = append(lines, "")
 	}
-	lines = append(lines, "", actions("enter", confirm, "esc", "Cancel"))
+	lines = append(lines, "", actions("enter", textfmt.EscapeLine(confirm), "esc", "Cancel"))
 	return modal(title, lines, w, h)
 }

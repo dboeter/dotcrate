@@ -35,6 +35,7 @@ type fake struct {
 	lines    []string // what the next run prints, as core reports it
 	pending  int      // Pending calls
 	cfgDir   string
+	planErr  string
 	upDiff   app.DiffView // what UpstreamDiff returns
 
 	vetViews   []app.VetView // what Vet("") returns; Vet(key) filters by key
@@ -66,7 +67,7 @@ func (f *fake) Components() []app.ComponentView           { return f.comps }
 func (f *fake) Runtimes() []app.RuntimeView               { return f.rts }
 func (f *fake) Records() []app.RecordView                 { return f.recs }
 func (f *fake) Findings() []app.FindingView               { return f.finds }
-func (f *fake) PlanError() string                         { return "" }
+func (f *fake) PlanError() string                         { return f.planErr }
 func (f *fake) Status() []app.VerdictView                 { return f.verdicts }
 func (f *fake) Presets() []app.PresetView                 { return f.presets }
 func (f *fake) Overrides() []app.OverrideView             { return f.overrides }

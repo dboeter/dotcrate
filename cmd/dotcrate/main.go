@@ -499,7 +499,7 @@ func runInstall(cfg plan.Config, home string) error {
 		finishRecord(rec, err, "")
 	}
 	for _, c := range changes {
-		fmt.Println(c)
+		fmt.Println(textfmt.EscapeLine(c.String()))
 	}
 	if err != nil {
 		return err

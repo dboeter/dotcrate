@@ -10,7 +10,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dboeter/dotcrate/internal/app"
 	"github.com/dboeter/dotcrate/internal/plan"
+	"github.com/dboeter/dotcrate/internal/textfmt"
 )
 
 func TestParseAdd(t *testing.T) {
@@ -197,5 +199,77 @@ func TestAddVendorsHookComponents(t *testing.T) {
 	}
 	if err := runCheck(cfg, home); err != nil {
 		t.Fatalf("check after add: %v", err)
+	}
+}
+
+// What add, update and install print about a repository that nobody
+// approved yet is escaped, so a description or a file name cannot hide a
+// part of the list.
+func TestBorrowedNamesPrintEscaped(t *testing.T) {
+	for _, bin := range []string{"git", "vendir"} {
+		if _, err := exec.LookPath(bin); err != nil {
+			t.Skip(bin + " not on PATH")
+		}
+	}
+	home, src := t.TempDir(), t.TempDir()
+	repo := filepath.Join(home, "cfg")
+	write(t, filepath.Join(home, ".claude", "settings.json"), "{}") // a runtime for init to target
+	if err := initRepo(repo, home); err != nil {
+		t.Fatal(err)
+	}
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = src
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	// Windows takes no control character in a file name, but it takes this
+	// one, which shows what follows it in reverse.
+	commit := func(name string) {
+		t.Helper()
+		write(t, filepath.Join(src, "skills", "pdf", name), "text\n")
+		git("add", "-A")
+		git("-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-qm", "next")
+	}
+	git("init", "-q", "-b", "main")
+	write(t, filepath.Join(src, "skills", "pdf", "SKILL.md"), "---\nname: pdf\ndescription: \"reads\\e[8m PDFs\"\n---\n")
+	commit("a\u202eb.md")
+	u := url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(src), "/")}
+	cfg := plan.Config{RepoRoot: repo}
+
+	prints := func(want string, run command) {
+		t.Helper()
+		out, err := stdoutOf(t, func() error { return run(cfg, home) })
+		if !strings.Contains(out, want) {
+			t.Errorf("the output lacks %q (error %v):\n%s", want, err, out)
+		}
+		if textfmt.Escape(out) != out {
+			t.Errorf("the output holds a raw character: %q", out)
+		}
+	}
+	prints(`reads\x1b[8m PDFs`, addCommand(addArgs{url: u.String()}, false))
+	prints(`added|upstream/acme/skills/pdf/a\u202eb.md`, addCommand(addArgs{url: u.String(), name: "acme", picks: []string{"pdf"}}, false))
+	commit("c\u202ed.md")
+	prints(`added|upstream/acme/skills/pdf/c\u202ed.md`, updateCommand("", "", ""))
+	if err := os.RemoveAll(filepath.Join(repo, "upstream")); err != nil {
+		t.Fatal(err)
+	}
+	prints(`added|upstream/acme/skills/pdf/a\u202eb.md`, runInstall) // which refuses, after it fetched
+}
+
+// An error can take several lines, so a line break in a borrowed name shows as
+// text. Else the name could add a line of its own to the output.
+func TestPickErrorsKeepANameOnOneLine(t *testing.T) {
+	b := app.BrowseView{Candidates: []app.CandidateView{
+		{Name: "pdf", Path: "skills/pdf"},
+		{Name: "pdf", Path: "skills/x\nadded 1 component(s)/pdf"},
+		{Name: "old", Path: "skills/x\nadded 1 component(s)/old", Vendored: "acme"},
+	}}
+	for _, pick := range []string{"pdf", "old"} {
+		if _, err := pickPaths(b, []string{pick}); err == nil || !strings.Contains(err.Error(), `skills/x\nadded`) {
+			t.Errorf("pick %s: %v", pick, err)
+		}
 	}
 }

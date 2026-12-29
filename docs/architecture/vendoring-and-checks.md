@@ -340,8 +340,9 @@ both `internal/app` and `internal/check`.
   characters, carriage returns inside a line, invalid UTF-8, and the
   invisible and bidirectional Unicode characters in everything `dotcrate review`
   prints, component names included, so content cannot hide a line on
-  the terminal. Every error dotcrate prints and every `dotcrate check` finding is
-  escaped the same way (`textfmt.Escape`). A snapshot in which the
+  the terminal. Whatever else dotcrate prints from a file is escaped the
+  same way: errors, findings, the listing of `dotcrate add`, change reports,
+  and every screen of the TUI ([tui.md](tui.md)). A snapshot in which the
   component's path runs into a file (a `skills/` that was a symlink
   then) does not hold the component. A binary file cannot be shown
   as lines, so review shows its size and SHA-256 on each side instead, and

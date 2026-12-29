@@ -252,3 +252,13 @@ func TestInstallRefusalKeepsANameOnOneLine(t *testing.T) {
 		t.Fatalf("install refusal = %q; want the name on one line", errorLine(err))
 	}
 }
+
+// The reason for a refusal names a file of the component. A line break in that
+// name does not end the line, so it cannot pass for the next component.
+func TestReviewKeepsARefusalOnOneLine(t *testing.T) {
+	var out strings.Builder
+	printVet(&errWriter{w: &out}, app.VetView{Key: "a/x", Type: app.Skills, Refused: "x/l\napproved a/x is not a regular file"})
+	if want := "== a/x (skills)\ncannot be approved: x/l\\napproved a/x is not a regular file\n\n"; out.String() != want {
+		t.Errorf("got %q, want %q", out.String(), want)
+	}
+}

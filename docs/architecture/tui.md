@@ -242,10 +242,17 @@ at the right edge and leaves off whole local keys that do not fit.
 - `Model.render` returns the screen as text; tests strip ANSI and assert
   on words, never on padding. Escaping tests also read the raw rows, as
   `ansi.Strip` would hide a raw escape from content.
-- Text from content or errors is escaped (`textfmt`): one-row fields,
-  errors and diff labels through `EscapeLine`; diff line text through
-  `Escape`, after splitting at LF. Diff rows come from `Hunks` and each
-  line's `EOL`, so a CRLF ending shows as a dim `␍`.
+- Any string from the facade can come from a file that somebody else
+  wrote: the add overlay shows a repository that nobody approved. Drawn as
+  it is, it could hide text, and Bubble Tea hands some control sequences to
+  the terminal. So every string is escaped where it is drawn (`textfmt`).
+  `box` and `modal` escape their title, the footer its message and its
+  prompt, and `short` a path. The rows of a pane come escaped: a one-row
+  field or an error through `EscapeLine`, the text of a file through
+  `fileLines`, a diff through `diffRows`. `TestNoScreenDrawsARawString`
+  walks through the screens with hostile strings.
+- Diff rows come from `Hunks` and each line's `EOL`, so a CRLF ending shows
+  as a dim `␍`. A tab becomes spaces, at the widths that the layout counts.
 - Detail panes are cached per destination and comparison, and the cache
   is dropped on every `reload` and resize, so a diff is computed once
   per state and width.

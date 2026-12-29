@@ -139,12 +139,12 @@ func (m *Model) presetQuestion(w int) []string {
 			body = append(body, strings.Repeat(" ", indent)+l)
 		}
 	}
-	skill := textfmt.EscapeLine(ask.skill)
-	say(0, ask.runtime+" takes its skills from preset "+ask.preset+".")
+	skill, runtime := textfmt.EscapeLine(ask.skill), textfmt.EscapeLine(ask.runtime)
+	say(0, runtime+" takes its skills from preset "+textfmt.EscapeLine(ask.preset)+".")
 	body = append(body, "", stBold.Render("p")+"  Change the preset")
-	say(3, verb+skill+" on "+strings.Join(m.presetUsers(ask.preset), ", ")+".")
-	body = append(body, "", stBold.Render("o")+"  Give "+ask.runtime+" its own list")
-	say(3, verb+skill+" on "+ask.runtime+" only. Later changes of the preset no longer reach "+ask.runtime+".")
+	say(3, verb+skill+" on "+textfmt.EscapeLine(strings.Join(m.presetUsers(ask.preset), ", "))+".")
+	body = append(body, "", stBold.Render("o")+"  Give "+runtime+" its own list")
+	say(3, verb+skill+" on "+runtime+" only. Later changes of the preset no longer reach "+runtime+".")
 	body = append(body, "", actions("p", "Preset", "o", "Own list", "esc", "Cancel"))
 	return modal("Change the preset or one runtime?", body, w, len(body)+2)
 }
