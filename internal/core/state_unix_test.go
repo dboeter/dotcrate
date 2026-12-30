@@ -36,8 +36,8 @@ func TestLoadStateTakesOnlyARegularFile(t *testing.T) {
 	if _, err := loadState(home); err == nil || !strings.Contains(err.Error(), "over the limit") {
 		t.Errorf("oversized: err = %v", err)
 	}
-	target := filepath.Join(home, "real.json")
-	if err := os.WriteFile(target, []byte(`{"entries":{"/x":{"hash":"h"}}}`), 0o600); err != nil {
+	target, dest := filepath.Join(home, "real.json"), filepath.Join(home, "x")
+	if err := os.WriteFile(target, []byte(`{"entries":{"`+dest+`":{"hash":"h"}}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Remove(p); err != nil {
@@ -46,7 +46,7 @@ func TestLoadStateTakesOnlyARegularFile(t *testing.T) {
 	if err := os.Symlink(target, p); err != nil {
 		t.Fatal(err)
 	}
-	if st, err := loadState(home); err != nil || st.Entries["/x"].Hash != "h" {
+	if st, err := loadState(home); err != nil || st.Entries[dest].Hash != "h" {
 		t.Errorf("link: %+v, %v", st, err)
 	}
 }

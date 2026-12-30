@@ -319,7 +319,7 @@ reads an installed file is not core's question: `dotcrate status
 
 | Path | Holds |
 | --- | --- |
-| `~/.dotcrate/state.json` | one entry per placed destination: content hash, the `seeded` flag, or, for a `merge` destination, `keys`: each owned path with its owner and the hash of the value dotcrate wrote, and `created`: the parent objects dotcrate created that still hold an owned path |
+| `~/.dotcrate/state.json` | `home`, the home directory that every path in it starts with, and one entry per placed destination: content hash, the `seeded` flag, or, for a `merge` destination, `keys`: each owned path with its owner and the hash of the value dotcrate wrote, and `created`: the parent objects dotcrate created that still hold an owned path |
 | `~/.dotcrate/backups/<mirrored path>/<UTC time>` | the five newest prior versions of each destination, mode 0600 (a settings file may hold secrets) |
 | `~/.dotcrate/lock` | machine lock |
 | `~/.dotcrate/skill-index.txt` | the shared plan's skill index, a managed destination like any other |
@@ -371,6 +371,14 @@ covered by these locks.
 - **Unreadable `state.json`** (one that is not a regular file, such as a
   FIFO, or is over 64 MiB, too): install, uninstall, and status block
   before any mutation.
+- **Copied or renamed home**: the paths in `state.json` are absolute, and
+  `home` says which directory they start with. When that is not the current
+  home, every verb reads them as paths below the current one, so a copy
+  changes only its own files. v0.3.0 and older wrote no `home`, but they
+  placed the skill index before anything else, and its path shows the home
+  (`state.oldHome`). A state that names a file outside its home blocks like
+  an unreadable one. Backups keep the path that the home had, so `Backups`
+  and restore do not find those from before a copy or a rename.
 - **Lock held**: blocks before any mutation and names the holder.
 - **Record fails mid-apply**: blocks. Earlier records stay applied, and
   the state is saved, so it matches what is on disk.
@@ -387,7 +395,8 @@ The full table is the [failure matrix](README.md#failure-behaviour).
 Normal commands never repair anything. Recovery is a separate, explicit
 step.
 
-- **`state.json` unreadable**: move it aside and reinstall:
+- **`state.json` unreadable, or it names a file outside its home**: move it
+  aside and reinstall:
   `mv ~/.dotcrate/state.json ~/.dotcrate/state.json.$(date +%Y%m%dT%H%M%S).bak && dotcrate install`.
   Planned destinations are re-adopted: identical bytes are kept, and
   differing ones are backed up and replaced. Destinations that only the

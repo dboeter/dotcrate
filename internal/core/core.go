@@ -104,7 +104,49 @@ func (e stateEntry) keyed() bool { return e.Keys != nil }
 // state is the machine-local install state: one entry per placed
 // destination. It exists so removal is provable after the repo moves on.
 type state struct {
+	// Home is the home directory that the paths in the file start with. They
+	// are not relative to it, because v0.3.0 would then look for them below
+	// its working directory.
+	Home    string                `json:"home,omitempty"`
 	Entries map[string]stateEntry `json:"entries"`
+}
+
+// settle makes the entries those of home, which can be a copy of the home
+// that they were recorded in, or the same one under another name. It fails
+// when they name anything outside the home that they were recorded in.
+func (st *state) settle(home string) error {
+	from := st.Home
+	if from == "" {
+		from = st.oldHome(home)
+	}
+	entries := map[string]stateEntry{}
+	for _, dest := range slices.Sorted(maps.Keys(st.Entries)) {
+		if !within(from, dest) {
+			return fmt.Errorf("%s is outside the home directory %s; move the state file away and run dotcrate install", dest, from)
+		}
+		rel, _ := filepath.Rel(from, dest) // within asked the same
+		entries[filepath.Join(home, rel)] = st.Entries[dest]
+	}
+	st.Entries = entries
+	return nil
+}
+
+// oldHome is the home that a state of v0.3.0 or older was recorded in. It
+// does not say, but those versions placed the skill index before anything
+// else, in the state directory, so the home is the directory above that. A
+// skill can hold a directory of the same name, but only deeper.
+func (st state) oldHome(home string) string {
+	found := ""
+	for _, dest := range slices.Sorted(maps.Keys(st.Entries)) {
+		dir := filepath.Dir(dest)
+		if dir == StateDir(filepath.Dir(dir)) && (found == "" || len(dir) < len(found)) {
+			found = dir
+		}
+	}
+	if found == "" {
+		return home
+	}
+	return filepath.Dir(found)
 }
 
 // StateDir holds everything dotcrate keeps per machine: install state,
@@ -161,11 +203,11 @@ func loadState(home string) (state, error) {
 	if err != nil {
 		return st, err
 	}
-	if err := json.Unmarshal(data, &st); err != nil {
-		return st, fmt.Errorf("state %s: %w", statePath(home), err)
+	if err = json.Unmarshal(data, &st); err == nil {
+		err = st.settle(filepath.Clean(home))
 	}
-	if st.Entries == nil {
-		st.Entries = map[string]stateEntry{}
+	if err != nil {
+		return st, fmt.Errorf("state %s: %w", statePath(home), err)
 	}
 	return st, nil
 }
@@ -204,6 +246,7 @@ func readState(p string) ([]byte, error) {
 }
 
 func saveState(home string, st state) error {
+	st.Home = filepath.Clean(home)
 	data, err := json.MarshalIndent(st, "", "  ")
 	if err != nil {
 		return err
