@@ -353,7 +353,7 @@ func TestDryRunNamesALinkAboveASettingsFile(t *testing.T) {
 	} {
 		write(t, filepath.Join(cfg.RepoRoot, filepath.FromSlash(c.file)), c.text)
 		out, err := stdoutOf(t, func() error { return dryRunCommand(false)(cfg, home) })
-		reason := claude + " is a symlink to " + theirs + "; replace it with a real directory before dotcrate manages " + dest + " (core.md §Recovery, handover)"
+		reason := claude + " is a symlink to " + theirs + "; replace it with a real directory before dotcrate manages " + dest + " (dotcrate import says how)"
 		if err == nil || err.Error() != "install would refuse: "+reason {
 			t.Errorf("%s: err = %v", c.name, err)
 		}

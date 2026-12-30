@@ -19,6 +19,7 @@ and explains it. A change there is a change of behaviour, not of the scenario.
 | `translated-definition` | One agent definition in two runtimes' formats |
 | `hooks-from-several-tools` | Other tools' hooks on an event that the config also uses, and on one that it does not |
 | `manual-steps` | Things that no component type covers |
+| `npx-skills` | One shared copy of each skill with links to it, and a list that names their sources |
 
 ## Format
 

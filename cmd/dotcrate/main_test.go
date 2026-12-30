@@ -14,5 +14,6 @@ func TestMain(m *testing.M) {
 	for _, k := range fetch.RepoEnv {
 		_ = os.Unsetenv(k)
 	}
+	_ = os.Unsetenv("XDG_STATE_HOME") // npx skills keeps its list there
 	os.Exit(m.Run())
 }

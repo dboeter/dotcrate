@@ -13,6 +13,7 @@ import (
 
 	"github.com/dboeter/dotcrate/internal/adapters"
 	"github.com/dboeter/dotcrate/internal/components"
+	"github.com/dboeter/dotcrate/internal/core"
 	"github.com/dboeter/dotcrate/internal/flock"
 )
 
@@ -29,6 +30,14 @@ type ImportListing struct {
 	// Notes are what stands there and is no component: it needs a step by
 	// hand, or another installer manages it.
 	Notes []ImportNote
+	// Add is where to add the skills from that npx skills installed and the
+	// config does not have yet.
+	Add []ImportSource
+	// Handover are the skills that the config has and npx skills manages
+	// too. Two installers must not write to one path.
+	Handover []ImportHandover
+	// NpxError is why the list of npx skills could not be read.
+	NpxError string
 }
 
 // ImportComponent is every copy of one component: one type and one name.
@@ -39,12 +48,18 @@ type ImportComponent struct {
 	Copies   []ImportCopy // by runtime name
 	Variants int          // how many different contents were read
 	Config   *ImportConfig
+	Npx      *NpxOrigin // set for a skill that npx skills lists as its own
 }
 
 // ImportCopy is one copy with where it came from.
 type ImportCopy struct {
-	Runtime string
+	Runtime string // or SharedPlace
 	InventoryItem
+	// SameAs is SharedPlace for a link that leads to the copy there. It then
+	// has that copy's Variant.
+	SameAs string
+	// InTheWay: install refuses to run because of this link.
+	InTheWay bool
 	// Variant numbers the content, from 1 in runtime order. Equal trees
 	// share a number, and so does a translated copy that is exactly what
 	// install writes from that variant. 0: the content is unknown, or is
@@ -66,12 +81,16 @@ type ImportCopy struct {
 	Blocked string
 }
 
-// ImportConfig is the component the config installs under the same name.
+// ImportConfig is the component the config installs under the same name,
+// or the one it vendored from where npx skills got the skill.
 type ImportConfig struct {
+	Name    string   // its installed name, when that is another
 	Origin  string   // "own", or the source it is vendored from
 	Variant int      // the variant it equals; 0 when it equals none
 	Differs []string // from variant 1, or in executable bits from the variant it equals
 	Reason  string   // why its files could not be compared
+
+	files []InventoryFile
 }
 
 // ImportNote is one thing that an import does not cover.
@@ -96,17 +115,64 @@ func (s *Session) imports(ctx context.Context) (ImportListing, error) {
 		return ImportListing{}, err
 	}
 	out := ImportListing{RecordsError: view.RecordsError, Notes: importNotes(view)}
+	for i, n := range out.Notes {
+		if s.inTheWay(n.Path) {
+			out.Notes[i].Text += "; in the way of dotcrate install, which needs a real directory here"
+		}
+	}
+	listed, err := npxSkills(s.home)
+	if err != nil {
+		out.NpxError = err.Error()
+	}
+	skills := map[string]ImportComponent{}
 	for _, c := range groupCopies(view) {
 		if !slices.ContainsFunc(c.Copies, func(p ImportCopy) bool { return p.Ownership != OwnerManaged }) {
 			out.Managed++
 			continue
 		}
+		if o, ok := listed[c.Name]; ok && c.Type == Skills {
+			c.Npx = &o
+		}
 		if err := s.compareCopies(ctx, &c); err != nil {
 			return ImportListing{}, err
 		}
 		out.Components = append(out.Components, c)
+		if c.Type == Skills {
+			skills[c.Name] = c
+		}
 	}
+	var add []NpxOrigin
+	for _, name := range slices.Sorted(maps.Keys(listed)) {
+		c, stands := skills[name]
+		_, has := s.componentAs(components.Skill, name)
+		switch {
+		case has || c.Config != nil:
+			out.Handover = append(out.Handover, ImportHandover{Name: name, Differs: stands && c.holdsMore()})
+		case stands && listed[name].URL != "":
+			add = append(add, listed[name])
+		}
+	}
+	out.Add = sourcesOf(add)
 	return out, nil
+}
+
+// holdsMore reports whether a copy that DotCrate did not place has a file
+// that the config's component lacks or has with other content, or could
+// not be compared with it.
+func (c ImportComponent) holdsMore() bool {
+	if c.Config == nil {
+		return true
+	}
+	have := map[string]string{}
+	for _, f := range c.Config.files {
+		have[f.Path] = f.SHA256
+	}
+	return slices.ContainsFunc(c.Copies, func(p ImportCopy) bool {
+		if p.State == FoundLinked || p.Ownership == OwnerManaged {
+			return false
+		}
+		return p.State != FoundOK || slices.ContainsFunc(p.Files, func(f InventoryFile) bool { return have[f.Path] != f.SHA256 })
+	})
 }
 
 // componentKinds are the location kinds that hold components, in
@@ -120,7 +186,7 @@ func groupCopies(view InventoryView) []ImportComponent {
 	var out []ImportComponent
 	for _, kind := range componentKinds {
 		byName := map[string]*ImportComponent{}
-		for _, rt := range view.Runtimes {
+		for _, rt := range view.places() {
 			for _, l := range rt.Locations {
 				if l.Kind != string(kind) {
 					continue
@@ -243,19 +309,57 @@ func blocked(kind ComponentType, p ImportCopy) string {
 	return ""
 }
 
+// followShared marks the links that lead to the copy in the shared
+// directory. It goes by the path that a link names and reads nothing
+// through it.
+func (c *ImportComponent) followShared() {
+	i := slices.IndexFunc(c.Copies, func(p ImportCopy) bool { return p.Runtime == SharedPlace && p.State != FoundLinked })
+	if i < 0 {
+		return
+	}
+	for n := range c.Copies {
+		p := &c.Copies[n]
+		if p.State != FoundLinked {
+			continue
+		}
+		to := filepath.FromSlash(p.Target)
+		if !filepath.IsAbs(to) {
+			to = filepath.Join(filepath.Dir(p.Path), to)
+		}
+		if filepath.Clean(to) == c.Copies[i].Path {
+			p.SameAs, p.Variant = SharedPlace, c.Copies[i].Variant
+			p.Blocked = "it is a link to the copy of " + SharedPlace + "; import that one"
+		}
+	}
+}
+
 // compareCopies fills in what needs more than the inventory: the config's own
-// component of the same name, and how a translated copy relates to the
-// variants.
+// component of the same name, how a translated copy relates to the
+// variants, and what a link leads to and stops.
 func (s *Session) compareCopies(ctx context.Context, c *ImportComponent) error {
-	sc := s.reader(ctx)
 	first := slices.IndexFunc(c.Copies, func(p ImportCopy) bool { return p.Variant == 1 })
 	var err error
 	if c.Config, err = s.inConfig(ctx, c, first); err != nil {
 		return err
 	}
-	if first < 0 {
-		return ctx.Err()
+	if first >= 0 {
+		s.compareTranslated(ctx, c)
 	}
+	for i := range c.Copies {
+		p := &c.Copies[i]
+		p.InTheWay = s.inTheWay(p.Path)
+	}
+	c.followShared()
+	return ctx.Err()
+}
+
+// inTheWay reports whether p is a link that install refuses to write through.
+func (s *Session) inTheWay(p string) bool {
+	return slices.ContainsFunc(s.verdicts, func(v core.Verdict) bool { return v.Link != "" && v.Link == p })
+}
+
+func (s *Session) compareTranslated(ctx context.Context, c *ImportComponent) {
+	sc := s.reader(ctx)
 	for i := range c.Copies {
 		p := &c.Copies[i]
 		if !p.Translated || p.State != FoundOK {
@@ -277,7 +381,6 @@ func (s *Session) compareCopies(ctx context.Context, c *ImportComponent) error {
 			}
 		}
 	}
-	return ctx.Err()
 }
 
 // reader reads single files of s.home as the inventory does.
@@ -368,29 +471,36 @@ func (s *scanner) translated(l adapters.Location, from InventoryItem, have *Inve
 }
 
 // inConfig describes the component the config installs as c's type and
-// name, or returns nil when there is none.
+// name, or vendored from c's origin, or returns nil when there is none.
 func (s *Session) inConfig(ctx context.Context, c *ImportComponent, first int) (*ImportConfig, error) {
 	t, _ := c.Type.internal()
-	i := slices.IndexFunc(s.resolved, func(r components.Component) bool { return r.Type == t && r.Installed == c.Name })
-	if i < 0 {
+	found, ok := s.componentAs(t, c.Name)
+	if !ok && c.Npx != nil {
+		found, ok = s.vendoredFrom(*c.Npx)
+	}
+	if !ok {
 		return nil, nil
 	}
-	found := s.resolved[i]
 	cfg := &ImportConfig{Origin: found.Origin}
-	var digest string
-	var files []InventoryFile
+	if found.Installed != c.Name {
+		cfg.Name = found.Installed
+	}
+	it, err := s.configItem(ctx, found)
+	if err != nil {
+		return nil, err
+	}
+	digest, files := it.Digest, it.Files
+	cfg.Reason = it.Reason
 	if found.Origin != components.OriginOwn {
 		digest = s.vetted[componentID(found)].Digest
 		if digest == "" {
 			cfg.Reason = "its files could not be read"
 		}
-	} else {
-		it, err := s.ownItem(ctx, t, found.Name)
-		if err != nil {
-			return nil, err
-		}
-		digest, files, cfg.Reason = it.Digest, it.Files, it.Reason
 	}
+	if it.State != FoundOK {
+		files = nil // some have no hash
+	}
+	cfg.files = files
 	for _, p := range c.Copies {
 		if digest != "" && p.Digest == digest && !p.Translated {
 			cfg.Variant = p.Variant
@@ -409,9 +519,20 @@ func (s *Session) inConfig(ctx context.Context, c *ImportComponent, first int) (
 // ownItem reads the config's own component of type t and name as the
 // inventory reads a runtime's. One that is not there reads FoundAbsent.
 func (s *Session) ownItem(ctx context.Context, t components.Type, name string) (InventoryItem, error) {
+	return s.itemIn(ctx, adapters.ConfigLocation(filepath.Clean(s.repo), t), name)
+}
+
+// configItem reads any component of the config in the same way.
+func (s *Session) configItem(ctx context.Context, c components.Component) (InventoryItem, error) {
+	at := adapters.ConfigLocation(filepath.Clean(s.repo), c.Type)
+	at.Path = filepath.Dir(c.Path)
+	return s.itemIn(ctx, at, c.Name)
+}
+
+func (s *Session) itemIn(ctx context.Context, at adapters.Location, name string) (InventoryItem, error) {
 	sc := &scanner{ctx: ctx, home: filepath.Clean(s.repo), limits: defaultLimits, buf: make([]byte, 64<<10),
-		only: &onlyName{kind: adapters.LocationKind(t.Dir()), name: name}}
-	l := sc.location(adapters.ConfigLocation(sc.home, t))
+		only: &onlyName{kind: at.Kind, name: name}}
+	l := sc.location(at)
 	if err := ctx.Err(); err != nil {
 		return InventoryItem{}, err
 	}
@@ -426,7 +547,7 @@ func (s *Session) ownItem(ctx context.Context, t components.Type, name string) (
 // component type.
 func importNotes(view InventoryView) []ImportNote {
 	var out []ImportNote
-	for _, rt := range view.Runtimes {
+	for _, rt := range view.places() {
 		separate := slices.ContainsFunc(rt.Locations, func(l InventoryLocation) bool {
 			return l.Kind == string(adapters.LocationHookRegistration)
 		})

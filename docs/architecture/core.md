@@ -297,7 +297,9 @@ A `STALE` verdict also holds the `Action` that install takes on the file or
 key, from the functions install itself uses: an unedited one is deleted, an
 edited one stays and is no longer managed. A `DRIFTED` verdict on a file that
 install placed says what changed since: the installed file (`Edited`), what
-the plan renders there (`Moved`), or both. The printed line leaves these out.
+the plan renders there (`Moved`), or both. An `INVALID` verdict on a
+destination below a linked directory names that link (`Link`). The printed
+line leaves these out.
 A `merge` destination gets one verdict per owned path, printed
 `<code>|<owner>|<dest>#<path>`, or a single
 `INVALID|<owner>|<dest>|<reason>` when the destination is a symlink,
@@ -404,7 +406,8 @@ step.
   entries by hand.
 - **Install refuses with "is a symlink to"** (a directory on the way to
   a destination is a link): another installer manages that directory.
-  Hand it over as below, then install.
+  `dotcrate import` lists each such link, and the command that removes the
+  ones of `npx skills`. Hand any other over as below, then install.
 - **Handover from an installer that makes links.** On a machine that such
   an installer set up, `~/.claude/settings.json`, `CLAUDE.md`, `agents`
   and `hooks` can be links into its own tree. Never let two installers

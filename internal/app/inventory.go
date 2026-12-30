@@ -75,6 +75,22 @@ type InventoryView struct {
 	// every Ownership is then OwnerUncertain.
 	RecordsError string
 	Runtimes     []InventoryRuntime // sorted by name
+	// Shared is the skills directory that several runtimes read and that
+	// DotCrate never installs into (adapters.SharedSkills).
+	Shared InventoryLocation
+}
+
+// SharedPlace is what an import calls the shared skills directory, where
+// it names a runtime for any other copy.
+const SharedPlace = "shared"
+
+// places are the runtimes and, last, the shared skills directory, unless
+// the scan was for another kind of component.
+func (v InventoryView) places() []InventoryRuntime {
+	if v.Shared.Kind == "" {
+		return v.Runtimes
+	}
+	return append(slices.Clip(v.Runtimes), InventoryRuntime{Name: SharedPlace, Locations: []InventoryLocation{v.Shared}})
 }
 
 // InventoryRuntime is one runtime's locations.
@@ -213,6 +229,12 @@ func inventoryOf(ctx context.Context, home string, limits inventoryLimits, only 
 			return InventoryView{}, err
 		}
 		view.Runtimes = append(view.Runtimes, out)
+	}
+	if shared := adapters.SharedSkills(home); s.only == nil || s.only.kind == shared.Kind {
+		view.Shared = s.location(shared)
+	}
+	if err := ctx.Err(); err != nil {
+		return InventoryView{}, err
 	}
 	return view, nil
 }

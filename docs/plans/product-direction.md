@@ -76,7 +76,9 @@ Built as `dotcrate import`. The guide says
 [how to use it](../guide.md#importing-a-component), and
 [ADR 0021](../adr/0021-import-copies-into-the-config-and-needs-its-preview.md)
 why the preview comes first. It covers skills, agent definitions and hook
-components. Instruction files and settings still move by hand.
+components. It also reads the list of `npx skills`, and prints the commands that
+get those skills [from their own repositories](../guide.md#coming-from-npx-skills).
+Instruction files and settings still move by hand.
 
 ### Make the component library searchable
 

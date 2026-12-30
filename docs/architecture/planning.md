@@ -209,6 +209,11 @@ disk. `PlaceOf(home, path)` goes the other way: the runtime, component
 type and installed name a destination belongs to, also when no plan has
 it any more.
 
+`SharedSkills(home)` is `~/.agents/skills`. Codex, OpenCode and Pi read it
+beside their own directory, and other installers keep their copies there.
+It is no runtime's location and no plan uses it. The inventory reads it for
+an import.
+
 An adapter may also set `unsupported`: paths its runtime reads and
 DotCrate does not manage, each with the reason. No plan uses them. They
 are `~/.claude/commands`, `~/.codex/AGENTS.override.md`,

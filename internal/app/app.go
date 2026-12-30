@@ -173,6 +173,7 @@ type VerdictView struct {
 	Code, Owner, Destination     string
 	Runtime                      string      // the runtime that reads the destination, empty when none does, as for DotCrate's own skill index
 	Key, Reason                  string      // owned path of a settings file; why it is INVALID
+	Link                         string      // the linked directory that makes it INVALID, when one does
 	Action                       core.Action // what install does with a STALE one, else empty
 	ComponentID                  string      // "<type>/<origin>/<name>", empty for a destination no component decides
 	Type                         ComponentType
@@ -645,7 +646,7 @@ func (s *Session) Status() []VerdictView {
 		rec := by[v.Destination]
 		from := rec.From
 		out[i] = VerdictView{
-			Code: v.Code, Owner: v.Owner, Destination: v.Destination, Key: v.Key, Reason: v.Reason, Action: v.Action,
+			Code: v.Code, Owner: v.Owner, Destination: v.Destination, Key: v.Key, Reason: v.Reason, Link: v.Link, Action: v.Action,
 			ComponentID: attributionID(from), Type: ComponentType(from.Type),
 			Origin: from.Origin, Component: from.Component, Installed: from.Installed,
 			Edited: v.Edited, Adoptable: v.Edited && !v.Moved && adoptable(rec),

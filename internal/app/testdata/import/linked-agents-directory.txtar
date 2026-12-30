@@ -7,7 +7,7 @@ handover: .claude/agents
 replaced: .claude/agents/checker.md
 kept: .claude/agents/planner.md
 kept: old-installer/agents/checker.md
-found: note claude .claude/agents: a link to old-installer/agents, not followed; another installer or the user manages what it leads to
+found: note claude .claude/agents: a link to old-installer/agents, not followed; another installer or the user manages what it leads to; in the way of dotcrate install, which needs a real directory here
 
 -- config/install.yml --
 runtimes:

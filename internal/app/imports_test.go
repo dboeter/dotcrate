@@ -37,6 +37,12 @@ func listing(t *testing.T, s *Session) []string {
 			if p.State == FoundLinked {
 				extra = " to " + p.Target
 			}
+			if p.SameAs != "" {
+				extra += "; same as " + p.SameAs
+			}
+			if p.InTheWay {
+				extra += "; in the way"
+			}
 			for _, d := range p.Differs {
 				extra += "; " + d
 			}
@@ -56,8 +62,24 @@ func listing(t *testing.T, s *Session) []string {
 			for _, d := range c.Config.Differs {
 				extra += "; " + d
 			}
-			add("%s/%s: config %s variant %d%s", c.Type, c.Name, c.Config.Origin, c.Config.Variant, extra)
+			add("%s/%s: config %s variant %d%s", c.Type, c.Name, strings.TrimSuffix(c.Config.Origin+"/"+c.Config.Name, "/"), c.Config.Variant, extra)
 		}
+		if c.Npx != nil {
+			add("%s/%s: npx skills from %s", c.Type, c.Name, c.Npx.From)
+		}
+	}
+	for _, src := range l.Add {
+		add("add %s %s: %s", src.URL, src.Ref, strings.Join(src.Paths, ","))
+	}
+	for _, h := range l.Handover {
+		extra := ""
+		if h.Differs {
+			extra = ", save its copy first"
+		}
+		add("take %s out of npx skills%s", h.Name, extra)
+	}
+	if l.NpxError != "" {
+		add("npx skills: %s", l.NpxError)
 	}
 	for _, n := range l.Notes {
 		add("note %s %s: %s", n.Runtime, n.Path, n.Text)

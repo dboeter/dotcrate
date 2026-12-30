@@ -62,7 +62,13 @@ func NeedsOf(dirty []string, planErr string, findings []FindingView, verdicts []
 		out = append(out, Need{NeedReview, waiting, textfmt.Plural(waiting, "vendored component") + " " + agree(waiting, "awaits", "await") + " approval", "dotcrate review"})
 	}
 	if n, parts := drift(verdicts); n > 0 {
-		out = append(out, Need{NeedDrift, n, fmt.Sprintf("%s %s from the plan: %s", textfmt.Plural(n, "installed file"), agree(n, "differs", "differ"), strings.Join(parts, ", ")), "dotcrate install"})
+		need := Need{NeedDrift, n, fmt.Sprintf("%s %s from the plan: %s", textfmt.Plural(n, "installed file"), agree(n, "differs", "differ"), strings.Join(parts, ", ")), "dotcrate install"}
+		if links := linksInTheWay(verdicts); links > 0 {
+			// install would refuse; the listing says whose the links are
+			need.Text += "; " + textfmt.Plural(links, "link") + " in the way"
+			need.Command = "dotcrate import"
+		}
+		out = append(out, need)
 	}
 	unpinned := 0
 	for _, src := range sources {
@@ -92,6 +98,18 @@ func drift(verdicts []VerdictView) (int, []string) {
 		}
 	}
 	return n, parts
+}
+
+// linksInTheWay counts the linked directories that install refuses to write
+// through.
+func linksInTheWay(verdicts []VerdictView) int {
+	links := map[string]bool{}
+	for _, v := range verdicts {
+		if v.Link != "" {
+			links[v.Link] = true
+		}
+	}
+	return len(links)
 }
 
 // agree picks the singular or plural form for n.

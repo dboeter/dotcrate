@@ -273,3 +273,13 @@ func TestPickErrorsKeepANameOnOneLine(t *testing.T) {
 		}
 	}
 }
+
+// A repository can have dropped several of the skills that a command names,
+// so the refusal names them all: the user corrects the command once.
+func TestPickNamesEveryMissingCandidate(t *testing.T) {
+	b := app.BrowseView{URL: "https://example.com/a.git", Candidates: []app.CandidateView{{Name: "here", Path: "skills/here"}}}
+	_, err := pickPaths(b, []string{"skills/one", "skills/here", "skills/two"})
+	if want := `https://example.com/a.git has no candidate "skills/one", "skills/two"; dotcrate add https://example.com/a.git lists them`; err == nil || err.Error() != want {
+		t.Errorf("err = %v, want %s", err, want)
+	}
+}

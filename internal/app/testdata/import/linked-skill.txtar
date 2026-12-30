@@ -9,7 +9,7 @@ adopted: .claude/skills/tidy-notes/SKILL.md
 adopted: .claude/skills/tidy-notes/references/format.md
 kept: old-installer/skills/tidy-notes/SKILL.md
 manual: remove the skill from the other installer's list, or its next run links it again
-found: skills/tidy-notes: claude variant 0 linked uncertain, blocked to old-installer/skills/tidy-notes
+found: skills/tidy-notes: claude variant 0 linked uncertain, blocked to old-installer/skills/tidy-notes; in the way
 found: skills/tidy-notes: config own variant 0
 
 -- config/install.yml --

@@ -15,8 +15,9 @@ manual: make ~/.agents a real directory with a copy of its skills/ before the ol
 manual: one link is already broken before the import; report it, do not repair or remove it
 found: skills/draw-charts: claude variant 0 linked uncertain, blocked to ../../.agents/skills/draw-charts
 found: skills/gone: claude variant 0 linked uncertain, blocked to ../../.agents/skills/gone
-found: skills/tidy-notes: claude variant 0 linked uncertain, blocked to .agents/tidy-notes
+found: skills/tidy-notes: claude variant 0 linked uncertain, blocked to .agents/tidy-notes; in the way
 found: skills/tidy-notes: config own variant 0
+found: note shared .agents: a link to old-installer/skills, not followed; another installer or the user manages what it leads to
 
 -- config/install.yml --
 runtimes:
