@@ -1,7 +1,6 @@
 package main
 
 import (
-	"io"
 	"net/url"
 	"os"
 	"os/exec"
@@ -46,24 +45,10 @@ func TestParseAdd(t *testing.T) {
 }
 
 // stdoutOf runs fn with stdout captured.
-func stdoutOf(t *testing.T, fn func() error) (string, error) {
+func stdoutOf(t *testing.T, fn func() error) (out string, err error) {
 	t.Helper()
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	orig := os.Stdout
-	os.Stdout = w
-	runErr := fn()
-	os.Stdout = orig
-	if err := w.Close(); err != nil {
-		t.Fatal(err)
-	}
-	out, err := io.ReadAll(r)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(out), runErr
+	out = captureStdout(t, func() { err = fn() })
+	return out, err
 }
 
 func TestAddListsThenVendorsPicks(t *testing.T) {
