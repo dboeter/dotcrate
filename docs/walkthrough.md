@@ -25,7 +25,7 @@ On **Linux**, open a new terminal:
 
 ```bash
 mkdir ~/dotcrate-trial && cd ~/dotcrate-trial && mkdir bin
-tag=v0.2.0
+tag=v0.3.0
 curl -fLO "https://github.com/dboeter/dotcrate/releases/download/$tag/dotcrate_${tag}_linux_amd64.tar.gz"
 curl -fLO "https://github.com/dboeter/dotcrate/releases/download/$tag/SHA256SUMS"
 curl -fLO https://github.com/carvel-dev/vendir/releases/download/v0.47.0/vendir-linux-amd64
@@ -33,7 +33,7 @@ curl -fLO https://github.com/carvel-dev/vendir/releases/download/v0.47.0/checksu
 sha256sum --check --ignore-missing SHA256SUMS checksums.txt
 ```
 
-On **macOS** (from v0.3.0 on), open a new terminal:
+On **macOS**, open a new terminal:
 
 ```bash
 mkdir ~/dotcrate-trial && cd ~/dotcrate-trial && mkdir bin
@@ -50,7 +50,7 @@ On **Windows**, open a new PowerShell window:
 
 ```powershell
 mkdir ~\dotcrate-trial; cd ~\dotcrate-trial; mkdir bin
-$tag = 'v0.2.0'
+$tag = 'v0.3.0'
 curl.exe -fLO "https://github.com/dboeter/dotcrate/releases/download/$tag/dotcrate_${tag}_windows_amd64.zip"
 curl.exe -fLO "https://github.com/dboeter/dotcrate/releases/download/$tag/SHA256SUMS"
 curl.exe -fLO https://github.com/carvel-dev/vendir/releases/download/v0.47.0/vendir-windows-amd64.exe
