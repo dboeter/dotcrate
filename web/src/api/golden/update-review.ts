@@ -139,7 +139,7 @@ export const updateReview: UpdateReviewResponse = {
           "label": "skills/hello/SKILL.md",
           "ref": "c2tpbGxzL2hlbGxvL1NLSUxMLm1k"
         },
-        "message": "no description\nadd one",
+        "message": "no description\\nadd one",
         "unselected": false
       },
       {

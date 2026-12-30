@@ -229,6 +229,7 @@ flowchart TD
   adapters --> plan
   adapters --> components
   adapters --> manifest
+  adapters --> textfmt
   check --> core
   check --> plan
   check --> components
@@ -239,6 +240,7 @@ flowchart TD
   core --> plan
   core --> flock
   fetch --> manifest
+  fetch --> textfmt
   history --> components
   history --> core
   history --> fetch

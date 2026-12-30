@@ -24,6 +24,9 @@ func line(s string) string { return textfmt.EscapeLine(s) }
 // text escapes multi-line text and keeps its line breaks.
 func text(s string) string { return textfmt.Escape(s) }
 
+// errorText is text for an error: a path in it stays on one line.
+func errorText(err error) string { return textfmt.EscapeError(err) }
+
 // newRef pairs raw's label with the reference the page sends back.
 func newRef(raw string) Ref {
 	return Ref{Label: line(raw), Ref: base64.RawURLEncoding.EncodeToString([]byte(raw))}
@@ -80,7 +83,7 @@ func stateOf(f stateReader) State {
 		Runtimes:   each(f.Runtimes(), runtimeOf),
 		Records:    each(f.Records(), recordOf),
 		Findings:   each(f.Findings(), findingOf),
-		PlanError:  text(f.PlanError()),
+		PlanError:  line(f.PlanError()),
 		Status:     each(f.Status(), verdictOf),
 		Overrides:  each(f.Overrides(), overrideOf),
 		Presets:    each(f.Presets(), presetOf),
@@ -111,7 +114,7 @@ func componentOf(c app.ComponentView, tags []string) Component {
 		Source:    line(c.Source),
 		Pins:      each(c.Pins, line),
 		Approval:  line(string(c.Approval)),
-		Refused:   text(c.Refused),
+		Refused:   line(c.Refused),
 		Digest:    line(c.Digest),
 		Selected:  c.Selected,
 		Update:    line(string(c.Update)),
@@ -181,7 +184,7 @@ func recordOf(r app.RecordView) PlanRecord {
 }
 
 func findingOf(f app.FindingView) Finding {
-	out := Finding{Gate: line(f.Gate), Level: line(f.Level), Message: text(f.Message), Unselected: f.Unselected}
+	out := Finding{Gate: line(f.Gate), Level: line(f.Level), Message: line(f.Message), Unselected: f.Unselected}
 	if f.Path != "" {
 		ref := newRef(f.Path)
 		out.Path = &ref
@@ -200,7 +203,7 @@ func verdictOf(v app.VerdictView) Verdict {
 		Runtime:     line(v.Runtime),
 		Destination: newRef(v.Destination),
 		Key:         line(v.Key),
-		Reason:      text(v.Reason),
+		Reason:      line(v.Reason),
 		Action:      line(string(v.Action)),
 		ComponentID: line(v.ComponentID),
 		Type:        line(string(v.Type)),
@@ -293,7 +296,7 @@ func reportOf(r app.Report) Report {
 		Verb:       line(r.Verb),
 		Changes:    each(r.Changes, changeOf),
 		Findings:   each(r.Findings, findingOf),
-		Lines:      each(r.Lines, text),
+		Lines:      each(r.Lines, line),
 		Failed:     r.Failed,
 		Unrecorded: text(r.Unrecorded),
 	}
@@ -306,7 +309,7 @@ func candidateOf(c app.CandidateView) Candidate {
 		Path:        newRef(c.Path),
 		Description: text(c.Description),
 		Preview:     text(c.Preview),
-		Problem:     text(c.Problem),
+		Problem:     line(c.Problem),
 		Vendored:    line(c.Vendored),
 	}
 }
@@ -340,7 +343,7 @@ func reviewOf(v app.VetView) Review {
 		Files:        each(v.Files, fileDiffOf),
 		Findings:     each(v.Findings, findingOf),
 		Approved:     v.Approved,
-		Refused:      text(v.Refused),
+		Refused:      line(v.Refused),
 		BaseLabel:    line(v.BaseLabel),
 		Destinations: each(v.Destinations, line),
 		Update:       line(v.Update),
@@ -388,7 +391,7 @@ func updateComponentOf(c app.UpdateComponentView) UpdateComponent {
 		CurrentDigest:  line(c.CurrentDigest),
 		ProposedDigest: line(c.ProposedDigest),
 		Approval:       line(string(c.Approval)),
-		Refused:        text(c.Refused),
+		Refused:        line(c.Refused),
 		Findings:       each(c.Findings, findingOf),
 	}
 }

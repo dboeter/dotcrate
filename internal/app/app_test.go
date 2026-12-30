@@ -3,6 +3,7 @@ package app
 import (
 	"errors"
 	"github.com/dboeter/dotcrate/internal/vet/vettest"
+	"io/fs"
 	"os"
 	"path/filepath"
 	goruntime "runtime"
@@ -764,5 +765,44 @@ func TestRevertAfterPartialSaveKeepsSavedInstall(t *testing.T) {
 	}
 	if got := read(t, filepath.Join(repo, "install.yml")); !strings.Contains(got, "exclude: [beta]") {
 		t.Fatalf("follow-up Save overwrote saved install.yml with stale state:\n%s", got)
+	}
+}
+
+// Diagnose returns the plan's error and not its text, in which nothing tells a
+// path from the rest.
+func TestDiagnoseReturnsThePlanError(t *testing.T) {
+	want := &fs.PathError{Op: "open", Path: "/c/a\nb", Err: fs.ErrPermission}
+	if _, err := (&Session{planErr: want}).Diagnose(); !errors.Is(err, want) {
+		t.Errorf("got %v", err)
+	}
+}
+
+// An error can quote the name of a component or a path in it. A line break in
+// that name does not start a line of its own.
+func TestErrorsKeepAComponentNameOnOneLine(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("needs a line break in a file name")
+	}
+	repo, home := fixture(t)
+	write(t, filepath.Join(repo, "skills", "a\nb", "SKILL.md"), "---\nname: \"a\\nb\"\ndescription: d\n---\n")
+	s := load(t, repo, home)
+	b := BrowseView{Candidates: []CandidateView{{Type: Skills, Name: "a\nb", Path: "skills/a\nb", Vendored: "src"}}}
+	_, override := s.SetOverride("own/a\nb", "x y")
+	_, own := s.Vet("own/a\nb")
+	_, unknown := s.Vet("src-a/a\nb")
+	_, vendored := s.PlanAdd(b, "new", []string{"skills/a\nb"})
+	_, noCandidate := s.PlanAdd(b, "new", []string{"agents/a\nb"})
+	_, dir := s.File("skills/a\nb")
+	if err := os.Symlink(home, filepath.Join(repo, "skills", "a\nb", "out")); err != nil {
+		t.Fatal(err)
+	}
+	_, outside := s.File("skills/a\nb/out")
+	for name, err := range map[string]error{
+		"override": override, "own": own, "unknown": unknown, "vendored": vendored, "no candidate": noCandidate,
+		"a directory": dir, "outside": outside,
+	} {
+		if err == nil || !strings.Contains(err.Error(), `/a\nb`) {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

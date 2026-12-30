@@ -153,6 +153,10 @@ type update struct {
 	landed          bool                   // ApplyUpdate moved the pin and files: nothing is left to apply
 }
 
+// fail says why the check failed. It keeps the text alone, so a path in it is
+// escaped here.
+func (u *update) fail(err error) { u.result, u.err = UpdateFailed, textfmt.EscapeError(err) }
+
 // updComp is one changed component. c is the staged component (the
 // current one for a removal).
 type updComp struct {
@@ -278,7 +282,7 @@ func (s *Session) checkOne(ctx context.Context, srcs, lock []byte, name, fp stri
 		if cerr := ctx.Err(); cerr != nil {
 			return nil, fmt.Errorf("check %s: %w", name, cerr)
 		}
-		u.result, u.err = UpdateFailed, err.Error()
+		u.fail(err)
 		return u, nil
 	}
 	err = s.withLock(flock.AcquireShared, func() error {
@@ -293,7 +297,7 @@ func (s *Session) checkOne(ctx context.Context, srcs, lock []byte, name, fp stri
 	})
 	if err != nil {
 		st.Close()
-		u.result, u.err = UpdateFailed, err.Error()
+		u.fail(err)
 		return u, nil
 	}
 	if u.result != UpdateAvailable {

@@ -92,7 +92,7 @@ func (s *Server) editAndSave(dropBrowse bool, fn func() (app.Outcome, error)) fu
 		}
 		if !wasBroken && out.PlanErr != "" {
 			s.f.Revert()
-			return errors.New(out.PlanErr)
+			return errors.New(line(out.PlanErr))
 		}
 		if err := s.f.Save(); err != nil {
 			s.f.Revert()

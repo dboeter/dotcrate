@@ -83,7 +83,7 @@ export const finished: Finished[] = [
             "label": "skills/hello/SKILL.md",
             "ref": "c2tpbGxzL2hlbGxvL1NLSUxMLm1k"
           },
-          "message": "no description\nadd one",
+          "message": "no description\\nadd one",
           "unselected": false
         },
         {
@@ -204,7 +204,7 @@ export const finished: Finished[] = [
             "label": "skills/hello/SKILL.md",
             "ref": "c2tpbGxzL2hlbGxvL1NLSUxMLm1k"
           },
-          "message": "no description\nadd one",
+          "message": "no description\\nadd one",
           "unselected": false
         },
         {
@@ -322,7 +322,7 @@ export const finished: Finished[] = [
             "label": "skills/hello/SKILL.md",
             "ref": "c2tpbGxzL2hlbGxvL1NLSUxMLm1k"
           },
-          "message": "no description\nadd one",
+          "message": "no description\\nadd one",
           "unselected": false
         },
         {
@@ -539,7 +539,7 @@ export const finished: Finished[] = [
                 "label": "skills/hello/SKILL.md",
                 "ref": "c2tpbGxzL2hlbGxvL1NLSUxMLm1k"
               },
-              "message": "no description\nadd one",
+              "message": "no description\\nadd one",
               "unselected": false
             },
             {
@@ -571,7 +571,7 @@ export const finished: Finished[] = [
             }
           ],
           "approved": true,
-          "refused": "a file is a symlink\nit can never be approved",
+          "refused": "a file is a symlink\\nit can never be approved",
           "destinations": [
             "claude",
             "codex"
@@ -725,7 +725,7 @@ export const finished: Finished[] = [
               "currentDigest": "",
               "proposedDigest": "",
               "approval": "refused",
-              "refused": "run.sh is not a regular file\na vendored component must be plain files",
+              "refused": "run.sh is not a regular file\\na vendored component must be plain files",
               "findings": []
             }
           ],

@@ -122,14 +122,35 @@ func TestMappingEscapesEveryDisplayedString(t *testing.T) {
 	scan(back)
 }
 
-// A one-line field escapes the newline; multi-line text keeps it.
+// What the checks say about a component can quote its files, so it takes one
+// line, as in the CLI and the TUI. The output of a program keeps its lines.
 func TestMappingKeepsLineBreaksOnlyInMultiLineText(t *testing.T) {
-	f := findingOf(app.FindingView{Gate: "g\nh", Message: "one\ntwo"})
-	if f.Gate != `g\nh` {
-		t.Errorf("Gate = %q, want the newline escaped", f.Gate)
+	const s, one = "one\ntwo", `one\ntwo`
+	f := findingOf(app.FindingView{Message: s})
+	state := stateOf(fakeState{PlanErr: s, FindingViews: []app.FindingView{{Message: s}}})
+	for name, got := range map[string]string{
+		"finding":                  f.Message,
+		"refused component":        componentOf(app.ComponentView{Refused: s}, nil).Refused,
+		"refused review":           reviewOf(app.VetView{Refused: s}).Refused,
+		"refused update":           updateComponentOf(app.UpdateComponentView{Refused: s}).Refused,
+		"candidate":                candidateOf(app.CandidateView{Problem: s}).Problem,
+		"verdict":                  verdictOf(app.VerdictView{Reason: s}).Reason,
+		"report line":              reportOf(app.Report{Lines: []string{s}}).Lines[0],
+		"plan error":               state.PlanError,
+		"finding of the plan gate": state.Findings[0].Message, // the page hides it by its text
+	} {
+		if got != one {
+			t.Errorf("%s: %q, want one line", name, got)
+		}
 	}
-	if f.Message != "one\ntwo" {
-		t.Errorf("Message = %q, want the line break kept", f.Message)
+	for name, got := range map[string]string{
+		"diff line": diffLineOf(app.DiffLine{Text: s}).Text,
+		"update":    updateOf(app.UpdateView{Error: s}).Error,
+		"answer":    errorResponse(1, CodeRefused, s, "").Message,
+	} {
+		if got != s {
+			t.Errorf("%s: %q, want the line break kept", name, got)
+		}
 	}
 }
 

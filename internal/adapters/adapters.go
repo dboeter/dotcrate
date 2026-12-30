@@ -16,6 +16,7 @@ import (
 	"github.com/dboeter/dotcrate/internal/core"
 	"github.com/dboeter/dotcrate/internal/manifest"
 	"github.com/dboeter/dotcrate/internal/plan"
+	"github.com/dboeter/dotcrate/internal/textfmt"
 )
 
 func init() {
@@ -200,7 +201,7 @@ func planTypes(cfg plan.Config, owner string, d destinations) ([]plan.Record, er
 	if d.hooks != nil {
 		frag, err := hookFragment(cfg, *d.hooks, d.roots[components.Hook])
 		if err != nil {
-			return nil, err
+			return nil, textfmt.OneLine(err)
 		}
 		if frag != nil {
 			dest := d.hooksFile
@@ -486,7 +487,7 @@ func componentRecords(cfg plan.Config, c components.Component, owner, root strin
 // Renderers have no side effects.
 func checkRender(cfg plan.Config, r plan.Record) error {
 	if _, err := core.Render(cfg, r); err != nil {
-		return fmt.Errorf("%s for runtime %s: %w", r.Source, r.Owner, err)
+		return textfmt.OneLine(fmt.Errorf("%s for runtime %s: %w", r.Source, r.Owner, err))
 	}
 	return nil
 }

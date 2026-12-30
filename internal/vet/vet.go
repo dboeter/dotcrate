@@ -121,11 +121,11 @@ func inspect(repoRoot string, c components.Component) (Item, bool, error) {
 		if linked == "" {
 			return it, false, nil
 		}
-		it.Err = fmt.Errorf("%s links into upstream/, or is a junction dotcrate cannot resolve; a vendored component must be plain files", linked)
+		it.Err = fmt.Errorf("%s links into upstream/, or is a junction dotcrate cannot resolve; a vendored component must be plain files", textfmt.EscapeLine(linked))
 		return it, true, nil
 	}
 	if !resolvesInto {
-		it.Err = fmt.Errorf("%s resolves outside upstream/ (to %s)", c.Path, resolved)
+		it.Err = fmt.Errorf("%s resolves outside upstream/ (to %s)", textfmt.EscapeLine(c.Path), textfmt.EscapeLine(resolved))
 		return it, true, nil
 	}
 	rel, err := filepath.Rel(upReal, resolved)
@@ -150,7 +150,7 @@ func inspect(repoRoot string, c components.Component) (Item, bool, error) {
 type notRegular struct{ path string }
 
 func (e notRegular) Error() string {
-	return fmt.Sprintf("%s is not a regular file; a vendored component must be plain files", e.path)
+	return textfmt.EscapeLine(e.path) + " is not a regular file; a vendored component must be plain files"
 }
 
 // readPlain reads the component's files at dir (already resolved) by

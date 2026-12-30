@@ -340,7 +340,7 @@ func (m *Model) lastRunLines() []string {
 	}
 	lines := []string{stBold.Render(m.report.Verb) + "  " + state}
 	if m.repErr != nil && !errors.Is(m.repErr, context.Canceled) {
-		lines = append(lines, stErr.Render(textfmt.EscapeLine(textLines(m.repErr.Error())[0])))
+		lines = append(lines, stErr.Render(textfmt.EscapeLine(errLines(m.repErr)[0])))
 	}
 	lines = append(lines, stDim.Render(fmt.Sprintf("%s, %s, %s of output.",
 		textfmt.Plural(len(m.report.Changes), "change"), textfmt.Plural(len(m.report.Findings), "finding"), textfmt.Plural(len(m.report.Lines), "line"))))

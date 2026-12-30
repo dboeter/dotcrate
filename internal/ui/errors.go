@@ -66,8 +66,8 @@ func asAPIError(err error) *apiError {
 	}
 	for _, row := range errorRows {
 		if errors.Is(err, row.err) {
-			return &apiError{status: row.status, code: row.code, message: err.Error()}
+			return &apiError{status: row.status, code: row.code, message: errorText(err)}
 		}
 	}
-	return &apiError{status: http.StatusUnprocessableEntity, code: CodeRefused, message: err.Error()}
+	return &apiError{status: http.StatusUnprocessableEntity, code: CodeRefused, message: errorText(err)}
 }

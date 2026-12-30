@@ -17,6 +17,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/dboeter/dotcrate/internal/manifest"
+	"github.com/dboeter/dotcrate/internal/textfmt"
 )
 
 // OriginOwn is the origin of components written in this repo, as opposed
@@ -190,7 +191,7 @@ func Resolve(list []Component, overrides map[string]string) ([]Component, error)
 			return nil, fmt.Errorf("override key %q matches no discovered component (want origin/name)", key)
 		}
 		if err := CheckInstalledName(overrides[key]); err != nil {
-			return nil, fmt.Errorf("override %s: %w", key, err)
+			return nil, fmt.Errorf("override %s: %w", textfmt.EscapeLine(key), err)
 		}
 		for _, i := range idx {
 			out[i].Installed = overrides[key]

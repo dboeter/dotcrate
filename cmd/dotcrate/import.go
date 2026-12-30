@@ -76,18 +76,11 @@ func importCommand(a importArgs) command {
 	run := runImport(a)
 	return func(cfg plan.Config, home string) error {
 		if err := run(cfg, home); err != nil {
-			return oneLineError{err}
+			return textfmt.OneLine(err)
 		}
 		return nil
 	}
 }
-
-// oneLineError prints on one line: a file name that an import met can
-// hold a line break, and its second half would read as output of its own.
-type oneLineError struct{ error }
-
-func (e oneLineError) Error() string { return textfmt.EscapeLine(e.error.Error()) }
-func (e oneLineError) Unwrap() error { return e.error }
 
 func runImport(a importArgs) command {
 	return func(cfg plan.Config, home string) error {

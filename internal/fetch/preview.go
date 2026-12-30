@@ -120,7 +120,7 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 		if cerr := ctx.Err(); cerr != nil {
 			return "", fmt.Errorf("git %s: %w", args[0], cerr)
 		}
-		return "", fmt.Errorf("git %s: %w\n%s", args[0], err, strings.TrimSpace(stderr.String()))
+		return "", fmt.Errorf("git %s: %w%s", args[0], err, quoted(stderr.Bytes()))
 	}
 	return stdout.String(), nil
 }

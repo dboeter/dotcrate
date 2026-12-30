@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"os"
 	"os/exec"
@@ -896,4 +897,36 @@ func TestDroppedReservationClearsItsInterrupt(t *testing.T) {
 	}
 	release()
 	within(t, "the stop", closed)
+}
+
+// noPlan is a session in which an edit leaves a config without a plan.
+type noPlan struct{ *fake }
+
+func (noPlan) Toggle(string, app.ComponentType, string, bool) (app.Outcome, error) {
+	return app.Outcome{PlanErr: "one\ntwo"}, nil
+}
+
+// The refusal of such an edit is the plan's error, on one line as in the state.
+func TestARefusedEditShowsThePlanErrorOnOneLine(t *testing.T) {
+	h := start(t, noPlan{newFake()})
+	a := h.post("/api/edits/toggle", ToggleRequest{Revision: 1, Runtime: "claude", Type: "skills", Installed: refOf("hi"), On: true})
+	if got := wantError(t, a, http.StatusUnprocessableEntity, CodeRefused).Message; got != `one\ntwo` {
+		t.Errorf("got %q", got)
+	}
+}
+
+// An error can take several lines, but a path that the system names in it
+// takes one, in the answer to a call and in the end of a job.
+func TestAPathInAnErrorStaysOnOneLine(t *testing.T) {
+	err := fmt.Errorf("planner claude: %w", &fs.PathError{Op: "open", Path: "/c/a\nremoved 3 files", Err: errors.New("denied")})
+	want := `planner claude: open /c/a\nremoved 3 files: denied`
+	if got := asAPIError(err).message; got != want {
+		t.Errorf("answer: %q", got)
+	}
+	f := newFake()
+	f.fails("RunProgress", err)
+	h := start(t, f)
+	if fin := h.finished(run(h, "install")); fin.Error == nil || fin.Error.Message != want {
+		t.Errorf("job: %+v", fin.Error)
+	}
 }

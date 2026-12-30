@@ -248,7 +248,8 @@ at the right edge and leaves off whole local keys that do not fit.
   the terminal. So every string is escaped where it is drawn (`textfmt`).
   `box` and `modal` escape their title, the footer its message and its
   prompt, and `short` a path. The rows of a pane come escaped: a one-row
-  field or an error through `EscapeLine`, the text of a file through
+  field or an error through `EscapeLine`, the error of a run, which can
+  take several rows, through `errLines`, the text of a file through
   `fileLines`, a diff through `diffRows`. `TestNoScreenDrawsARawString`
   walks through the screens with hostile strings.
 - Diff rows come from `Hunks` and each line's `EOL`, so a CRLF ending shows

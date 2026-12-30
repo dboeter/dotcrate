@@ -25,7 +25,8 @@ names.
   vendir leaves it there, so dotcrate removes what a failed or cancelled run
   added.
 - **Quiet output.** vendir's git output is kept and printed only on
-  failure.
+  failure, with a `|` before each line: it can name a borrowed file, and a
+  line break in that name must not start a line of dotcrate.
 - **Change report.** Every file and symlink under `upstream/` is hashed
   before and after the call, skipping `.git/` dirs that vendir leaves for
   sources without `includePaths`. `dotcrate` prints one line per moved pin
@@ -342,7 +343,9 @@ both `internal/app` and `internal/check`.
   prints, component names included, so content cannot hide a line on
   the terminal. Whatever else dotcrate prints from a file is escaped the
   same way: errors, findings, the listing of `dotcrate add`, change reports,
-  and every screen of the TUI ([tui.md](tui.md)). A snapshot in which the
+  and every screen of the TUI ([tui.md](tui.md)). An error can take several
+  lines, but a path or a component's own text in it takes one, so neither
+  can pass for a line of dotcrate. A snapshot in which the
   component's path runs into a file (a `skills/` that was a symlink
   then) does not hold the component. A binary file cannot be shown
   as lines, so review shows its size and SHA-256 on each side instead, and

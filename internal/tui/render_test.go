@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"image/color"
+	"io/fs"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -330,4 +331,15 @@ func TestStatusGroupsByRealDirectories(t *testing.T) {
 	h := drive(t, f, 120, 30)
 	h.press("3")
 	h.contains(filepath.Join("~", textfmt.EscapeLine(dir))+string(filepath.Separator), ` a\u202eb.md`)
+}
+
+// The run log shows an error over several rows, but a path in it on one.
+func TestRunLogKeepsAPathOnOneRow(t *testing.T) {
+	f := newFake()
+	h := drive(t, f, 160, 40)
+	f.errNext = errors.Join(&fs.PathError{Op: "open", Path: "/c/a\nremoved 3 files", Err: errors.New("denied")}, errors.New("a second error"))
+	h.press("i")
+	h.contains(`install failed: open /c/a\nremoved 3 files: denied`, `✗ open /c/a\nremoved 3 files: denied `, "\n  a second error")
+	h.press("esc", "1")
+	h.contains(`open /c/a\nremoved 3 files: denied`)
 }

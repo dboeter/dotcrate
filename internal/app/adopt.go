@@ -14,6 +14,7 @@ import (
 	"github.com/dboeter/dotcrate/internal/core"
 	"github.com/dboeter/dotcrate/internal/flock"
 	"github.com/dboeter/dotcrate/internal/plan"
+	"github.com/dboeter/dotcrate/internal/textfmt"
 )
 
 // Adopt copies the installed file at dest back over the own component
@@ -147,7 +148,7 @@ func (s *Session) File(path string) ([]byte, error) {
 			return err
 		}
 		if fi.IsDir() {
-			return fmt.Errorf("%s is a directory", path)
+			return fmt.Errorf("%s is a directory", textfmt.EscapeLine(path))
 		}
 		data, err = os.ReadFile(path)
 		return err
@@ -173,7 +174,7 @@ func (s *Session) inside(path string) (string, error) {
 	}
 	rel, err := filepath.Rel(root, real)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return "", fmt.Errorf("%s is outside the config directory %s", path, s.repo)
+		return "", fmt.Errorf("%s is outside the config directory %s", textfmt.EscapeLine(path), s.repo)
 	}
 	// relative to the config as the caller named it, not as resolved
 	if lex, err := filepath.Rel(s.repo, filepath.Clean(path)); err == nil {

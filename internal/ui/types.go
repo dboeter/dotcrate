@@ -35,7 +35,7 @@ type State struct {
 	Runtimes   []Runtime    `json:"runtimes"`
 	Records    []PlanRecord `json:"records"`
 	Findings   []Finding    `json:"findings"`
-	PlanError  string       `json:"planError" text:"multi"`
+	PlanError  string       `json:"planError"`
 	Status     []Verdict    `json:"status"`
 	Overrides  []Override   `json:"overrides"`
 	Presets    []Preset     `json:"presets"`
@@ -99,7 +99,7 @@ type Component struct {
 	Source      string            `json:"source"`
 	Pins        []string          `json:"pins"`
 	Approval    string            `json:"approval" enum:"own|approved|needs-review|refused"`
-	Refused     string            `json:"refused" text:"multi"`
+	Refused     string            `json:"refused"`
 	Digest      string            `json:"digest"`
 	Selected    bool              `json:"selected"`
 	Update      string            `json:"update" enum:"|available|reviewed"`
@@ -160,7 +160,7 @@ type Finding struct {
 	Gate       string `json:"gate"`
 	Level      string `json:"level" enum:"error|warning"`
 	Path       *Ref   `json:"path"`
-	Message    string `json:"message" text:"multi"`
+	Message    string `json:"message"`
 	Unselected bool   `json:"unselected"`
 }
 
@@ -179,7 +179,7 @@ type Verdict struct {
 	Runtime     string `json:"runtime"`
 	Destination Ref    `json:"destination"`
 	Key         string `json:"key"`
-	Reason      string `json:"reason" text:"multi"`
+	Reason      string `json:"reason"`
 	Action      string `json:"action" enum:"|none|delete|release|retire|release-other|refuse"`
 	ComponentID string `json:"componentId"`
 	Type        string `json:"type" enum:"|skills|agents|hooks"`
@@ -255,7 +255,7 @@ type Report struct {
 	Verb     string    `json:"verb"`
 	Changes  []Change  `json:"changes"`
 	Findings []Finding `json:"findings"`
-	Lines    []string  `json:"lines" text:"multi"`
+	Lines    []string  `json:"lines"`
 	Failed   bool      `json:"failed"`
 	// Unrecorded says why the source history does not hold this run and
 	// its note; empty when nothing is missing there.
@@ -272,7 +272,7 @@ type Candidate struct {
 	Path        Ref    `json:"path"`
 	Description string `json:"description" text:"multi"`
 	Preview     string `json:"preview" text:"multi"`
-	Problem     string `json:"problem" text:"multi"`
+	Problem     string `json:"problem"`
 	Vendored    string `json:"vendored"`
 }
 
@@ -319,7 +319,7 @@ type Review struct {
 	Files        []FileDiff `json:"files"`
 	Findings     []Finding  `json:"findings"`
 	Approved     bool       `json:"approved"`
-	Refused      string     `json:"refused" text:"multi"`
+	Refused      string     `json:"refused"`
 	Destinations []string   `json:"destinations"`
 	Update       string     `json:"update"`
 	Current      []FileDiff `json:"current"`
@@ -437,7 +437,7 @@ type UpdateComponent struct {
 	CurrentDigest  string    `json:"currentDigest"`
 	ProposedDigest string    `json:"proposedDigest"`
 	Approval       string    `json:"approval" enum:"approved|reviewed|needs-review|refused|not-needed"`
-	Refused        string    `json:"refused" text:"multi"`
+	Refused        string    `json:"refused"`
 	Findings       []Finding `json:"findings"`
 }
 

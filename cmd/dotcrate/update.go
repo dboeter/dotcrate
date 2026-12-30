@@ -54,7 +54,7 @@ func updateCommand(source, ref, note string) command {
 func finishRecord(rec *history.Recorder, runErr error, note string) {
 	n, err := rec.Finish(runErr)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "warning: not recorded in the source history: "+textfmt.Escape(err.Error()))
+		fmt.Fprintln(os.Stderr, "warning: not recorded in the source history: "+textfmt.EscapeError(err))
 	} else if n == 0 && note != "" {
 		fmt.Fprintln(os.Stderr, "note: no source changed, so the reason was not recorded")
 	}

@@ -205,10 +205,10 @@ func TestVendoredWithSymlinkIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := components.Component{Type: components.Skill, Name: "theirs", Origin: "src", Path: dir}
-	if _, err := Digest(repo, c); err == nil || !strings.Contains(err.Error(), "link.md") {
+	// a refusal takes one line, whatever a file is called
+	if _, err := Digest(repo, c); err == nil || !strings.Contains(err.Error(), `a\nlink.md`) {
 		t.Fatalf("Digest = %v; want a refusal naming link.md", err)
 	}
-	// the list takes one line per component, whatever a file is called
 	if err := Gate(plan.Config{RepoRoot: repo}); err == nil || !strings.Contains(err.Error(), `a\nlink.md`) {
 		t.Fatalf("Gate = %v; want a refusal naming link.md", err)
 	}
