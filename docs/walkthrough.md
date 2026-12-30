@@ -25,7 +25,7 @@ On **Linux**, open a new terminal:
 
 ```bash
 mkdir ~/dotcrate-trial && cd ~/dotcrate-trial && mkdir bin
-tag=v0.3.0
+tag=v0.4.0
 curl -fLO "https://github.com/dboeter/dotcrate/releases/download/$tag/dotcrate_${tag}_linux_amd64.tar.gz"
 curl -fLO "https://github.com/dboeter/dotcrate/releases/download/$tag/SHA256SUMS"
 curl -fLO https://github.com/carvel-dev/vendir/releases/download/v0.47.0/vendir-linux-amd64
@@ -37,7 +37,7 @@ On **macOS**, open a new terminal:
 
 ```bash
 mkdir ~/dotcrate-trial && cd ~/dotcrate-trial && mkdir bin
-tag=v0.3.0
+tag=v0.4.0
 arch=amd64; if [ "$(uname -m)" = arm64 ]; then arch=arm64; fi
 curl -fLO "https://github.com/dboeter/dotcrate/releases/download/$tag/dotcrate_${tag}_macos_${arch}.tar.gz"
 curl -fLO "https://github.com/dboeter/dotcrate/releases/download/$tag/SHA256SUMS"
@@ -50,7 +50,7 @@ On **Windows**, open a new PowerShell window:
 
 ```powershell
 mkdir ~\dotcrate-trial; cd ~\dotcrate-trial; mkdir bin
-$tag = 'v0.3.0'
+$tag = 'v0.4.0'
 curl.exe -fLO "https://github.com/dboeter/dotcrate/releases/download/$tag/dotcrate_${tag}_windows_amd64.zip"
 curl.exe -fLO "https://github.com/dboeter/dotcrate/releases/download/$tag/SHA256SUMS"
 curl.exe -fLO https://github.com/carvel-dev/vendir/releases/download/v0.47.0/vendir-windows-amd64.exe

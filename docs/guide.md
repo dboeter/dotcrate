@@ -248,7 +248,7 @@ On Linux, in the directory with the downloads. `~/.local/bin` is on the `PATH`
 of most distributions; if you had to create it, sign in again:
 
 ```bash
-tag=v0.3.0
+tag=v0.4.0
 mkdir -p ~/.local/bin
 tar -xzf "dotcrate_${tag}_linux_amd64.tar.gz" -C ~/.local/bin dotcrate dotcrate-ui
 install -m 755 vendir-linux-amd64 ~/.local/bin/vendir
@@ -259,7 +259,7 @@ to your `PATH`; leave it out if that directory is there already. Open a new
 terminal after it:
 
 ```bash
-tag=v0.3.0
+tag=v0.4.0
 arch=amd64; if [ "$(uname -m)" = arm64 ]; then arch=arm64; fi
 mkdir -p ~/.local/bin
 tar -xzf "dotcrate_${tag}_macos_${arch}.tar.gz" -C ~/.local/bin dotcrate dotcrate-ui
@@ -277,7 +277,7 @@ On Windows, in PowerShell. The last two lines add the directory to your `PATH` i
 it is not there yet; open a new window after them:
 
 ```powershell
-$tag = 'v0.3.0'
+$tag = 'v0.4.0'
 $dir = "$env:LOCALAPPDATA\Programs\dotcrate"
 Expand-Archive -Force "dotcrate_${tag}_windows_amd64.zip" $dir
 Copy-Item vendir-windows-amd64.exe "$dir\vendir.exe"
