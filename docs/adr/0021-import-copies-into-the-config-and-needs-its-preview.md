@@ -4,6 +4,8 @@ status: accepted
 
 # dotcrate import copies into the config and needs its preview
 
+Superseded by [0026](0026-an-import-may-take-a-copy-that-npx-skills-manages.md) for a copy that `npx skills` manages.
+
 Someone who comes to DotCrate already has skills and agent definitions in
 their runtimes' directories. Bringing them over by hand means comparing
 trees, finding links of another installer, and knowing what the next

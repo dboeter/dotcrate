@@ -245,9 +245,11 @@ lock. `from` names the runtime whose copy to read, or `common`. Without it,
 every copy of that name must have equal content, and a copy that could not
 be read counts as different, because which content to keep is the user's
 choice. A skill of `npx skills` can be imported too, because its repository
-can have dropped it. `Npx` is then set, so that an interface can say how to
-keep the source. Every import makes an own component, without a review and
-without updates, and an interface says so before it asks for the ID.
+can have dropped it
+([ADR 0026](../adr/0026-an-import-may-take-a-copy-that-npx-skills-manages.md)).
+`Npx` is then set, so that an interface can say how to keep the source.
+Every import makes an own component, without a review and without updates,
+and an interface says so before it asks for the ID.
 It also refuses a copy that is `Blocked`, a name that the config already
 uses for other content, and an override that would rename the import. A
 config that holds an equal component reads `InConfig`: there is nothing

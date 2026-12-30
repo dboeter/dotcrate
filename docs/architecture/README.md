@@ -116,9 +116,9 @@ running fetch ([vendoring](vendoring-and-checks.md#adding-a-source)).
 `dotcrate import [<type>/<name>]` sits before the pipeline too: it lists
 what stands in the runtimes' directories and in `~/.agents/skills`,
 previews the import of one component, and with the preview's ID copies it
-into the config as an own component ([facade.md](facade.md#import), ADR
-0021). For a skill that `npx skills` installed, the listing also prints the
-`dotcrate add` command that borrows it from its repository.
+into the config as an own component ([facade.md](facade.md#import), ADRs
+0021 and 0026). For a skill that `npx skills` installed, the listing also
+prints the `dotcrate add` command that borrows it from its repository.
 
 `dotcrate review [<origin>/<name>]` is the review step. It shows each selected
 vendored component that `dotcrate.vetted` does not approve: its diff
