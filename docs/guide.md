@@ -68,10 +68,10 @@ Do not skip step 3. DotCrate refuses to install over the links of `npx skills`.
 Codex, OpenCode and Pi also read `~/.agents/skills` themselves, so a skill that
 stays there shows up twice.
 
-A skill gets no `dotcrate add` command when the list names no repository that
-DotCrate can use, for example because the skill came from a directory on your
-computer. A repository can also have dropped a skill since. Import your own copy
-of such a skill between steps 2 and 3: `dotcrate import skills/<name>`
+Some skills cannot come from a repository. One that came from a directory on your
+computer gets no `dotcrate add` command. And when a repository has dropped a skill
+since, `dotcrate add` names it, and you leave it out of the command. Import your
+own copy of such a skill between steps 2 and 3: `dotcrate import skills/<name>`
 ([Importing a component](#importing-a-component)). It is then your own: DotCrate
 asks for no review of it and never updates it.
 
@@ -167,7 +167,8 @@ of a runtime, or `shared`. The preview has four parts:
    replaced. An entry that already equals the planned one is named too: install
    writes nothing, but the entry becomes DotCrate's, and `dotcrate uninstall`
    then removes it. This part comes from the same plan and checks as the install, so it
-   also lists other changes that already wait for an install.
+   also names what already waits for an install: changed and deleted files by
+   path, and new files by number.
 3. **What stays as it is.** An import never changes `install.yml`. If no runtime
    selects the component, the preview says what to add.
 4. **How to undo it.**

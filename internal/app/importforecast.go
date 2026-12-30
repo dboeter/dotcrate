@@ -165,9 +165,11 @@ func (s *Session) forecastInto(ctx context.Context, p *ImportPreview, t componen
 		}
 	}
 
-	already := func(c core.Change) bool {
-		return p.InConfig || slices.ContainsFunc(baseline.changes, func(b core.Change) bool { return fmt.Sprint(b) == fmt.Sprint(c) })
+	before := map[string]bool{} // a config can plan tens of thousands of changes
+	for _, b := range baseline.changes {
+		before[fmt.Sprint(b)] = true
 	}
+	already := func(c core.Change) bool { return p.InConfig || before[fmt.Sprint(c)] }
 	rest := now.changes
 	for _, rt := range view.Runtimes {
 		for _, l := range rt.Locations {

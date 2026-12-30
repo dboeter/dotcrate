@@ -426,12 +426,20 @@ func previewLines(p app.ImportPreview) []string {
 			out = append(out, "    "+k)
 		}
 	}
+	waiting := 0
 	for _, o := range p.Others {
+		if o.Already && o.Effect == app.EffectCreate {
+			waiting++ // a new config waits with thousands of files
+			continue
+		}
 		line := "  also        " + o.Path + ": " + o.What
 		if o.Already {
 			line += " (also without this import)"
 		}
 		out = append(out, line)
+	}
+	if waiting > 0 {
+		out = append(out, "  also        "+textfmt.Plural(waiting, "file")+" created, also without this import: dotcrate install --dry-run lists them")
 	}
 	switch {
 	case owned:

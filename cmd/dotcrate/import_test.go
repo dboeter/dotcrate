@@ -279,3 +279,28 @@ func TestAdoptedRegistrationIsNamed(t *testing.T) {
 		t.Errorf("uninstall = %v, settings = %s", err, read(t, settings))
 	}
 }
+
+// What the next install creates in any case is one line with a number, since
+// a new config waits with thousands of files. What it changes or deletes is
+// still named.
+func TestImportPreviewCountsWhatWaitsAnyway(t *testing.T) {
+	cfg, home := npxHome(t, nil)
+	write(t, filepath.Join(home, ".claude", "skills", "tidy", "SKILL.md"), skillText("tidy"))
+	write(t, filepath.Join(home, ".claude", "skills", "old", "SKILL.md"), "another text\n")
+	write(t, filepath.Join(cfg.RepoRoot, "skills", "old", "SKILL.md"), skillText("old"))
+	write(t, filepath.Join(cfg.RepoRoot, "skills", "other", "SKILL.md"), skillText("other"))
+	out, err := importOutput(t, cfg, home, "skills/tidy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// other in both runtimes, old in Codex
+	if want := "  also        3 files created, also without this import: dotcrate install --dry-run lists them\n"; !strings.Contains(out, want) {
+		t.Errorf("the preview lacks %q:\n%s", want, out)
+	}
+	if p := filepath.Join("skills", "other", "SKILL.md"); strings.Contains(out, p) {
+		t.Errorf("the preview still names %s:\n%s", p, out)
+	}
+	if want := "  also        " + filepath.Join(home, ".claude", "skills", "old", "SKILL.md") + ": replaced"; !strings.Contains(out, want) {
+		t.Errorf("the preview lacks %q:\n%s", want, out)
+	}
+}
