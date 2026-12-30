@@ -76,7 +76,7 @@ flowchart LR
 | `Approve(id)` | takes the ID of a view `Vet` issued in this session (once; anything else is `ErrUnknownReview`), hashes the component again and appends its digest to the ledger; refuses with `ErrDigestChanged` when the files changed since `Vet` showed them; an approved digest is not appended twice; once the ledger holds the digest it recomputes, inside the same lock, so `Findings` drop the `vetted` warning (a failed recompute leaves the old findings until `Refresh` and is not an error) |
 | `IsUnapproved(err)` | a predicate, not a method: true for the install gate's refusal (`vet.ErrUnapproved`), so a front end can offer the review without importing `internal/vet` |
 | `Inventory(ctx, home)` | a function, not a method: what stands at every runtime's known configuration paths and what DotCrate placed there ([Inventory](#inventory)); writes nothing |
-| `Imports(ctx)` | the components in the runtimes' directories that DotCrate does not manage in full, grouped by type and name ([Import](#import)); changes nothing |
+| `Imports(ctx)` | the components in the runtimes' directories and the skills in `~/.agents/skills` that DotCrate does not manage in full, grouped by type and name, and what `npx skills` installed ([Import](#import)); changes nothing |
 | `PreviewImport(ctx, type, name, from)` | what importing one component would copy, what the next install would do at each runtime's path, and the `ID` of exactly this answer; changes nothing; refuses with `ErrNotImportable` ([Import](#import)) |
 | `Import(ctx, type, name, from, id)` | copies the component into the config exactly as the preview with `id` showed it, through `core.ApplyImport`, then rescans; `ErrStaleImport` when anything it showed has changed; `Already` when the config has an equal one; reports the check findings it added ([Import](#import)) |
 | `Run(verb)` | `update`, `check`, `install`, `uninstall` with the CLI's semantics, then re-reads; `install` fetches when `upstream/` is out of sync, runs the gates over the selected components, and refuses before any runtime mutation while a selected vendored component has no approval |
@@ -105,11 +105,12 @@ config. [Import](#import) builds on it.
 It takes the paths from the adapters
 ([planning.md](planning.md#known-locations)) and opens nothing else, so
 credentials, sessions and caches beside the configuration are never
-listed. The result is nested:
+listed. One of them, `~/.agents/skills`, belongs to no runtime. The result
+is nested:
 
 | Level | Says |
 | --- | --- |
-| `InventoryView` | `Home`, `RecordsError`, and one `InventoryRuntime` per registered runtime |
+| `InventoryView` | `Home`, `RecordsError`, one `InventoryRuntime` per registered runtime, and `Common`, the location `~/.agents/skills` |
 | `InventoryLocation` | one known path: its `Kind`, its `State`, the `Link` and `Target` that stopped the scan, and whether its components or instruction file are `Translated` (kept in another form than a config's) |
 | `InventoryItem` | one component, or the one file at a location that is a file: `State`, `Ownership`, and a `Digest` of its whole tree, computed as an approval digest is, so it compares with other copies and with a config's component |
 | `InventoryFile` | one entry of a component: `State`, `Ownership`, size, mode and SHA-256 |
@@ -167,7 +168,8 @@ by file how a copy differs from variant 1. A digest leaves out the
 executable bit, so `Differs` names that difference also between copies of
 one variant. The component the config itself installs under that name is
 compared in the same way (`Config`).
-Each copy keeps its runtime and path.
+Each copy keeps its runtime and path. A copy in `~/.agents/skills` has
+`common` (`CommonPlace`) for a runtime and comes last.
 
 **Translated agent definitions.** Codex, OpenCode and Antigravity hold
 an agent definition in their own form, so its bytes never equal those of
@@ -184,17 +186,70 @@ read in full, is in the form a config uses, has a plain name, and is
 `unmanaged`. Everything else says why not: a link, an entry that was not
 read, a translated form, or ownership that the install records do not
 settle. `Owner` explains the ownership in a sentence. A link is evidence
-of another installer, because DotCrate places none.
+of another installer, because DotCrate places none. `SameAs` marks a link
+to the copy in `~/.agents/skills`. It goes by the path that the link names,
+so that import still follows no link: the user imports the copy itself.
+`InTheWay` marks a link that makes install refuse to run, as the status
+verdicts say (`Verdict.Link`).
 
 **Notes** are what no import covers: a link over a whole directory, an
 entry that is no component, an instruction file, settings keys, and
 hooks that another tool registered. A component of which DotCrate placed
-every copy is only counted (`Managed`).
+every copy is only counted (`Managed`). When a link stops an install, core
+sends the user to this listing. So the notes also name each such link that
+no copy names: one inside a component, or one outside the runtimes'
+directories, such as `~/.dotcrate`.
+
+**Skills of `npx skills`.** That installer
+([vercel-labs/skills](https://github.com/vercel-labs/skills), format read at
+v1.13.1) keeps a list of what it installed for the user account, in
+`~/.agents/.skill-lock.json` or `$XDG_STATE_HOME/skills/.skill-lock.json`.
+`npxskills.go` reads the list, never writes it, and runs nothing.
+`ImportComponent.Npx` says where it got a skill.
+
+- `Add` groups the skills that the config lacks by repository, so that an
+  interface can print one `dotcrate add` command for each. Skills that one
+  `dotcrate add` refuses together, such as two of one name, get a group
+  each. The import borrows nothing itself: fetching, pinning and approving
+  stay with `add` and `review`.
+- `Handover` names the skills that both have. `npx skills remove -g` takes
+  them out. That command deletes the copy in `~/.agents/skills` and the
+  links to it, and it can delete a real copy in a runtime's directory; in
+  which directories depends on its version. It follows a link in a directory
+  above a copy. So `Differs` marks a skill with a copy that has a file the
+  config's lacks or has with other content, or that could not be compared,
+  wherever that copy is. `NpxUnread` names the skills directories that were
+  not read at all: behind a link, or moved with `CLAUDE_CONFIG_DIR`,
+  `CODEX_HOME` or `XDG_CONFIG_HOME`, which DotCrate does not follow. Neither
+  covers the many runtimes that only `npx skills` knows.
+- `npx skills` takes a skill away before install puts it back. So `Waits`
+  names, as needs, what would make install refuse also after that. A link
+  that `npx skills` takes away is not among them. From Claude Code and
+  Antigravity it takes any link of that name, from Codex, OpenCode and Pi
+  only one to the copy in `~/.agents/skills`, and from Freehand none
+  (`npxRuntimes`). `Unselected` marks a skill that `install.yml` selects for
+  no runtime. An interface shows no remove command in either case.
+- `npx skills` calls a skill by the name in its `SKILL.md`, and DotCrate by
+  its directory in the repository. So a skill also counts as in the config
+  when the config vendors it from the same place under another name
+  (`vendoredFrom`, `ImportConfig.Name`).
+- The list holds text from other people's repositories, and users paste the
+  commands into a shell. An address, a ref or a path goes into a command
+  only when it matches a strict pattern: a plain word in every shell, and
+  no option. An address that can hold a password is not shown at all.
+- `NpxError` says why the list could not be read. The components are then
+  listed without their source.
 
 **Preview.** `PreviewImport` reads one component, under the shared repo
-lock. `from` names the runtime whose copy to read. Without it, every copy
-of that name must have equal content, and a copy that could not be read
-counts as different, because which content to keep is the user's choice.
+lock. `from` names the runtime whose copy to read, or `common`. Without it,
+every copy of that name must have equal content, and a copy that could not
+be read counts as different, because which content to keep is the user's
+choice. A skill of `npx skills` can be imported too, because its repository
+can have dropped it
+([ADR 0026](../adr/0026-an-import-may-take-a-copy-that-npx-skills-manages.md)).
+`Npx` is then set, so that an interface can say how to keep the source.
+Every import makes an own component, without a review and without updates,
+and an interface says so before it asks for the ID.
 It also refuses a copy that is `Blocked`, a name that the config already
 uses for other content, and an override that would rename the import. A
 config that holds an equal component reads `InConfig`: there is nothing
@@ -716,13 +771,19 @@ new sentinel is not in it.
 - `Inventory` is a snapshot without a lock. An install that runs at the
   same time records its files at the end, so a file it just placed can
   read `unmanaged`. Whoever acts on the result compares the digests again.
-- `Inventory` looks only where the adapters place things. Other paths a
-  runtime reads are not listed, such as `~/.agents/skills`,
+- `Inventory` looks only where the adapters place things, and in
+  `~/.agents/skills`. Other paths a runtime reads are not listed, such as
   `~/.gemini/skills` and other rules in `~/.gemini/config/rules/`. A few
   that DotCrate cannot manage are named as `unsupported`
   ([planning.md](planning.md#known-locations)). Empty directories inside
   a component are not listed, and recorded components that are gone
   altogether are reported by `dotcrate status` only.
+- `Imports` gives no `dotcrate add` command for a skill of `npx skills`
+  below a directory whose name starts with a dot (`.claude/skills/x`),
+  since `add` does not take one. It does not know a skill whose name has
+  no Latin letter or digit, and it reads no list of a project. After
+  `dotcrate add`, only the listing says that `npx skills` still manages the
+  same skill, unless a link of it is in the way of install.
 - No comparing a backup generation against the plan; `BackupDiff`
   compares it against the installed file only.
 - Saving loses blank lines inside an edited manifest; yaml.v3's node

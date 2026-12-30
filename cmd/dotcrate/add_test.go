@@ -1,7 +1,6 @@
 package main
 
 import (
-	"io"
 	"net/url"
 	"os"
 	"os/exec"
@@ -46,24 +45,10 @@ func TestParseAdd(t *testing.T) {
 }
 
 // stdoutOf runs fn with stdout captured.
-func stdoutOf(t *testing.T, fn func() error) (string, error) {
+func stdoutOf(t *testing.T, fn func() error) (out string, err error) {
 	t.Helper()
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	orig := os.Stdout
-	os.Stdout = w
-	runErr := fn()
-	os.Stdout = orig
-	if err := w.Close(); err != nil {
-		t.Fatal(err)
-	}
-	out, err := io.ReadAll(r)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(out), runErr
+	out = captureStdout(t, func() { err = fn() })
+	return out, err
 }
 
 func TestAddListsThenVendorsPicks(t *testing.T) {
@@ -271,5 +256,15 @@ func TestPickErrorsKeepANameOnOneLine(t *testing.T) {
 		if _, err := pickPaths(b, []string{pick}); err == nil || !strings.Contains(err.Error(), `skills/x\nadded`) {
 			t.Errorf("pick %s: %v", pick, err)
 		}
+	}
+}
+
+// A repository can have dropped several of the skills that a command names,
+// so the refusal names them all: the user corrects the command once.
+func TestPickNamesEveryMissingCandidate(t *testing.T) {
+	b := app.BrowseView{URL: "https://example.com/a.git", Candidates: []app.CandidateView{{Name: "here", Path: "skills/here"}}}
+	_, err := pickPaths(b, []string{"skills/one", "skills/here", "skills/two"})
+	if want := `https://example.com/a.git has no candidate "skills/one", "skills/two"; dotcrate add https://example.com/a.git lists them`; err == nil || err.Error() != want {
+		t.Errorf("err = %v, want %s", err, want)
 	}
 }

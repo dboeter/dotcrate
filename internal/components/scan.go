@@ -256,7 +256,7 @@ func Contents(source, url, ref string, picks []Candidate) ([]manifest.Content, m
 	seen := map[string]bool{}
 	groups := map[[2]string]*group{}
 	for _, c := range picks {
-		if err := checkPick(c); err != nil {
+		if err := CheckPick(c); err != nil {
 			return nil, nil, err
 		}
 		key := string(c.Type) + "/" + c.Name
@@ -361,7 +361,7 @@ func suffixed(source string, g *group) string {
 func Hosts(picks []Candidate, entries []manifest.Source) (hosted map[string][]string, hostOf map[string]string, rest []Candidate, err error) {
 	hosted, hostOf = map[string][]string{}, map[string]string{}
 	for _, c := range picks {
-		if err := checkPick(c); err != nil {
+		if err := CheckPick(c); err != nil {
 			return nil, nil, nil, err
 		}
 		host := ""
@@ -390,9 +390,9 @@ func Hosts(picks []Candidate, entries []manifest.Source) (hosted map[string][]st
 	return hosted, hostOf, rest, nil
 }
 
-// checkPick refuses a flagged candidate and a name or path vendir's
+// CheckPick refuses a flagged candidate and a name or path vendir's
 // globs would misread.
-func checkPick(c Candidate) error {
+func CheckPick(c Candidate) error {
 	shown := textfmt.EscapeLine(c.Path)
 	if c.Problem != "" {
 		return fmt.Errorf("%s: %s", shown, textfmt.EscapeLine(c.Problem))

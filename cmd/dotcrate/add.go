@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/dboeter/dotcrate/internal/app"
@@ -148,7 +149,7 @@ func addCommand(a addArgs, interactive bool) command {
 // pickPaths maps each pick, a candidate path or a candidate name that
 // only one candidate has, to its path.
 func pickPaths(b app.BrowseView, picks []string) ([]string, error) {
-	var out []string
+	var out, missing []string
 	for _, p := range picks {
 		var match []string
 		for _, c := range b.Candidates {
@@ -162,7 +163,7 @@ func pickPaths(b app.BrowseView, picks []string) ([]string, error) {
 		}
 		switch len(match) {
 		case 0:
-			return nil, fmt.Errorf("%s has no candidate %q; dotcrate add %s lists them", b.URL, p, b.URL)
+			missing = append(missing, strconv.Quote(p))
 		case 1:
 			i := slices.IndexFunc(b.Candidates, func(c app.CandidateView) bool { return c.Path == match[0] })
 			if v := b.Candidates[i].Vendored; v != "" {
@@ -174,6 +175,9 @@ func pickPaths(b app.BrowseView, picks []string) ([]string, error) {
 		default:
 			return nil, fmt.Errorf("%q names %s; pick by path", p, textfmt.EscapeLine(strings.Join(match, " and ")))
 		}
+	}
+	if len(missing) > 0 {
+		return nil, fmt.Errorf("%s has no candidate %s; dotcrate add %s lists them", b.URL, strings.Join(missing, ", "), b.URL)
 	}
 	return out, nil
 }

@@ -48,7 +48,14 @@ func linkedDir(home, dest string) error {
 type linkedError struct{ link, target, dest string }
 
 func (e linkedError) Error() string {
-	return fmt.Sprintf("%s is a symlink to %s; replace it with a real directory before dotcrate manages %s (core.md §Recovery, handover)", e.link, e.target, e.dest)
+	return fmt.Sprintf("%s is a symlink to %s; replace it with a real directory before dotcrate manages %s (dotcrate import says how)", e.link, e.target, e.dest)
+}
+
+// linkOf is the link that a refusal of linkedDir names, or "".
+func linkOf(err error) string {
+	l := linkedError{}
+	_ = errors.As(err, &l)
+	return l.link
 }
 
 // linkAt reports whether what fi describes at p leads elsewhere, and

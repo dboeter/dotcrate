@@ -38,10 +38,11 @@ type ImportPreview struct {
 	ID        string
 	Type      ComponentType
 	Name      string
-	Runtime   string // the copy that is read
+	Runtime   string // the copy that is read, or CommonPlace
 	Path      string
 	Owner     string
 	Digest    string
+	Npx       *NpxOrigin // set for a skill that npx skills lists as its own
 	ConfigDir string
 	Dest      string // in the config, slash-separated
 	// InConfig: the config already has this component with equal files, so
@@ -167,6 +168,25 @@ func (s *Session) PreviewImport(ctx context.Context, typ ComponentType, name, fr
 	return out, err
 }
 
+// copiesOf reads every copy of one component, with the inventory it came from.
+func (s *Session) copiesOf(ctx context.Context, typ ComponentType, name string) (ImportComponent, InventoryView, error) {
+	view, err := inventoryOf(ctx, s.home, defaultLimits, &onlyName{kind: adapters.LocationKind(typ), name: name})
+	if err != nil {
+		return ImportComponent{}, view, err
+	}
+	var c ImportComponent
+	if found := groupCopies(view); len(found) == 1 {
+		c = found[0]
+	}
+	if typ == Skills {
+		listed, _ := npxSkills(s.home) // the listing names the error
+		if o, ok := listed[name]; ok {
+			c.Npx = &o
+		}
+	}
+	return c, view, s.compareCopies(ctx, &c)
+}
+
 // previewImport is PreviewImport for a caller that holds the repo lock.
 func (s *Session) previewImport(ctx context.Context, typ ComponentType, name, from string) (ImportPreview, error) {
 	refuse := func(format string, args ...any) (ImportPreview, error) {
@@ -176,24 +196,20 @@ func (s *Session) previewImport(ctx context.Context, typ ComponentType, name, fr
 	if !ok {
 		return ImportPreview{}, fmt.Errorf("unknown component type %q; use skills, agents or hooks", typ)
 	}
-	if from != "" {
+	switch {
+	case from == CommonPlace && typ != Skills:
+		return refuse("%s holds only skills", CommonPlace)
+	case from != "" && from != CommonPlace:
 		if _, _, err := s.target(from, typ); err != nil {
 			return ImportPreview{}, err
 		}
 	}
-	view, err := inventoryOf(ctx, s.home, defaultLimits, &onlyName{kind: adapters.LocationKind(typ), name: name})
+	c, view, err := s.copiesOf(ctx, typ, name)
 	if err != nil {
 		return ImportPreview{}, err
 	}
 	if view.RecordsError != "" {
 		return refuse("DotCrate's install records cannot be read, so no ownership is known: %s", view.RecordsError)
-	}
-	var c ImportComponent
-	if found := groupCopies(view); len(found) == 1 {
-		c = found[0]
-	}
-	if err := s.compareCopies(ctx, &c); err != nil {
-		return ImportPreview{}, err
 	}
 	src, why := chooseCopy(c, view, from)
 	if why != "" {
@@ -203,7 +219,7 @@ func (s *Session) previewImport(ctx context.Context, typ ComponentType, name, fr
 	root := adapters.ConfigLocation(s.repo, t)
 	out := ImportPreview{
 		Type: typ, Name: name, Runtime: src.Runtime, Path: src.Path, Owner: src.Owner, Digest: src.Digest,
-		ConfigDir: s.repo, Dest: t.Dir() + "/" + root.EntryBase(name),
+		Npx: c.Npx, ConfigDir: s.repo, Dest: t.Dir() + "/" + root.EntryBase(name),
 	}
 	if out.InConfig, why, err = s.roomFor(ctx, t, src, filepath.Join(root.Path, root.EntryBase(name))); err != nil {
 		return ImportPreview{}, err
@@ -245,7 +261,7 @@ func (s *Session) previewImport(ctx context.Context, typ ComponentType, name, fr
 // which content to keep is the user's choice.
 func chooseCopy(c ImportComponent, view InventoryView, from string) (ImportCopy, string) {
 	var links []string
-	for _, rt := range view.Runtimes {
+	for _, rt := range view.places() {
 		for _, l := range rt.Locations {
 			if l.State != FoundOK && l.State != FoundAbsent && (from == "" || from == rt.Name) {
 				links = append(links, fmt.Sprintf("%s was not read: %s", l.Path, l.Reason))
@@ -272,7 +288,7 @@ func chooseCopy(c ImportComponent, view InventoryView, from string) (ImportCopy,
 	first := -1
 	var usable, other []string
 	for i, p := range c.Copies {
-		if p.Variant == 1 && !p.Translated && first < 0 {
+		if p.Variant == 1 && !p.Translated && p.SameAs == "" && first < 0 {
 			first = i
 		}
 		if p.Blocked == "" {

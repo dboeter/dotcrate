@@ -114,9 +114,11 @@ it finds at any depth, and vendors the ones picked by writing their
 running fetch ([vendoring](vendoring-and-checks.md#adding-a-source)).
 
 `dotcrate import [<type>/<name>]` sits before the pipeline too: it lists
-what stands in the runtimes' directories, previews the import of one
-component, and with the preview's ID copies it into the config as an own
-component ([facade.md](facade.md#import), ADR 0021).
+what stands in the runtimes' directories and in `~/.agents/skills`,
+previews the import of one component, and with the preview's ID copies it
+into the config as an own component ([facade.md](facade.md#import), ADRs
+0021 and 0026). For a skill that `npx skills` installed, the listing also
+prints the `dotcrate add` command that borrows it from its repository.
 
 `dotcrate review [<origin>/<name>]` is the review step. It shows each selected
 vendored component that `dotcrate.vetted` does not approve: its diff
@@ -442,6 +444,8 @@ assertion, its marker, and this row together.
 | facade inventory | the install records cannot be read | proceed: `RecordsError` says why, and every ownership reads `uncertain` | `TestInventoryWithUnreadableInstallRecords` |
 | facade imports | one name has different contents, also when only a nested file differs | proceed: each content is a variant with its origin, and the differing files are named | `TestImportsGroupByTheWholeTree` |
 | facade imports | a translated agent definition has a key that the translation cannot write | proceed: reported with the names of the keys install would drop | `TestImportsCompareTranslatedDefinitions` |
+| facade imports | the list of `npx skills` does not parse, is too large or is no regular file, or an entry in it makes no sense | proceed: the components are listed without their source, and `NpxError` says why the whole list could not be read | `TestImportsWithABrokenNpxList` |
+| import | the list of `npx skills` holds an address, a ref or a path that a shell would not read as one plain word, or an address with a password | proceed: the listing prints no command for that skill, and not the address | `TestImportPrintsNoCommandWithUnsafeText` |
 | import, facade import | copies with different content and no `--from`; a link; a translated form; an entry that was not read; a copy DotCrate placed, whole or in part; a name the config uses for other content | block, nothing written, with the reason and the choices | `TestImportRefusals` |
 | import --apply, facade import | a file, an owner, a link, a runtime's path or the selection differs from the preview | block, nothing written; preview again | `TestImportRefusesAStalePreview` |
 | import --apply, facade import | the component or its owner changes while its files are copied | block, the copy is removed | `TestImportRefusesAChangeDuringTheCopy` |

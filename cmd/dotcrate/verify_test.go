@@ -82,7 +82,9 @@ func captureStdout(t *testing.T, fn func()) string {
 	return capture(t, &os.Stdout, fn)
 }
 
-// capture returns what fn writes to f, which is os.Stdout or os.Stderr.
+// capture returns what fn writes to f, which is os.Stdout or os.Stderr. It
+// reads while fn runs, because a full pipe blocks fn, and on Windows a pipe
+// holds only about 4 KB.
 func capture(t *testing.T, f **os.File, fn func()) string {
 	t.Helper()
 	r, w, err := os.Pipe()
@@ -92,13 +94,17 @@ func capture(t *testing.T, f **os.File, fn func()) string {
 	orig := *f
 	*f = w
 	defer func() { *f = orig }()
+	out := make(chan string)
+	go func() {
+		data, err := io.ReadAll(r)
+		if err != nil {
+			t.Error(err)
+		}
+		out <- string(data)
+	}()
 	fn()
 	if err := w.Close(); err != nil {
 		t.Fatal(err)
 	}
-	data, err := io.ReadAll(r)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(data)
+	return <-out
 }

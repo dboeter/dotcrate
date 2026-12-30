@@ -42,6 +42,7 @@ const (
 // STALE: the destination is stated but no longer planned by anyone.
 // Destination is always a file path; Key is the owned path (a JSON
 // Pointer) for a merge destination, and Reason says why it is INVALID.
+// Link is then the linked directory on the way to it, when that is why.
 // Action is set only for STALE: what install does with the file or the
 // key, which is not always a removal, since an edited one stays.
 // Edited and Moved are set only for a DRIFTED file that install placed.
@@ -53,6 +54,7 @@ type Verdict struct {
 	Destination string
 	Key         string
 	Reason      string
+	Link        string
 	Action      Action
 	Edited      bool
 	Moved       bool
@@ -909,7 +911,7 @@ func verdicts(cfg plan.Config, home string, st state, records []plan.Record) ([]
 		if lerr := linkedDir(home, dest); lerr != nil {
 			// one INVALID per merge destination, as mergeVerdicts reports
 			if _, first := groups.take(dest); r.Kind != plan.KindMerge || first {
-				out = append(out, Verdict{Code: StatusInvalid, Owner: r.Owner, Destination: dest, Reason: lerr.Error()})
+				out = append(out, Verdict{Code: StatusInvalid, Owner: r.Owner, Destination: dest, Reason: lerr.Error(), Link: linkOf(lerr)})
 			}
 			continue
 		}
@@ -963,7 +965,8 @@ func verdicts(cfg plan.Config, home string, st state, records []plan.Record) ([]
 		case planned[dest] || e.Seeded:
 		case linkedDir(home, dest) != nil:
 			// install and uninstall refuse it (gateDirs), so it is not STALE
-			out = append(out, Verdict{Code: StatusInvalid, Destination: dest, Reason: linkedDir(home, dest).Error()})
+			lerr := linkedDir(home, dest)
+			out = append(out, Verdict{Code: StatusInvalid, Destination: dest, Reason: lerr.Error(), Link: linkOf(lerr)})
 		case e.keyed():
 			out = append(out, staleKeys(cfg, st, dest, nil, nil)...)
 		default:

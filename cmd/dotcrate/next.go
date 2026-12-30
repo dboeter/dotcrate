@@ -7,7 +7,7 @@ import (
 
 // initNext is what follows dotcrate init: the new config is empty, so the
 // facade has nothing to report yet.
-const initNext = "next: add a skill as skills/<name>/SKILL.md, or vendor one with dotcrate add <git-url>"
+const initNext = "next: add a skill as skills/<name>/SKILL.md, vendor one with dotcrate add <git-url>, or see with dotcrate import which ones you have already"
 
 // nextLine names the command to run after verb (with its argument: the
 // source of dotcrate update, or install's --dry-run), read fresh from the config, or is empty when

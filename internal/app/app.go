@@ -173,6 +173,7 @@ type VerdictView struct {
 	Code, Owner, Destination     string
 	Runtime                      string      // the runtime that reads the destination, empty when none does, as for DotCrate's own skill index
 	Key, Reason                  string      // owned path of a settings file; why it is INVALID
+	Link                         string      // the linked directory that makes it INVALID, when one does
 	Action                       core.Action // what install does with a STALE one, else empty
 	ComponentID                  string      // "<type>/<origin>/<name>", empty for a destination no component decides
 	Type                         ComponentType
@@ -600,7 +601,7 @@ func (s *Session) Findings() []FindingView {
 	out := findingViews(s.findings)
 	var unselected []string
 	for _, c := range s.resolved {
-		if !slices.ContainsFunc(adapters.Runtimes(), func(rt adapters.Runtime) bool { return s.state(rt, c) == Included }) {
+		if !s.selected(c) {
 			unselected = append(unselected, c.Path)
 		}
 	}
@@ -613,6 +614,11 @@ func (s *Session) Findings() []FindingView {
 		})
 	}
 	return out
+}
+
+// selected reports whether install.yml selects c for some runtime.
+func (s *Session) selected(c components.Component) bool {
+	return slices.ContainsFunc(adapters.Runtimes(), func(rt adapters.Runtime) bool { return s.state(rt, c) == Included })
 }
 
 // contentGate reports whether gate reads component files, the gates
@@ -645,7 +651,7 @@ func (s *Session) Status() []VerdictView {
 		rec := by[v.Destination]
 		from := rec.From
 		out[i] = VerdictView{
-			Code: v.Code, Owner: v.Owner, Destination: v.Destination, Key: v.Key, Reason: v.Reason, Action: v.Action,
+			Code: v.Code, Owner: v.Owner, Destination: v.Destination, Key: v.Key, Reason: v.Reason, Link: v.Link, Action: v.Action,
 			ComponentID: attributionID(from), Type: ComponentType(from.Type),
 			Origin: from.Origin, Component: from.Component, Installed: from.Installed,
 			Edited: v.Edited, Adoptable: v.Edited && !v.Moved && adoptable(rec),

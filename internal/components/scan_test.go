@@ -348,7 +348,7 @@ func TestCheckPickKeepsANameOnOneLine(t *testing.T) {
 		{Name: "a\nb", Path: "skills/a\nb"},
 		{Name: "x", Path: "skills/a\nb/x"},
 	} {
-		if err := checkPick(c); err == nil || strings.Contains(err.Error(), "\n") {
+		if err := CheckPick(c); err == nil || strings.Contains(err.Error(), "\n") {
 			t.Errorf("%q: %v", c.Path, err)
 		}
 	}

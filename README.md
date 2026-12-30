@@ -71,7 +71,10 @@ other repositories you also need git and
 Write your own skills in `skills/<name>/SKILL.md` and they install the
 same way. Do your runtimes hold skills already? `dotcrate import` shows
 them and brings the ones you choose into your config, one at a time
-([Importing a component](docs/guide.md#importing-a-component)).
+([Importing a component](docs/guide.md#importing-a-component)). For the ones
+that you installed with `npx skills`, it prints the commands that get them from
+their own repositories
+([Coming from `npx skills`](docs/guide.md#coming-from-npx-skills)).
 
 Prefer a screen to commands? Run `dotcrate` on its own for the
 terminal interface, or `dotcrate-ui` for one in your browser. A release

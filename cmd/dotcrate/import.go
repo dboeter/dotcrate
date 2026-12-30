@@ -161,35 +161,7 @@ func listingLines(l app.ImportListing) []string {
 		out = append(out, "nothing can be imported: DotCrate's install records cannot be read, so no ownership is known: "+l.RecordsError)
 	}
 	for _, c := range l.Components {
-		out = append(out, fmt.Sprintf("%s/%s", c.Type, c.Name))
-		for _, p := range c.Copies {
-			content := "content unknown"
-			if p.Variant > 0 {
-				content = fmt.Sprintf("content %d", p.Variant)
-			} else if p.Translated && p.State == app.FoundOK {
-				content = "own form"
-			}
-			out = append(out, fmt.Sprintf("  %-11s %-15s %s", p.Runtime, content, p.Path))
-			out = append(out, "    owner: "+p.Owner)
-			if p.Variant == 1 && len(p.Differs) > 0 {
-				out = append(out, "    equal text, but compared with the first copy: "+strings.Join(p.Differs, ", "))
-			}
-			if p.Variant > 1 {
-				out = append(out, "    compared with content 1: "+strings.Join(p.Differs, ", "))
-			}
-			if len(p.Lost)+len(p.Changed) > 0 {
-				out = append(out, "    written from content 1, it would"+keysLine(p.Lost, p.Changed))
-			}
-			if p.TranslateError != "" {
-				out = append(out, "    written from content 1: "+p.TranslateError)
-			}
-			if p.Blocked != "" {
-				out = append(out, "    cannot be imported: "+p.Blocked)
-			}
-		}
-		if c.Config != nil {
-			out = append(out, "  "+configLine(*c.Config))
-		}
+		out = append(out, componentLines(c)...)
 	}
 	if l.Managed > 0 {
 		out = append(out, textfmt.Plural(l.Managed, "more component")+" here that DotCrate already manages")
@@ -197,13 +169,172 @@ func listingLines(l app.ImportListing) []string {
 	if len(l.Notes) > 0 {
 		out = append(out, "Not components, so not imported:")
 		for _, n := range l.Notes {
-			out = append(out, fmt.Sprintf("  %-11s %s: %s", n.Runtime, n.Path, n.Text))
+			// several places can lie behind one link
+			if line := fmt.Sprintf("  %-11s %s: %s", n.Runtime, n.Path, n.Text); !slices.Contains(out, line) {
+				out = append(out, line)
+			}
 		}
 	}
 	if len(l.Components) == 0 {
-		return append(out, "no component to import")
+		out = append(out, "no component to import")
+	} else {
+		out = append(out, "preview one with: dotcrate import <type>/<name> [--from <runtime>]; nothing is written")
 	}
-	return append(out, "preview one with: dotcrate import <type>/<name> [--from <runtime>]; nothing is written")
+	return append(out, npxLines(l)...)
+}
+
+// componentLines are every copy of c, whose each is and how they differ.
+func componentLines(c app.ImportComponent) []string {
+	out := []string{fmt.Sprintf("%s/%s", c.Type, c.Name)}
+	for _, p := range c.Copies {
+		content := "content unknown"
+		if p.Variant > 0 {
+			content = fmt.Sprintf("content %d", p.Variant)
+		} else if p.Translated && p.State == app.FoundOK {
+			content = "own form"
+		}
+		out = append(out, fmt.Sprintf("  %-11s %-15s %s", p.Runtime, content, p.Path))
+		switch {
+		case p.SameAs != "":
+			out = append(out, "    a link to the copy of "+p.SameAs)
+		case c.Npx == nil || p.Ownership != app.OwnerUnmanaged: // else a line below says whose it is
+			out = append(out, "    owner: "+p.Owner)
+		}
+		if p.Variant == 1 && len(p.Differs) > 0 {
+			out = append(out, "    equal text, but compared with the first copy: "+strings.Join(p.Differs, ", "))
+		}
+		if p.Variant > 1 && p.SameAs == "" {
+			out = append(out, "    compared with content 1: "+strings.Join(p.Differs, ", "))
+		}
+		if len(p.Lost)+len(p.Changed) > 0 {
+			out = append(out, "    written from content 1, it would"+keysLine(p.Lost, p.Changed))
+		}
+		if p.TranslateError != "" {
+			out = append(out, "    written from content 1: "+p.TranslateError)
+		}
+		switch {
+		case p.InTheWay:
+			out = append(out, "    in the way of dotcrate install: remove this link with the tool that made it, and install puts a real copy here")
+		case p.Blocked != "" && p.SameAs == "":
+			out = append(out, "    cannot be imported: "+p.Blocked)
+		}
+	}
+	if c.Npx != nil {
+		out = append(out, "  "+npxLine(*c.Npx))
+	}
+	if c.Config != nil {
+		out = append(out, "  "+configLine(*c.Config))
+	}
+	return out
+}
+
+// npxLines says how to bring over what npx skills installed: add it from
+// its source, and once the config has it, take it out of npx skills.
+func npxLines(l app.ImportListing) []string {
+	var out []string
+	if l.NpxError != "" {
+		out = append(out, "", "the list of npx skills cannot be read, so the skills that it installed are not named: "+l.NpxError)
+	}
+	if n := addable(l.Add); n > 0 {
+		them := itOrThem(n)
+		out = append(out, "", "npx skills installed "+textfmt.Plural(n, "skill")+" here that DotCrate can get from the same place. It then asks for your review, and can update "+them+" later:")
+		for _, s := range l.Add {
+			out = append(out, "  "+addLine(s))
+		}
+		out = append(out,
+			"Then run dotcrate import again: it says how to take "+them+" out of npx skills.",
+			"If a repository no longer has a skill, leave it out of the command and import your copy: dotcrate import skills/<name>")
+	}
+	return append(out, handoverLines(l)...)
+}
+
+// handoverLines says how to take the skills out of npx skills that the
+// config has too. It names the command only for a skill that install then
+// puts back, since npx skills takes it away first.
+func handoverLines(l app.ImportListing) []string {
+	if len(l.Handover) == 0 {
+		return nil
+	}
+	var same, more, unselected []string
+	for _, h := range l.Handover {
+		switch {
+		case h.Unselected:
+			unselected = append(unselected, h.Name)
+		case h.Differs:
+			more = append(more, h.Name)
+		default:
+			same = append(same, h.Name)
+		}
+	}
+	out := []string{"", "npx skills also manages " + textfmt.Plural(len(l.Handover), "skill") + " that your config has. Two installers must not write to one place."}
+	if n := len(unselected); n > 0 {
+		them := itOrThem(n)
+		out = append(out, "install.yml selects "+strings.Join(unselected, ", ")+" for no runtime, so dotcrate install would not put "+them+" back. Name "+them+" in a runtime's skills list first.")
+	}
+	n := len(same) + len(more)
+	if n == 0 {
+		return out
+	}
+	them := itOrThem(n)
+	if len(l.Waits) > 0 {
+		out = append(out, "Do not take "+them+" out of npx skills yet, because dotcrate install cannot run:")
+		for _, w := range l.Waits {
+			if w.Command == "" { // a link, which the list above names
+				out = append(out, "  "+w.Text+", as the list above says")
+			} else {
+				out = append(out, "  "+w.Text+": "+w.Command)
+			}
+		}
+		return append(out, "Solve that first. Then run dotcrate import again: it names the command.")
+	}
+	out = append(out, "Take "+them+" out of npx skills, and then run dotcrate install.",
+		"npx skills takes "+them+" away from every runtime, also from those that DotCrate does not install into, such as Cursor.")
+	if len(l.NpxUnread) > 0 {
+		out = append(out, "DotCrate did not read "+strings.Join(l.NpxUnread, ", ")+". If you changed a copy there yourself, save it first, because npx skills can delete it too.")
+	}
+	if len(same) > 0 {
+		out = append(out, "  "+removeLine(same...))
+	}
+	if len(more) > 0 {
+		out = append(out, "Here the copies differ from your config, or could not be compared, as the list above says. Most often the repository has a newer version now. If you changed a copy yourself, save it first, because this command can delete it:", "  "+removeLine(more...))
+	}
+	return out
+}
+
+func itOrThem(n int) string {
+	if n == 1 {
+		return "it"
+	}
+	return "them"
+}
+
+func addable(sources []app.ImportSource) int {
+	n := 0
+	for _, s := range sources {
+		n += len(s.Paths)
+	}
+	return n
+}
+
+// addLine and removeLine are commands to paste into a shell. The facade
+// gives only parts that are plain words there (app.NpxOrigin).
+func addLine(s app.ImportSource) string {
+	ref := ""
+	if s.Ref != "" {
+		ref = " --ref " + s.Ref
+	}
+	return "dotcrate add " + s.URL + ref + " --pick " + strings.Join(s.Paths, ",")
+}
+
+func removeLine(names ...string) string {
+	return "npx skills remove -g " + strings.Join(names, " ")
+}
+
+func npxLine(o app.NpxOrigin) string {
+	if o.From == "" {
+		return "installed by npx skills"
+	}
+	return "installed by npx skills from " + o.From
 }
 
 func keysLine(lost, changed []string) string {
@@ -225,6 +356,9 @@ func configLine(c app.ImportConfig) string {
 	if c.Origin != "own" {
 		from = "one vendored from " + c.Origin
 	}
+	if c.Name != "" {
+		from += " as " + c.Name
+	}
 	switch {
 	case c.Variant > 0 && len(c.Differs) > 0:
 		return fmt.Sprintf("the config has %s, equal to content %d, but %s", from, c.Variant, strings.Join(c.Differs, ", "))
@@ -244,9 +378,19 @@ func previewLines(p app.ImportPreview) []string {
 	out := []string{
 		fmt.Sprintf("PREVIEW: import %s from %s. Nothing has been written.", id, p.Runtime),
 		"  read from: " + p.Path,
-		"  owner now: " + p.Owner,
-		"",
 	}
+	if p.Npx == nil {
+		out = append(out, "  owner now: "+p.Owner)
+	} else {
+		out = append(out, "  "+npxLine(*p.Npx))
+	}
+	if !p.InConfig {
+		out = append(out, "  This import makes it your own: DotCrate asks for no review of it and never updates it.")
+		if o := p.Npx; o != nil && o.URL != "" {
+			out = append(out, "  To keep its source, run this instead: "+addLine(app.ImportSource{URL: o.URL, Ref: o.Ref, Paths: []string{o.Path}}))
+		}
+	}
+	out = append(out, "")
 	if p.InConfig {
 		out = append(out, "The config already has it with equal files: "+dest, "There is nothing to copy.")
 	} else {
@@ -323,12 +467,20 @@ func previewLines(p app.ImportPreview) []string {
 			out = append(out, "    "+k)
 		}
 	}
+	waiting := 0
 	for _, o := range p.Others {
+		if o.Already && o.Effect == app.EffectCreate {
+			waiting++ // a new config waits with thousands of files
+			continue
+		}
 		line := "  also        " + o.Path + ": " + o.What
 		if o.Already {
 			line += " (also without this import)"
 		}
 		out = append(out, line)
+	}
+	if waiting > 0 {
+		out = append(out, "  also        "+textfmt.Plural(waiting, "file")+" created, also without this import: dotcrate install --dry-run lists them")
 	}
 	switch {
 	case owned:
@@ -337,6 +489,13 @@ func previewLines(p app.ImportPreview) []string {
 		out = append(out, fmt.Sprintf("  It installs %s nowhere: install.yml selects it for no runtime. To install it there, add %q to the runtime's %s list or to the preset it uses, or take it out of exclude.", id, p.Name, p.Type))
 	}
 
+	// only the listing compares every copy before it names the command
+	switch {
+	case p.Npx != nil && p.InConfig:
+		out = append(out, "  npx skills manages it too. dotcrate import says how to take it out there.")
+	case p.Npx != nil:
+		out = append(out, "  npx skills manages it too. After the import, run dotcrate import again: it says how to take it out there.")
+	}
 	if keys {
 		out = append(out, "  The settings keys above that install adds, replaces, updates or takes over are then DotCrate's too, so a later dotcrate uninstall removes them, and not the rest of the file.")
 	}
