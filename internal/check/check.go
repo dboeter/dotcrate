@@ -1,7 +1,8 @@
 // Package check runs DotCrate's read-only gates: it fails loud and
-// mutates nothing. Injection heuristics, static analysis, and oversized
-// files warn; every other finding errors. Human diff review of upstream/ remains the
-// actual security gate above all of these.
+// mutates nothing. Injection heuristics, static analysis, oversized files
+// and a vendored component's broken links warn; every other finding errors.
+// Human diff review of upstream/ remains the actual security gate above all
+// of these.
 package check
 
 import (
@@ -307,8 +308,6 @@ func isNativeExecutable(head []byte) bool {
 	return false
 }
 
-var linkRe = regexp.MustCompile(`\[[^\]]*\]\(([^)]+)\)`)
-
 // structural gate: a skill has SKILL.md, a hook HOOK.md, and an agent
 // definition is itself the frontmatter file; that file's frontmatter
 // parses with name and description (a hook's with description only; an
@@ -316,7 +315,8 @@ var linkRe = regexp.MustCompile(`\[[^\]]*\]\(([^)]+)\)`)
 // and no markdown file has a broken relative link. A skill installs its
 // whole directory, so a link resolves to any file in it; an agent
 // definition installs alone, so a link resolves only to another
-// discovered agent definition (agentFiles).
+// discovered agent definition (agentFiles). The user cannot repair a
+// vendored file, so its broken links are one warning.
 func structural(c components.Component, files []string, agentFiles map[string]bool) ([]Finding, error) {
 	main, root := c.Path, filepath.Dir(c.Path)
 	resolves := func(target string) bool { return agentFiles[target] }
@@ -361,64 +361,13 @@ func structural(c components.Component, files []string, agentFiles map[string]bo
 		if filepath.Ext(file) != ".md" {
 			continue
 		}
-		f, err := brokenLinks(root, file, resolves)
+		broken, err := brokenLinks(root, file, resolves)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, f...)
+		out = append(out, linkFindings(file, broken, c.Origin == components.OriginOwn)...)
 	}
 	return out, nil
-}
-
-func brokenLinks(root, file string, resolves func(string) bool) ([]Finding, error) {
-	data, err := os.ReadFile(file)
-	if err != nil {
-		return nil, err
-	}
-	var out []Finding
-	fenced := false
-	for _, line := range strings.Split(string(data), "\n") {
-		// Links inside fenced code blocks are examples, not references.
-		if strings.HasPrefix(strings.TrimSpace(line), "```") {
-			fenced = !fenced
-			continue
-		}
-		if fenced {
-			continue
-		}
-		for _, m := range linkRe.FindAllStringSubmatch(line, -1) {
-			fields := strings.Fields(m[1])
-			if len(fields) == 0 {
-				continue // a blank target names no file, like [x]()
-			}
-			href := strings.Trim(fields[0], "<>")
-			href, _, _ = strings.Cut(href, "#")
-			if href == "" || href == "url" || href == "uri" ||
-				(strings.HasPrefix(href, "{") && strings.HasSuffix(href, "}")) ||
-				strings.Contains(href, "://") ||
-				strings.HasPrefix(href, "mailto:") || filepath.IsAbs(href) {
-				continue
-			}
-			target := filepath.Join(filepath.Dir(file), href)
-			if !within(root, target) {
-				// Links escaping the component's root (e.g. upstream repo root links like ../../README.md)
-				// cannot resolve once the component is installed alone and are ignored by the local integrity check.
-				continue
-			}
-			if !resolves(target) {
-				out = append(out, errorf(GateStructural, file, "broken relative link %q", m[1]))
-			}
-		}
-	}
-	return out, nil
-}
-
-func within(root, p string) bool {
-	rel, err := filepath.Rel(filepath.Clean(root), filepath.Clean(p))
-	if err != nil {
-		return false
-	}
-	return rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator))
 }
 
 // static gate: code files are flagged for human review, scoped to what

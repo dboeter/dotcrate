@@ -271,7 +271,8 @@ repo.
 | --- | --- | --- |
 | junk | `node_modules`, non-regular files, a native executable (ELF, Mach-O, PE) in a hook component (ADR 0017) | error |
 | junk | other binaries (`dotcrate review` shows their size and SHA-256), files over 1 MiB | warning |
-| structural | a skill has `SKILL.md` and a hook `HOOK.md`; that file (or the agent definition file itself) has frontmatter that parses with `name` and `description` (a hook's with `description`; its directory is its name); an agent definition's `name` equals its file stem; relative links in markdown resolve (a skill's to any file in it, an agent definition's only to another discovered agent definition) | error |
+| structural | a skill has `SKILL.md` and a hook `HOOK.md`; that file (or the agent definition file itself) has frontmatter that parses with `name` and `description` (a hook's with `description`; its directory is its name); an agent definition's `name` equals its file stem | error |
+| structural | relative links in markdown resolve (a skill's to any file in it, an agent definition's only to another discovered agent definition); a link in inline code or in a code block is an example and does not count, nor does an address with a scheme or a path that starts with a variable such as `{baseDir}` | error for an own component; for a vendored one a warning per file, since the user cannot repair it |
 | static | code files (`.py`, `.sh`, `.js`) flagged for review | warning |
 | injection | markdown heuristics: `curl … \| sh`, `base64 -d`, `eval`, "ignore previous instructions" | warning |
 | collision | two components of one type claim one installed name and no override resolves it (a skill and an agent definition may share one); or an override does not resolve: its key matches no component, or its installed name is not a plain name ([planning.md](planning.md#manifests)) | error |
