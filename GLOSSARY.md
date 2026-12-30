@@ -77,12 +77,12 @@ never the bare word "agent" where one of them is meant. Naming rationale:
 - **Inventory**: the facade's read-only report of what stands at the
   runtimes' known configuration paths, and of what DotCrate placed there.
 - **Import**: copy one component from a runtime's directory, or a skill
-  from the shared directory, into the config as an own component. It
+  from the common directory, into the config as an own component. It
   starts from a preview and never installs. **Variant**: the copies of
   one component whose whole trees are equal.
-- **Shared directory**: `~/.agents/skills`. Several runtimes read it, and
+- **Common directory**: `~/.agents/skills`. Several runtimes read it, and
   other installers keep their copies there. DotCrate reads it for an
-  import and never installs into it. The commands call it `shared`.
+  import and never installs into it. The commands call it `common`.
 - **Handover**: replace another installer's link by a real directory, so
   that DotCrate may manage what is there.
 - **Staged edit / draft**: a manifest change held in memory by the

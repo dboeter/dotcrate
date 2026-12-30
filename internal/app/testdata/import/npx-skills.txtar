@@ -11,15 +11,15 @@ kept: .claude/skills/write-letters
 kept: .agents/skills/tidy-notes/SKILL.md
 kept: .agents/.skill-lock.json
 manual: npx skills remove -g tidy-notes removes the link and the copy of a skill that the config has
-found: skills/draw-charts: claude variant 1 linked uncertain, blocked to ../../.agents/skills/draw-charts; same as shared
-found: skills/draw-charts: shared variant 1 ok unmanaged, can be imported
+found: skills/draw-charts: claude variant 1 linked uncertain, blocked to ../../.agents/skills/draw-charts; same as common
+found: skills/draw-charts: common variant 1 ok unmanaged, can be imported
 found: skills/draw-charts: npx skills from https://github.com/acme/skills.git
-found: skills/tidy-notes: claude variant 1 linked uncertain, blocked to ../../.agents/skills/tidy-notes; same as shared; in the way
-found: skills/tidy-notes: shared variant 1 ok unmanaged, can be imported
+found: skills/tidy-notes: claude variant 1 linked uncertain, blocked to ../../.agents/skills/tidy-notes; same as common; in the way
+found: skills/tidy-notes: common variant 1 ok unmanaged, can be imported
 found: skills/tidy-notes: config own variant 1
 found: skills/tidy-notes: npx skills from https://github.com/acme/skills.git
-found: skills/write-letters: claude variant 1 linked uncertain, blocked to ../../.agents/skills/write-letters; same as shared
-found: skills/write-letters: shared variant 1 ok unmanaged, can be imported
+found: skills/write-letters: claude variant 1 linked uncertain, blocked to ../../.agents/skills/write-letters; same as common
+found: skills/write-letters: common variant 1 ok unmanaged, can be imported
 found: skills/write-letters: npx skills from /home/me/letters
 found: add https://github.com/acme/skills.git : skills/draw-charts
 found: take tidy-notes out of npx skills

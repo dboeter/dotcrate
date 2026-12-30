@@ -169,7 +169,10 @@ func listingLines(l app.ImportListing) []string {
 	if len(l.Notes) > 0 {
 		out = append(out, "Not components, so not imported:")
 		for _, n := range l.Notes {
-			out = append(out, fmt.Sprintf("  %-11s %s: %s", n.Runtime, n.Path, n.Text))
+			// several places can lie behind one link
+			if line := fmt.Sprintf("  %-11s %s: %s", n.Runtime, n.Path, n.Text); !slices.Contains(out, line) {
+				out = append(out, line)
+			}
 		}
 	}
 	if len(l.Components) == 0 {
@@ -234,7 +237,7 @@ func npxLines(l app.ImportListing) []string {
 	}
 	if n := addable(l.Add); n > 0 {
 		them := itOrThem(n)
-		out = append(out, "", "npx skills installed "+textfmt.Plural(n, "skill")+" here from a repository. DotCrate can get "+them+" there too. It then asks for your review and can update "+them+" later:")
+		out = append(out, "", "npx skills installed "+textfmt.Plural(n, "skill")+" here that DotCrate can get from the same place. It then asks for your review, and can update "+them+" later:")
 		for _, s := range l.Add {
 			out = append(out, "  "+addLine(s))
 		}
@@ -251,13 +254,17 @@ func npxLines(l app.ImportListing) []string {
 		}
 	}
 	if n := len(same) + len(more); n > 0 {
-		out = append(out, "", "npx skills also manages "+textfmt.Plural(n, "skill")+" that your config has. Two installers must not write to one place, so take "+itOrThem(n)+" out of npx skills. Then run dotcrate install.")
+		out = append(out, "", "npx skills also manages "+textfmt.Plural(n, "skill")+" that your config has. Two installers must not write to one place, so take "+itOrThem(n)+" out of npx skills. Then run dotcrate install.",
+			"npx skills takes "+itOrThem(n)+" away from every runtime, also from those that DotCrate does not install into, such as Cursor.")
+		if len(l.NpxUnread) > 0 {
+			out = append(out, "DotCrate did not read "+strings.Join(l.NpxUnread, ", ")+". If you changed a copy there yourself, save it first, because npx skills deletes it too.")
+		}
 	}
 	if len(same) > 0 {
 		out = append(out, "  "+removeLine(same...))
 	}
 	if len(more) > 0 {
-		out = append(out, "Here the copies differ from your config, as the list above says. Most often the repository has a newer version now. If you changed a copy yourself, save it first, because this command deletes it:", "  "+removeLine(more...))
+		out = append(out, "Here the copies differ from your config, or could not be compared, as the list above says. Most often the repository has a newer version now. If you changed a copy yourself, save it first, because this command deletes it:", "  "+removeLine(more...))
 	}
 	return out
 }
@@ -448,8 +455,12 @@ func previewLines(p app.ImportPreview) []string {
 		out = append(out, fmt.Sprintf("  It installs %s nowhere: install.yml selects it for no runtime. To install it there, add %q to the runtime's %s list or to the preset it uses, or take it out of exclude.", id, p.Name, p.Type))
 	}
 
-	if p.Npx != nil {
-		out = append(out, "  npx skills manages it too. Before that install, take it out there: "+removeLine(p.Name))
+	// only the listing compares every copy before it names the command
+	switch {
+	case p.Npx != nil && p.InConfig:
+		out = append(out, "  npx skills manages it too. dotcrate import says how to take it out there.")
+	case p.Npx != nil:
+		out = append(out, "  npx skills manages it too. After the import, run dotcrate import again: it says how to take it out there.")
 	}
 	if keys {
 		out = append(out, "  The settings keys above that install adds, replaces, updates or takes over are then DotCrate's too, so a later dotcrate uninstall removes them, and not the rest of the file.")

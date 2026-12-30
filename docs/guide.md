@@ -64,6 +64,11 @@ each. DotCrate reads that list, so it can get the same skills from the same plac
    step.
 4. Run `dotcrate install`. It puts a copy in each runtime that you selected.
 
+`npx skills` supports many more runtimes than DotCrate, and step 3 takes the
+skills away from all of them. If you also use one that DotCrate does not install
+into, such as Cursor, keep `npx skills` for the skills that you need there, and do
+not add those to your config.
+
 Do not skip step 3. DotCrate refuses to install over the links of `npx skills`.
 Codex, OpenCode and Pi also read `~/.agents/skills` themselves, so a skill that
 stays there shows up twice.
@@ -75,9 +80,11 @@ own copy of such a skill between steps 2 and 3: `dotcrate import skills/<name>`
 ([Importing a component](#importing-a-component)). It is then your own: DotCrate
 asks for no review of it and never updates it.
 
-If your copy differs from what your config has, step 3 says so and gives a
-separate command for it. Save the copy first if you changed it yourself, because
-`npx skills remove` deletes it.
+If your copy differs from what your config has, or DotCrate could not read it,
+step 3 says so and gives a separate command for it. Save the copy first if you
+changed it yourself, because `npx skills remove` deletes it. Step 3 also names the
+skills directories that DotCrate did not read, such as one behind a link. Look
+there yourself first.
 
 Skills that `npx skills` installed in a project, without `-g`, stay as they are.
 DotCrate manages only your user account.
@@ -146,7 +153,7 @@ dotcrate import skills/<name> --from claude --apply <ID from the preview>
 
 An import looks at the directories that DotCrate itself installs into
 ([Supported today](#supported-today)), and at `~/.agents/skills`, which it calls
-`shared`. Several runtimes read that one, and other installers keep their copies
+`common`. Several runtimes read that one, and other installers keep their copies
 there. Skills in other places that a runtime reads, such as `~/.gemini/skills`,
 are not listed. Copy those into your config by hand.
 
@@ -154,7 +161,7 @@ The listing gives equal copies one number, and names files that differ only in
 being executable. It says where `npx skills` got a skill, when that installed it
 ([Coming from `npx skills`](#coming-from-npx-skills)). `--from` is needed only
 when the copies differ, or when one of them could not be read. It takes the name
-of a runtime, or `shared`. The preview has four parts:
+of a runtime, or `common`. The preview has four parts:
 
 1. **The files that the import copies**, one line each.
 2. **What the next `dotcrate install` does** with the paths in your runtimes. It
@@ -334,7 +341,7 @@ runtimes:
 | --- | --- |
 | `dotcrate init [dir]` | scaffold an empty config in `dir`, else `$DOTCRATE_CONFIG`, else `~/.config/dotcrate`, targeting the runtimes found under `HOME`; refuses if a config is already there |
 | `dotcrate add [<git-url>\|<source>]` | bare: list the sources added so far; with a URL, list a repository's skills, agent definitions and hook components (any depth; a hook is a directory holding `HOOK.md`); with a source name, browse that source again at its pin, marking what is vendored; with `--pick` (paths or names, comma-separated), vendor them at the browsed commit, print what was added and check's findings (exit 1 when check reports an error, the source still added); picks that fit an existing source extend it; on a terminal without `--pick` it opens the TUI to pick; `--ref`, `--name` |
-| `dotcrate import [<type>/<name>]` | bare: list the skills, agent definitions and hook components in the runtimes' directories and the skills in `~/.agents/skills`, with their copies, owners and differences, and the commands that bring over what [`npx skills`](#coming-from-npx-skills) installed; with a component: preview copying it into the config, without writing; `--from <runtime>` (or `--from shared`, for `~/.agents/skills`) chooses between copies that differ; `--apply <ID>` copies exactly what the preview with that ID showed (exit 1 when that brings a check error, the component still imported); never installs, never changes `install.yml` ([Importing a component](#importing-a-component)) |
+| `dotcrate import [<type>/<name>]` | bare: list the skills, agent definitions and hook components in the runtimes' directories and the skills in `~/.agents/skills`, with their copies, owners and differences, and the commands that bring over what [`npx skills`](#coming-from-npx-skills) installed; with a component: preview copying it into the config, without writing; `--from <runtime>` (or `--from common`, for `~/.agents/skills`) chooses between copies that differ; `--apply <ID>` copies exactly what the preview with that ID showed (exit 1 when that brings a check error, the component still imported); never installs, never changes `install.yml` ([Importing a component](#importing-a-component)) |
 | `dotcrate update [<source>] [--ref R] [--note <reason>]` | resolve refs, write `dotcrate.lock` and sync `upstream/` (the only command that moves an existing pin; `dotcrate add` only adds new ones); prints moved pins and changed files; with a source, only that source's pin moves; `--ref` first writes `R` as the source's ref in `sources.yml` (put back if the sync fails); a source needs an existing `dotcrate.lock`; `--note` keeps your reason in the source history |
 | `dotcrate history [<source>]` | list the recorded changes of a source, or of every source, newest first: the pins before and after, the changed components, how the run ended and your reason ([Source history](#source-history)) |
 | `dotcrate review [<origin>/<name>]` | show each selected vendored component that `dotcrate.vetted` does not approve (its diff since the last approved snapshot, check's findings, its digest) and, on a terminal, approve it one `y` at a time; off a terminal it shows and approves nothing; `install` refuses while a selected vendored component has no approval |

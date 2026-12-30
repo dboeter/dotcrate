@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -42,6 +43,7 @@ type ImportHandover struct {
 	Name string // the directory it has in ~/.agents/skills
 	// Differs: a copy holds something that the config's does not, or could
 	// not be compared. Taking the skill out of npx skills deletes that copy.
+	// It says nothing about runtimes that DotCrate has no adapter for.
 	Differs bool
 }
 
@@ -95,7 +97,11 @@ func npxSkills(home string) (map[string]NpxOrigin, error) {
 		}
 		var e npxEntry
 		_ = json.Unmarshal(raw, &e) // what does not fit stays empty
-		out[dir] = e.origin(dir)
+		o := e.origin(dir)
+		if was, two := out[dir]; two && was != o {
+			o = NpxOrigin{} // two names make one directory, and either can stand there
+		}
+		out[dir] = o
 	}
 	return out, nil
 }
@@ -110,6 +116,48 @@ func npxDir(name string) string {
 		return ""
 	}
 	return dir[:min(len(dir), 255)]
+}
+
+// npxMoved are the variables that move a runtime's skills directory for npx
+// skills. DotCrate looks only below the home directory.
+var npxMoved = []struct{ env, below, here string }{
+	{"CLAUDE_CONFIG_DIR", "skills", ".claude/skills"},
+	{"CODEX_HOME", "skills", ".codex/skills"},
+	{"XDG_CONFIG_HOME", "opencode/skills", ".config/opencode/skills"},
+}
+
+// npxUnread lists the directories where npx skills can delete a copy that
+// view does not hold: one that was not read, as behind a link, and one that
+// a variable moved.
+func npxUnread(view InventoryView) []string {
+	var out []string
+	add := func(p string) {
+		if !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	for _, rt := range view.places() {
+		for _, l := range rt.Locations {
+			if l.Kind == string(Skills) && l.State != FoundOK && l.State != FoundAbsent {
+				add(cmp.Or(l.Link, l.Path))
+			}
+		}
+	}
+	for _, m := range npxMoved {
+		dir := strings.TrimSpace(os.Getenv(m.env))
+		if dir == "" {
+			continue
+		}
+		p := filepath.Join(dir, filepath.FromSlash(m.below))
+		there, err := os.Stat(p)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if here, herr := os.Stat(filepath.Join(view.Home, filepath.FromSlash(m.here))); err != nil || herr != nil || !os.SameFile(there, here) {
+			add(p)
+		}
+	}
+	return out
 }
 
 type npxEntry struct {
@@ -135,7 +183,8 @@ func (e npxEntry) origin(dir string) NpxOrigin {
 	if e.SourceType == "local" || webAddress.MatchString(e.SourceURL) || git && sshAddress.MatchString(e.SourceURL) {
 		o.From = e.SourceURL
 	}
-	if !git || o.From == "" || e.Ref != "" && !gitRef.MatchString(e.Ref) {
+	// zsh can expand a ~ anywhere in a word
+	if !git || o.From == "" || strings.Contains(o.From, "~") || e.Ref != "" && !gitRef.MatchString(e.Ref) {
 		return o
 	}
 	at, ok := strings.CutSuffix("/"+e.SkillPath, "/SKILL.md")

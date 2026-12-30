@@ -36,6 +36,9 @@ type ImportListing struct {
 	// Handover are the skills that the config has and npx skills manages
 	// too. Two installers must not write to one path.
 	Handover []ImportHandover
+	// NpxUnread are the directories where npx skills can delete a copy that
+	// this listing did not compare. Set only with a Handover.
+	NpxUnread []string
 	// NpxError is why the list of npx skills could not be read.
 	NpxError string
 }
@@ -53,9 +56,9 @@ type ImportComponent struct {
 
 // ImportCopy is one copy with where it came from.
 type ImportCopy struct {
-	Runtime string // or SharedPlace
+	Runtime string // or CommonPlace
 	InventoryItem
-	// SameAs is SharedPlace for a link that leads to the copy there. It then
+	// SameAs is CommonPlace for a link that leads to the copy there. It then
 	// has that copy's Variant.
 	SameAs string
 	// InTheWay: install refuses to run because of this link.
@@ -153,12 +156,15 @@ func (s *Session) imports(ctx context.Context) (ImportListing, error) {
 		}
 	}
 	out.Add = sourcesOf(add)
+	if len(out.Handover) > 0 {
+		out.NpxUnread = npxUnread(view)
+	}
 	return out, nil
 }
 
 // holdsMore reports whether a copy that DotCrate did not place has a file
 // that the config's component lacks or has with other content, or could
-// not be compared with it.
+// not be compared with it. A link to a copy that was read is no copy.
 func (c ImportComponent) holdsMore() bool {
 	if c.Config == nil {
 		return true
@@ -168,7 +174,7 @@ func (c ImportComponent) holdsMore() bool {
 		have[f.Path] = f.SHA256
 	}
 	return slices.ContainsFunc(c.Copies, func(p ImportCopy) bool {
-		if p.State == FoundLinked || p.Ownership == OwnerManaged {
+		if p.SameAs != "" || p.Ownership == OwnerManaged {
 			return false
 		}
 		return p.State != FoundOK || slices.ContainsFunc(p.Files, func(f InventoryFile) bool { return have[f.Path] != f.SHA256 })
@@ -309,11 +315,11 @@ func blocked(kind ComponentType, p ImportCopy) string {
 	return ""
 }
 
-// followShared marks the links that lead to the copy in the shared
+// followCommon marks the links that lead to the copy in the common
 // directory. It goes by the path that a link names and reads nothing
 // through it.
-func (c *ImportComponent) followShared() {
-	i := slices.IndexFunc(c.Copies, func(p ImportCopy) bool { return p.Runtime == SharedPlace && p.State != FoundLinked })
+func (c *ImportComponent) followCommon() {
+	i := slices.IndexFunc(c.Copies, func(p ImportCopy) bool { return p.Runtime == CommonPlace && p.State != FoundLinked })
 	if i < 0 {
 		return
 	}
@@ -327,8 +333,8 @@ func (c *ImportComponent) followShared() {
 			to = filepath.Join(filepath.Dir(p.Path), to)
 		}
 		if filepath.Clean(to) == c.Copies[i].Path {
-			p.SameAs, p.Variant = SharedPlace, c.Copies[i].Variant
-			p.Blocked = "it is a link to the copy of " + SharedPlace + "; import that one"
+			p.SameAs, p.Variant = CommonPlace, c.Copies[i].Variant
+			p.Blocked = "it is a link to the copy of " + CommonPlace + "; import that one"
 		}
 	}
 }
@@ -349,7 +355,7 @@ func (s *Session) compareCopies(ctx context.Context, c *ImportComponent) error {
 		p := &c.Copies[i]
 		p.InTheWay = s.inTheWay(p.Path)
 	}
-	c.followShared()
+	c.followCommon()
 	return ctx.Err()
 }
 

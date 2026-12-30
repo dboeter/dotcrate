@@ -110,7 +110,7 @@ is nested:
 
 | Level | Says |
 | --- | --- |
-| `InventoryView` | `Home`, `RecordsError`, one `InventoryRuntime` per registered runtime, and `Shared`, the location `~/.agents/skills` |
+| `InventoryView` | `Home`, `RecordsError`, one `InventoryRuntime` per registered runtime, and `Common`, the location `~/.agents/skills` |
 | `InventoryLocation` | one known path: its `Kind`, its `State`, the `Link` and `Target` that stopped the scan, and whether its components or instruction file are `Translated` (kept in another form than a config's) |
 | `InventoryItem` | one component, or the one file at a location that is a file: `State`, `Ownership`, and a `Digest` of its whole tree, computed as an approval digest is, so it compares with other copies and with a config's component |
 | `InventoryFile` | one entry of a component: `State`, `Ownership`, size, mode and SHA-256 |
@@ -169,7 +169,7 @@ executable bit, so `Differs` names that difference also between copies of
 one variant. The component the config itself installs under that name is
 compared in the same way (`Config`).
 Each copy keeps its runtime and path. A copy in `~/.agents/skills` has
-`shared` (`SharedPlace`) for a runtime and comes last.
+`common` (`CommonPlace`) for a runtime and comes last.
 
 **Translated agent definitions.** Codex, OpenCode and Antigravity hold
 an agent definition in their own form, so its bytes never equal those of
@@ -210,9 +210,13 @@ v1.13.1) keeps a list of what it installed for the user account, in
   and `review`.
 - `Handover` names the skills that both have. `npx skills remove -g` takes
   them out. That command deletes the copies and links of that name, also in
-  the runtimes' directories. So `Differs` marks a skill with a copy that
-  has a file the config's lacks or has with other content, or that could
-  not be compared.
+  the runtimes' directories, and follows a link in a directory above one.
+  So `Differs` marks a skill with a copy that has a file the config's lacks
+  or has with other content, or that could not be compared. `NpxUnread`
+  names the skills directories that were not read at all: behind a link, or
+  moved with `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `XDG_CONFIG_HOME`, which
+  DotCrate does not follow. Neither covers the many runtimes that only
+  `npx skills` knows.
 - `npx skills` calls a skill by the name in its `SKILL.md`, and DotCrate by
   its directory in the repository. So a skill also counts as in the config
   when the config vendors it from the same place under another name
@@ -225,7 +229,7 @@ v1.13.1) keeps a list of what it installed for the user account, in
   listed without their source.
 
 **Preview.** `PreviewImport` reads one component, under the shared repo
-lock. `from` names the runtime whose copy to read, or `shared`. Without it,
+lock. `from` names the runtime whose copy to read, or `common`. Without it,
 every copy of that name must have equal content, and a copy that could not
 be read counts as different, because which content to keep is the user's
 choice. A skill of `npx skills` can be imported too, because its repository

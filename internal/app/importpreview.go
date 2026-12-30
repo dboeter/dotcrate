@@ -38,7 +38,7 @@ type ImportPreview struct {
 	ID        string
 	Type      ComponentType
 	Name      string
-	Runtime   string // the copy that is read, or SharedPlace
+	Runtime   string // the copy that is read, or CommonPlace
 	Path      string
 	Owner     string
 	Digest    string
@@ -197,9 +197,9 @@ func (s *Session) previewImport(ctx context.Context, typ ComponentType, name, fr
 		return ImportPreview{}, fmt.Errorf("unknown component type %q; use skills, agents or hooks", typ)
 	}
 	switch {
-	case from == SharedPlace && typ != Skills:
-		return refuse("%s holds only skills", SharedPlace)
-	case from != "" && from != SharedPlace:
+	case from == CommonPlace && typ != Skills:
+		return refuse("%s holds only skills", CommonPlace)
+	case from != "" && from != CommonPlace:
 		if _, _, err := s.target(from, typ); err != nil {
 			return ImportPreview{}, err
 		}

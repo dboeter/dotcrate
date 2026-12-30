@@ -17,7 +17,7 @@ found: skills/draw-charts: claude variant 0 linked uncertain, blocked to ../../.
 found: skills/gone: claude variant 0 linked uncertain, blocked to ../../.agents/skills/gone
 found: skills/tidy-notes: claude variant 0 linked uncertain, blocked to .agents/tidy-notes; in the way
 found: skills/tidy-notes: config own variant 0
-found: note shared .agents: a link to old-installer/skills, not followed; another installer or the user manages what it leads to
+found: note common .agents: a link to old-installer/skills, not followed; another installer or the user manages what it leads to
 
 -- config/install.yml --
 runtimes:

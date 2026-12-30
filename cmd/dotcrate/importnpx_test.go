@@ -86,8 +86,8 @@ func TestImportNamesTheSourceThatNpxSkillsKnows(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"skills/tidy\n  claude      content 1       " + filepath.Join(home, ".claude", "skills", "tidy") + "\n    a link to the copy of shared\n",
-		"  shared      content 1       " + filepath.Join(home, ".agents", "skills", "tidy") + "\n",
+		"skills/tidy\n  claude      content 1       " + filepath.Join(home, ".claude", "skills", "tidy") + "\n    a link to the copy of common\n",
+		"  common      content 1       " + filepath.Join(home, ".agents", "skills", "tidy") + "\n",
 		"  installed by npx skills from https://github.com/acme/skills.git\n",
 		"  installed by npx skills from /home/me/mine\n",
 	} {
@@ -172,6 +172,9 @@ func TestImportNamesWhatToTakeOutOfNpxSkills(t *testing.T) {
 	if !strings.Contains(out, "notes.md") {
 		t.Errorf("the listing does not say how the copy of form differs:\n%s", out)
 	}
+	if want := "\nnpx skills takes them away from every runtime, also from those that DotCrate does not install into, such as Cursor.\n"; !strings.Contains(out, want) {
+		t.Errorf("the listing lacks %q:\n%s", want, out)
+	}
 	if n := strings.Count(out, "\n    in the way of dotcrate install: "); n != 2 {
 		t.Errorf("%d links are named as in the way, want those of tidy and form:\n%s", n, out)
 	}
@@ -180,29 +183,32 @@ func TestImportNamesWhatToTakeOutOfNpxSkills(t *testing.T) {
 // A copy in ~/.agents/skills can be imported as the user's own. The preview
 // says that this gives up the source, names the command that keeps it, and
 // how to hand the skill over. It names no install into ~/.agents/skills.
-func TestImportFromTheSharedDirectory(t *testing.T) {
+func TestImportFromTheCommonDirectory(t *testing.T) {
 	cfg, home := npxHome(t, map[string]npxSkill{"tidy": github("acme/skills", "skills/tidy/SKILL.md")})
-	shared := filepath.Join(home, ".agents", "skills", "tidy")
-	for _, args := range []string{"skills/tidy", "skills/tidy --from shared"} {
+	common := filepath.Join(home, ".agents", "skills", "tidy")
+	for _, args := range []string{"skills/tidy", "skills/tidy --from common"} {
 		out, err := importOutput(t, cfg, home, args)
 		if err != nil {
 			t.Fatalf("%s: %v", args, err)
 		}
 		for _, want := range []string{
-			"PREVIEW: import skills/tidy from shared. Nothing has been written.\n",
-			"  read from: " + shared + "\n",
+			"PREVIEW: import skills/tidy from common. Nothing has been written.\n",
+			"  read from: " + common + "\n",
 			"installed by npx skills from https://github.com/acme/skills.git",
 			"dotcrate add https://github.com/acme/skills.git --pick skills/tidy",
-			"npx skills remove -g tidy",
+			"npx skills manages it too. After the import, run dotcrate import again: it says how to take it out there.\n",
 			filepath.Join(home, ".claude", "skills", "tidy") + ": HANDOVER NEEDED",
-			"--from shared --apply ",
+			"--from common --apply ",
 		} {
 			if !strings.Contains(out, want) {
 				t.Errorf("%s: the preview lacks %q:\n%s", args, want, out)
 			}
 		}
-		if regexp.MustCompile(`(?m)^  shared `).MatchString(out) {
-			t.Errorf("%s: the preview lists the shared directory as a place of the install:\n%s", args, out)
+		if strings.Contains(out, "npx skills remove") { // only the listing compares every copy first
+			t.Errorf("%s: the preview names a command that can delete a copy:\n%s", args, out)
+		}
+		if regexp.MustCompile(`(?m)^  common `).MatchString(out) {
+			t.Errorf("%s: the preview lists the common directory as a place of the install:\n%s", args, out)
 		}
 	}
 	out, _ := importOutput(t, cfg, home, "skills/tidy")
@@ -216,11 +222,15 @@ func TestImportFromTheSharedDirectory(t *testing.T) {
 	if got := read(t, filepath.Join(cfg.RepoRoot, "skills", "tidy", "SKILL.md")); got != skillText("tidy") {
 		t.Errorf("the config got %q", got)
 	}
-	if !exists(filepath.Join(shared, "SKILL.md")) {
-		t.Error("the import changed the shared directory")
+	out, err := importOutput(t, cfg, home, "skills/tidy")
+	if err != nil || !strings.Contains(out, "npx skills manages it too. dotcrate import says how to take it out there.\n") || strings.Contains(out, "npx skills remove") {
+		t.Errorf("the preview of a skill that the config has: %v\n%s", err, out)
 	}
-	if _, err := importOutput(t, cfg, home, "agents/tidy --from shared"); err == nil || !strings.Contains(err.Error(), "shared holds only skills") {
-		t.Errorf("agents/tidy --from shared: %v", err)
+	if !exists(filepath.Join(common, "SKILL.md")) {
+		t.Error("the import changed the common directory")
+	}
+	if _, err := importOutput(t, cfg, home, "agents/tidy --from common"); err == nil || !strings.Contains(err.Error(), "common holds only skills") {
+		t.Errorf("agents/tidy --from common: %v", err)
 	}
 }
 
@@ -242,5 +252,36 @@ func TestNextStepAfterALinkInTheWay(t *testing.T) {
 	}
 	if got := nextLine("review", "", cfg.RepoRoot, home); !strings.HasPrefix(got, "next: dotcrate install (") {
 		t.Errorf("without the link: %q", got)
+	}
+}
+
+// The listing says one thing once: several places can lie behind one link.
+func TestImportNamesALinkOnce(t *testing.T) {
+	cfg, home := npxHome(t, nil)
+	if err := os.Rename(filepath.Join(home, ".claude"), filepath.Join(home, "theirs")); err != nil {
+		t.Fatal(err)
+	}
+	link(t, filepath.Join(home, "theirs"), filepath.Join(home, ".claude"))
+	out, err := importOutput(t, cfg, home, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(out, "  claude      "+filepath.Join(home, ".claude")+": a link to "); n != 1 {
+		t.Errorf("the link is named %d times:\n%s", n, out)
+	}
+}
+
+// npx skills also deletes a copy that DotCrate did not read, so the listing
+// names each such directory before the command.
+func TestImportNamesTheDirectoriesItDidNotRead(t *testing.T) {
+	cfg, home := npxHome(t, map[string]npxSkill{"tidy": github("acme/skills", "skills/tidy/SKILL.md")})
+	write(t, filepath.Join(cfg.RepoRoot, "skills", "tidy", "SKILL.md"), skillText("tidy"))
+	link(t, t.TempDir(), filepath.Join(home, ".codex"))
+	out, err := importOutput(t, cfg, home, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "\nDotCrate did not read " + filepath.Join(home, ".codex") + ". If you changed a copy there yourself, save it first, because npx skills deletes it too.\n  npx skills remove -g tidy\n"; !strings.Contains(out, want) {
+		t.Errorf("the listing lacks %q:\n%s", want, out)
 	}
 }

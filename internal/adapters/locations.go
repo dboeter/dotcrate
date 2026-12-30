@@ -190,11 +190,11 @@ func typeOfKind(kind LocationKind) components.Type {
 	return ""
 }
 
-// SharedSkills is the skills directory that belongs to no one runtime:
+// CommonSkills is the skills directory that belongs to no one runtime:
 // Codex, OpenCode and Pi read it beside their own, and other installers
 // keep their copies there. DotCrate installs nothing into it, so it is no
 // runtime's Location.
-func SharedSkills(home string) Location {
+func CommonSkills(home string) Location {
 	return Location{Kind: LocationSkills, Path: filepath.Join(home, ".agents", "skills"), Entry: "*/" + componentFile[components.Skill]}
 }
 

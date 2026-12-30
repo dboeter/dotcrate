@@ -47,6 +47,7 @@ func TestNpxEntryOrigin(t *testing.T) {
 		{"an address with a query", npxEntry{"git", "https://example.com/a?token=x", "", "tidy/SKILL.md"}, NpxOrigin{}},
 		{"an ssh user that is an option", npxEntry{"git", "-oProxyCommand=x@example.com:a", "", "tidy/SKILL.md"}, NpxOrigin{}},
 		{"plain http", npxEntry{"git", "http://example.com/a.git", "", "tidy/SKILL.md"}, NpxOrigin{}},
+		{"an address with a character that zsh can expand", npxEntry{"git", "https://git.example.com/~me/a.git", "", "tidy/SKILL.md"}, NpxOrigin{From: "https://git.example.com/~me/a.git"}},
 		{"nothing", npxEntry{}, NpxOrigin{}},
 	} {
 		if got := c.e.origin("tidy"); got != c.want {
@@ -77,7 +78,7 @@ func TestNpxListInTheStateDirectory(t *testing.T) {
 // that make no sense hide only themselves.
 // matrix: proceed
 func TestImportsWithABrokenNpxList(t *testing.T) {
-	const found = "skills/tidy: shared variant 1 ok unmanaged, can be imported"
+	const found = "skills/tidy: common variant 1 ok unmanaged, can be imported"
 	for _, c := range []struct {
 		name, list, want string
 	}{
@@ -130,12 +131,12 @@ func TestImportsFindASkillVendoredUnderAnotherName(t *testing.T) {
 		write(t, filepath.Join(home, ".agents", "skills", name, "SKILL.md"), tidy)
 	}
 	sameLines(t, listing(t, load(t, repo, home)), []string{
-		"skills/nicely-form: shared variant 1 ok unmanaged, can be imported",
+		"skills/nicely-form: common variant 1 ok unmanaged, can be imported",
 		"skills/nicely-form: config whole/form variant 1",
 		"skills/nicely-form: npx skills from https://github.com/acme/form.git",
-		"skills/other: shared variant 1 ok unmanaged, can be imported",
+		"skills/other: common variant 1 ok unmanaged, can be imported",
 		"skills/other: npx skills from https://github.com/acme/skills.git",
-		"skills/tidy: shared variant 1 ok unmanaged, can be imported",
+		"skills/tidy: common variant 1 ok unmanaged, can be imported",
 		"skills/tidy: config acme/tidy-skill variant 1",
 		"skills/tidy: npx skills from https://github.com/acme/skills.git",
 		"add https://github.com/acme/skills.git : skills/other",
@@ -144,29 +145,120 @@ func TestImportsFindASkillVendoredUnderAnotherName(t *testing.T) {
 	})
 }
 
-// npx skills remove deletes every copy of the name, so one that holds
-// something the config does not is named apart. A file that only the config
-// has is no loss.
+// npx skills remove deletes every copy of the name, so a skill is safe to
+// take out only when DotCrate read each of them and the config has all they
+// hold. A file that only the config has is no loss.
 func TestImportsNameACopyToSaveFirst(t *testing.T) {
+	const safe, save = "take tidy out of npx skills", "take tidy out of npx skills, save its copy first"
+	elsewhere := t.TempDir()
+	write(t, filepath.Join(elsewhere, "tidy", "SKILL.md"), tidy+"my own edits\n")
 	for _, c := range []struct {
 		name, want string
-		setup      func(config, shared, claude string)
+		setup      func(at func(string) string)
 	}{
-		{"equal", "take tidy out of npx skills", func(_, _, _ string) {}},
-		{"more in the config", "take tidy out of npx skills", func(config, _, _ string) { write(t, config+"/more.md", "x\n") }},
-		{"more in the copy", "take tidy out of npx skills, save its copy first", func(_, shared, _ string) { write(t, shared+"/more.md", "x\n") }},
-		{"other text in the copy", "take tidy out of npx skills, save its copy first", func(config, _, _ string) { write(t, config+"/SKILL.md", tidy+"more\n") }},
-		{"another copy with other text", "take tidy out of npx skills, save its copy first", func(_, _, claude string) { write(t, claude+"/SKILL.md", tidy+"more\n") }},
-		{"a copy that is not read in full", "take tidy out of npx skills, save its copy first", func(_, shared, _ string) { write(t, shared+"/.env", "x\n") }},
+		{"equal", safe, func(at func(string) string) { write(t, at(".agents/skills/tidy/SKILL.md"), tidy) }},
+		{"equal, with a link to it", safe, func(at func(string) string) {
+			write(t, at(".agents/skills/tidy/SKILL.md"), tidy)
+			link(t, filepath.Join("..", "..", ".agents", "skills", "tidy"), at(".claude/skills/tidy"))
+		}},
+		{"no copy left", safe, func(func(string) string) {}},
+		{"more in the config", safe, func(at func(string) string) {
+			write(t, at(".agents/skills/tidy/SKILL.md"), tidy)
+			write(t, at("config/skills/tidy/more.md"), "x\n")
+		}},
+		{"more in the copy", save, func(at func(string) string) {
+			write(t, at(".agents/skills/tidy/SKILL.md"), tidy)
+			write(t, at(".agents/skills/tidy/more.md"), "x\n")
+		}},
+		{"other text in the copy", save, func(at func(string) string) { write(t, at(".agents/skills/tidy/SKILL.md"), tidy+"more\n") }},
+		{"another copy with other text", save, func(at func(string) string) {
+			write(t, at(".agents/skills/tidy/SKILL.md"), tidy)
+			write(t, at(".claude/skills/tidy/SKILL.md"), tidy+"more\n")
+		}},
+		{"a copy that is not read in full", save, func(at func(string) string) {
+			write(t, at(".agents/skills/tidy/SKILL.md"), tidy)
+			write(t, at(".agents/skills/tidy/.env"), "x\n")
+		}},
+		{"a link to something else", save, func(at func(string) string) { link(t, filepath.Join(elsewhere, "tidy"), at(".claude/skills/tidy")) }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			repo, home := emptyConfig(t)
+			at := func(p string) string { return filepath.Join(home, filepath.FromSlash(p)) }
+			write(t, at("config/skills/tidy/SKILL.md"), tidy)
+			npxList(t, at(".agents/.skill-lock.json"), map[string]npxEntry{"tidy": fromGitHub("acme/skills", "tidy/SKILL.md")})
+			c.setup(at)
+			if got := listing(t, load(t, repo, home)); !slices.Contains(got, c.want) {
+				t.Errorf("%q lacks %q", got, c.want)
+			}
+		})
+	}
+}
+
+// npx skills also deletes copies in directories that DotCrate did not read:
+// behind a link, or where an environment variable moves a runtime's
+// directory. The listing names those that exist.
+func TestImportsNameWhatNpxSkillsReachesUnread(t *testing.T) {
+	const prefix = "npx skills: not read: "
+	elsewhere := t.TempDir()
+	write(t, filepath.Join(elsewhere, "skills", "tidy", "SKILL.md"), tidy+"my own edits\n")
+	write(t, filepath.Join(elsewhere, "opencode", "skills", "tidy", "SKILL.md"), tidy+"my own edits\n")
+	empty := t.TempDir()
+	for _, c := range []struct {
+		name  string
+		setup func(at func(string) string)
+		want  []string
+	}{
+		{"nothing", func(func(string) string) {}, nil},
+		{"a link", func(at func(string) string) { link(t, filepath.Join(elsewhere, "skills"), at(".claude/skills")) }, []string{".claude/skills"}},
+		{"a link above several", func(at func(string) string) { link(t, elsewhere, at(".config")) }, []string{".config"}},
+		{"moved", func(func(string) string) {
+			t.Setenv("CLAUDE_CONFIG_DIR", elsewhere)
+			t.Setenv("CODEX_HOME", elsewhere)
+			t.Setenv("XDG_CONFIG_HOME", elsewhere)
+		}, []string{filepath.ToSlash(elsewhere) + "/skills", filepath.ToSlash(elsewhere) + "/opencode/skills"}},
+		{"moved to where it was", func(at func(string) string) {
+			write(t, at(".config/opencode/skills/other/SKILL.md"), tidy)
+			t.Setenv("CLAUDE_CONFIG_DIR", at(".claude"))
+			t.Setenv("CODEX_HOME", " ")
+			t.Setenv("XDG_CONFIG_HOME", at(".config")+string(filepath.Separator))
+		}, nil},
+		{"moved, without skills", func(func(string) string) {
+			t.Setenv("CLAUDE_CONFIG_DIR", empty)
+			t.Setenv("CODEX_HOME", filepath.Join(empty, "gone"))
+			t.Setenv("XDG_CONFIG_HOME", empty)
+		}, nil},
 	} {
 		repo, home := emptyConfig(t)
-		config, shared, claude := repo+"/skills/tidy", home+"/.agents/skills/tidy", home+"/.claude/skills/tidy"
-		write(t, config+"/SKILL.md", tidy)
-		write(t, shared+"/SKILL.md", tidy)
-		c.setup(config, shared, claude)
-		npxList(t, filepath.Join(home, ".agents", ".skill-lock.json"), map[string]npxEntry{"tidy": fromGitHub("acme/skills", "tidy/SKILL.md")})
-		if got := listing(t, load(t, repo, home)); !slices.Contains(got, c.want) {
-			t.Errorf("%s: %q lacks %q", c.name, got, c.want)
+		at := func(p string) string { return filepath.Join(home, filepath.FromSlash(p)) }
+		for _, env := range []string{"CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME"} {
+			t.Setenv(env, "")
 		}
+		write(t, at("config/skills/tidy/SKILL.md"), tidy)
+		write(t, at(".agents/skills/tidy/SKILL.md"), tidy)
+		npxList(t, at(".agents/.skill-lock.json"), map[string]npxEntry{"tidy": fromGitHub("acme/skills", "tidy/SKILL.md")})
+		c.setup(at)
+		var got []string
+		for _, l := range listing(t, load(t, repo, home)) {
+			if p, ok := strings.CutPrefix(l, prefix); ok {
+				got = append(got, p)
+			}
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// Two names of the list can make one directory. Which of the two stands
+// there is unknown, so there is no address to add it from.
+func TestNpxSkillsWithTwoNamesForOneDirectory(t *testing.T) {
+	home := t.TempDir()
+	npxList(t, filepath.Join(home, ".agents", ".skill-lock.json"), map[string]npxEntry{
+		"tidy up": fromGitHub("acme/skills", "tidy/SKILL.md"), "Tidy-Up": fromGitHub("other/x", "tidy/SKILL.md"),
+		"form": fromGitHub("acme/skills", "form/SKILL.md"), "Form": fromGitHub("acme/skills", "form/SKILL.md"),
+	})
+	got, err := npxSkills(home)
+	if err != nil || len(got) != 2 || got["tidy-up"] != (NpxOrigin{}) || got["form"].URL != "https://github.com/acme/skills.git" {
+		t.Errorf("npxSkills = %+v, %v", got, err)
 	}
 }

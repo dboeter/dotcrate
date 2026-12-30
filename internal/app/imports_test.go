@@ -78,6 +78,9 @@ func listing(t *testing.T, s *Session) []string {
 		}
 		add("take %s out of npx skills%s", h.Name, extra)
 	}
+	for _, p := range l.NpxUnread {
+		add("npx skills: not read: %s", p)
+	}
 	if l.NpxError != "" {
 		add("npx skills: %s", l.NpxError)
 	}
