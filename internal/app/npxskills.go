@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -17,6 +16,7 @@ import (
 
 	"github.com/dboeter/dotcrate/internal/components"
 	"github.com/dboeter/dotcrate/internal/core"
+	"github.com/dboeter/dotcrate/internal/textfmt"
 )
 
 // NpxOrigin is where npx skills says it got a skill.
@@ -45,6 +45,9 @@ type ImportHandover struct {
 	// not be compared. Taking the skill out of npx skills deletes that copy.
 	// It says nothing about runtimes that DotCrate has no adapter for.
 	Differs bool
+	// Unselected: install.yml selects the config's skill for no runtime, so
+	// install would not put it back once npx skills has taken it away.
+	Unselected bool
 }
 
 // npxLockLimit is far above the list of anybody's skills.
@@ -118,12 +121,44 @@ func npxDir(name string) string {
 	return dir[:min(len(dir), 255)]
 }
 
-// npxMoved are the variables that move a runtime's skills directory for npx
-// skills. DotCrate looks only below the home directory.
-var npxMoved = []struct{ env, below, here string }{
-	{"CLAUDE_CONFIG_DIR", "skills", ".claude/skills"},
-	{"CODEX_HOME", "skills", ".codex/skills"},
-	{"XDG_CONFIG_HOME", "opencode/skills", ".config/opencode/skills"},
+// npxRuntime says what npx skills remove does in the skills directory of a
+// runtime that it knows too (v1.13.1).
+type npxRuntime struct {
+	// all: it takes away whatever has the skill's name there. Else only a
+	// link to the copy in ~/.agents/skills.
+	all bool
+	// env moves the directory to below there, for npx skills. DotCrate looks
+	// only below the home directory.
+	env, below string
+}
+
+var npxRuntimes = map[string]npxRuntime{
+	"antigravity": {all: true},
+	"claude":      {all: true, env: "CLAUDE_CONFIG_DIR", below: "skills"},
+	"codex":       {env: "CODEX_HOME", below: "skills"},
+	"opencode":    {env: "XDG_CONFIG_HOME", below: "opencode/skills"},
+	"pi":          {},
+}
+
+// moved is the directory that npx skills uses instead of dir, or "".
+func (r npxRuntime) moved(dir string) string {
+	base := strings.TrimSpace(os.Getenv(r.env))
+	if base == "" {
+		return ""
+	}
+	p := filepath.Join(base, filepath.FromSlash(r.below))
+	there, err := os.Stat(p)
+	here, herr := os.Stat(dir)
+	if err == nil && herr == nil && os.SameFile(there, here) {
+		return ""
+	}
+	return p
+}
+
+// npxRemoves reports whether npx skills remove takes the link p away.
+func npxRemoves(p ImportCopy) bool {
+	r, known := npxRuntimes[p.Runtime]
+	return known && (r.all || p.SameAs != "") && r.moved(filepath.Dir(p.Path)) == ""
 }
 
 // npxUnread lists the directories where npx skills can delete a copy that
@@ -143,18 +178,15 @@ func npxUnread(view InventoryView) []string {
 			}
 		}
 	}
-	for _, m := range npxMoved {
-		dir := strings.TrimSpace(os.Getenv(m.env))
-		if dir == "" {
-			continue
-		}
-		p := filepath.Join(dir, filepath.FromSlash(m.below))
-		there, err := os.Stat(p)
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-		if here, herr := os.Stat(filepath.Join(view.Home, filepath.FromSlash(m.here))); err != nil || herr != nil || !os.SameFile(there, here) {
-			add(p)
+	for _, rt := range view.Runtimes {
+		for _, l := range rt.Locations {
+			if l.Kind != string(Skills) {
+				continue
+			}
+			p := npxRuntimes[rt.Name].moved(l.Path)
+			if _, err := os.Stat(p); p != "" && !errors.Is(err, fs.ErrNotExist) {
+				add(p)
+			}
 		}
 	}
 	return out
@@ -245,16 +277,67 @@ func repoKey(url string) string {
 }
 
 // sourcesOf groups the skills to add by the repository to add them from.
+// Skills that one dotcrate add refuses together, such as two of one name,
+// go into separate groups.
 func sourcesOf(origins []NpxOrigin) []ImportSource {
-	bySource := map[[2]string][]string{}
-	for _, o := range origins {
-		if key := [2]string{o.URL, o.Ref}; !slices.Contains(bySource[key], o.Path) {
-			bySource[key] = append(bySource[key], o.Path)
+	var out []ImportSource
+	for _, o := range slices.SortedFunc(slices.Values(origins), func(a, b NpxOrigin) int {
+		return cmp.Or(cmp.Compare(a.URL, b.URL), cmp.Compare(a.Ref, b.Ref), cmp.Compare(a.Path, b.Path))
+	}) {
+		at := slices.IndexFunc(out, func(s ImportSource) bool {
+			return s.URL == o.URL && s.Ref == o.Ref && (slices.Contains(s.Paths, o.Path) || together(o, s.Paths))
+		})
+		switch {
+		case at < 0:
+			out = append(out, ImportSource{URL: o.URL, Ref: o.Ref, Paths: []string{o.Path}})
+		case !slices.Contains(out[at].Paths, o.Path):
+			out[at].Paths = append(out[at].Paths, o.Path)
 		}
 	}
-	var out []ImportSource
-	for _, key := range slices.SortedFunc(maps.Keys(bySource), func(a, b [2]string) int { return slices.Compare(a[:], b[:]) }) {
-		out = append(out, ImportSource{URL: key[0], Ref: key[1], Paths: slices.Sorted(slices.Values(bySource[key]))})
+	return out
+}
+
+// together reports whether one dotcrate add takes o beside paths.
+func together(o NpxOrigin, paths []string) bool {
+	picks := make([]components.Candidate, 0, len(paths)+1)
+	for _, p := range append(slices.Clip(paths), o.Path) {
+		name := path.Base(p)
+		if p == "." {
+			name = path.Base(repoKey(o.URL))
+		}
+		picks = append(picks, components.Candidate{Type: components.Skill, Name: name, Path: p})
+	}
+	_, _, err := components.Contents("source", o.URL, o.Ref, picks)
+	return err == nil
+}
+
+// installWaits lists what makes install refuse to run also once npx skills
+// has taken away its links to the skills called names.
+func (s *Session) installWaits(skills map[string]ImportComponent, names []string) []Need {
+	out := slices.DeleteFunc(s.Needs(), func(n Need) bool { // a config that does not compose is a check error too
+		return !slices.Contains([]string{NeedUnsaved, NeedCheck, NeedReview}, n.Kind)
+	})
+	theirs := map[string]bool{}
+	for _, name := range names {
+		for _, p := range skills[name].Copies {
+			theirs[p.Path] = npxRemoves(p)
+		}
+	}
+	links, files := map[string]bool{}, 0
+	for _, v := range s.verdicts {
+		switch {
+		case v.Code != core.StatusInvalid || theirs[v.Link]:
+		case v.Link != "":
+			links[v.Link] = true
+		default:
+			files++
+		}
+	}
+	if n := len(links); n > 0 {
+		out = append(out, Need{NeedDrift, n, textfmt.Plural(n, "link") + " that npx skills does not remove " + agree(n, "is", "are") + " in the way", ""})
+	}
+	if files > 0 {
+		out = append(out, Need{NeedDrift, files, textfmt.Plural(files, "file") + " cannot be written", "dotcrate status"})
 	}
 	return out
 }

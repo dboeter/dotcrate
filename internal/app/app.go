@@ -601,7 +601,7 @@ func (s *Session) Findings() []FindingView {
 	out := findingViews(s.findings)
 	var unselected []string
 	for _, c := range s.resolved {
-		if !slices.ContainsFunc(adapters.Runtimes(), func(rt adapters.Runtime) bool { return s.state(rt, c) == Included }) {
+		if !s.selected(c) {
 			unselected = append(unselected, c.Path)
 		}
 	}
@@ -614,6 +614,11 @@ func (s *Session) Findings() []FindingView {
 		})
 	}
 	return out
+}
+
+// selected reports whether install.yml selects c for some runtime.
+func (s *Session) selected(c components.Component) bool {
+	return slices.ContainsFunc(adapters.Runtimes(), func(rt adapters.Runtime) bool { return s.state(rt, c) == Included })
 }
 
 // contentGate reports whether gate reads component files, the gates

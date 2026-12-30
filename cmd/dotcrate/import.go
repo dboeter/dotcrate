@@ -245,26 +245,58 @@ func npxLines(l app.ImportListing) []string {
 			"Then run dotcrate import again: it says how to take "+them+" out of npx skills.",
 			"If a repository no longer has a skill, leave it out of the command and import your copy: dotcrate import skills/<name>")
 	}
-	var same, more []string
+	return append(out, handoverLines(l)...)
+}
+
+// handoverLines says how to take the skills out of npx skills that the
+// config has too. It names the command only for a skill that install then
+// puts back, since npx skills takes it away first.
+func handoverLines(l app.ImportListing) []string {
+	if len(l.Handover) == 0 {
+		return nil
+	}
+	var same, more, unselected []string
 	for _, h := range l.Handover {
-		if h.Differs {
+		switch {
+		case h.Unselected:
+			unselected = append(unselected, h.Name)
+		case h.Differs:
 			more = append(more, h.Name)
-		} else {
+		default:
 			same = append(same, h.Name)
 		}
 	}
-	if n := len(same) + len(more); n > 0 {
-		out = append(out, "", "npx skills also manages "+textfmt.Plural(n, "skill")+" that your config has. Two installers must not write to one place, so take "+itOrThem(n)+" out of npx skills. Then run dotcrate install.",
-			"npx skills takes "+itOrThem(n)+" away from every runtime, also from those that DotCrate does not install into, such as Cursor.")
-		if len(l.NpxUnread) > 0 {
-			out = append(out, "DotCrate did not read "+strings.Join(l.NpxUnread, ", ")+". If you changed a copy there yourself, save it first, because npx skills deletes it too.")
+	out := []string{"", "npx skills also manages " + textfmt.Plural(len(l.Handover), "skill") + " that your config has. Two installers must not write to one place."}
+	if n := len(unselected); n > 0 {
+		them := itOrThem(n)
+		out = append(out, "install.yml selects "+strings.Join(unselected, ", ")+" for no runtime, so dotcrate install would not put "+them+" back. Name "+them+" in a runtime's skills list first.")
+	}
+	n := len(same) + len(more)
+	if n == 0 {
+		return out
+	}
+	them := itOrThem(n)
+	if len(l.Waits) > 0 {
+		out = append(out, "Do not take "+them+" out of npx skills yet, because dotcrate install cannot run:")
+		for _, w := range l.Waits {
+			if w.Command == "" { // a link, which the list above names
+				out = append(out, "  "+w.Text+", as the list above says")
+			} else {
+				out = append(out, "  "+w.Text+": "+w.Command)
+			}
 		}
+		return append(out, "Solve that first. Then run dotcrate import again: it names the command.")
+	}
+	out = append(out, "Take "+them+" out of npx skills, and then run dotcrate install.",
+		"npx skills takes "+them+" away from every runtime, also from those that DotCrate does not install into, such as Cursor.")
+	if len(l.NpxUnread) > 0 {
+		out = append(out, "DotCrate did not read "+strings.Join(l.NpxUnread, ", ")+". If you changed a copy there yourself, save it first, because npx skills can delete it too.")
 	}
 	if len(same) > 0 {
 		out = append(out, "  "+removeLine(same...))
 	}
 	if len(more) > 0 {
-		out = append(out, "Here the copies differ from your config, or could not be compared, as the list above says. Most often the repository has a newer version now. If you changed a copy yourself, save it first, because this command deletes it:", "  "+removeLine(more...))
+		out = append(out, "Here the copies differ from your config, or could not be compared, as the list above says. Most often the repository has a newer version now. If you changed a copy yourself, save it first, because this command can delete it:", "  "+removeLine(more...))
 	}
 	return out
 }
@@ -352,9 +384,11 @@ func previewLines(p app.ImportPreview) []string {
 	} else {
 		out = append(out, "  "+npxLine(*p.Npx))
 	}
-	if o := p.Npx; o != nil && o.URL != "" && !p.InConfig {
-		out = append(out, "  This import makes it your own: DotCrate then asks for no review of it and never updates it.",
-			"  To keep its source, run this instead: "+addLine(app.ImportSource{URL: o.URL, Ref: o.Ref, Paths: []string{o.Path}}))
+	if !p.InConfig {
+		out = append(out, "  This import makes it your own: DotCrate asks for no review of it and never updates it.")
+		if o := p.Npx; o != nil && o.URL != "" {
+			out = append(out, "  To keep its source, run this instead: "+addLine(app.ImportSource{URL: o.URL, Ref: o.Ref, Paths: []string{o.Path}}))
+		}
 	}
 	out = append(out, "")
 	if p.InConfig {

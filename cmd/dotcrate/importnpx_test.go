@@ -146,7 +146,7 @@ func TestImportPrintsNoCommandWithUnsafeText(t *testing.T) {
 
 // A skill that the config has too must leave npx skills before the next
 // install. The command for it comes only then, and a copy that holds
-// something the config does not is named apart, since the command deletes it.
+// something the config does not is named apart, since the command can delete it.
 func TestImportNamesWhatToTakeOutOfNpxSkills(t *testing.T) {
 	cfg, home := npxHome(t, map[string]npxSkill{
 		"tidy":  github("acme/skills", "skills/tidy/SKILL.md"),
@@ -195,7 +195,8 @@ func TestImportFromTheCommonDirectory(t *testing.T) {
 			"PREVIEW: import skills/tidy from common. Nothing has been written.\n",
 			"  read from: " + common + "\n",
 			"installed by npx skills from https://github.com/acme/skills.git",
-			"dotcrate add https://github.com/acme/skills.git --pick skills/tidy",
+			"  This import makes it your own: DotCrate asks for no review of it and never updates it.\n",
+			"To keep its source, run this instead: dotcrate add https://github.com/acme/skills.git --pick skills/tidy",
 			"npx skills manages it too. After the import, run dotcrate import again: it says how to take it out there.\n",
 			filepath.Join(home, ".claude", "skills", "tidy") + ": HANDOVER NEEDED",
 			"--from common --apply ",
@@ -276,12 +277,69 @@ func TestImportNamesALinkOnce(t *testing.T) {
 func TestImportNamesTheDirectoriesItDidNotRead(t *testing.T) {
 	cfg, home := npxHome(t, map[string]npxSkill{"tidy": github("acme/skills", "skills/tidy/SKILL.md")})
 	write(t, filepath.Join(cfg.RepoRoot, "skills", "tidy", "SKILL.md"), skillText("tidy"))
-	link(t, t.TempDir(), filepath.Join(home, ".codex"))
+	link(t, t.TempDir(), filepath.Join(home, ".config")) // where OpenCode's skills are
 	out, err := importOutput(t, cfg, home, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "\nDotCrate did not read " + filepath.Join(home, ".codex") + ". If you changed a copy there yourself, save it first, because npx skills deletes it too.\n  npx skills remove -g tidy\n"; !strings.Contains(out, want) {
+	if want := "\nDotCrate did not read " + filepath.Join(home, ".config") + ". If you changed a copy there yourself, save it first, because npx skills can delete it too.\n  npx skills remove -g tidy\n"; !strings.Contains(out, want) {
 		t.Errorf("the listing lacks %q:\n%s", want, out)
+	}
+}
+
+// npx skills takes a skill away before install puts it back. So the listing
+// names the command only for a skill that install then really puts back.
+func TestImportHoldsTheRemoveCommandBack(t *testing.T) {
+	list := map[string]npxSkill{"tidy": github("acme/skills", "skills/tidy/SKILL.md"), "form": github("acme/skills", "skills/form/SKILL.md")}
+	setup := func(t *testing.T) (plan.Config, string) {
+		cfg, home := npxHome(t, list)
+		for name := range list {
+			write(t, filepath.Join(cfg.RepoRoot, "skills", name, "SKILL.md"), skillText(name))
+		}
+		return cfg, home
+	}
+	t.Run("install cannot run", func(t *testing.T) {
+		cfg, home := setup(t)
+		write(t, filepath.Join(cfg.RepoRoot, "skills", "broken", "SKILL.md"), "no frontmatter\n")
+		out, err := importOutput(t, cfg, home, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := "\nDo not take them out of npx skills yet, because dotcrate install cannot run:\n  1 check error blocks install: dotcrate check\nSolve that first. Then run dotcrate import again: it names the command.\n"; !strings.Contains(out, want) || strings.Contains(out, "npx skills remove") {
+			t.Errorf("the listing lacks %q, or names the command:\n%s", want, out)
+		}
+	})
+	t.Run("selected for no runtime", func(t *testing.T) {
+		cfg, home := setup(t)
+		write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills: [tidy]\n")
+		out, err := importOutput(t, cfg, home, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := "\ninstall.yml selects form for no runtime, so dotcrate install would not put it back. Name it in a runtime's skills list first.\n"; !strings.Contains(out, want) {
+			t.Errorf("the listing lacks %q:\n%s", want, out)
+		}
+		if got := commandLines(out); !slices.Equal(got, []string{"npx skills remove -g tidy"}) {
+			t.Errorf("commands = %q\n%s", got, out)
+		}
+	})
+}
+
+// What an import means holds for every skill, also for one that has no
+// repository to go back to.
+func TestImportPreviewSaysThatTheSkillBecomesYourOwn(t *testing.T) {
+	const own = "  This import makes it your own: DotCrate asks for no review of it and never updates it.\n"
+	cfg, home := npxHome(t, map[string]npxSkill{"mine": {SourceType: "local", SourceURL: "/home/me/mine"}})
+	write(t, filepath.Join(home, ".claude", "skills", "unlisted", "SKILL.md"), skillText("unlisted"))
+	write(t, filepath.Join(home, ".claude", "skills", "there", "SKILL.md"), skillText("there"))
+	write(t, filepath.Join(cfg.RepoRoot, "skills", "there", "SKILL.md"), skillText("there"))
+	for name, says := range map[string]bool{"mine": true, "unlisted": true, "there": false} {
+		out, err := importOutput(t, cfg, home, "skills/"+name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(out, own) != says || strings.Contains(out, "To keep its source") {
+			t.Errorf("%s: says %q must be %v, without a source to keep:\n%s", name, own, says, out)
+		}
 	}
 }

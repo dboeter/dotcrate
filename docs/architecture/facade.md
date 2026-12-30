@@ -195,7 +195,10 @@ verdicts say (`Verdict.Link`).
 **Notes** are what no import covers: a link over a whole directory, an
 entry that is no component, an instruction file, settings keys, and
 hooks that another tool registered. A component of which DotCrate placed
-every copy is only counted (`Managed`).
+every copy is only counted (`Managed`). When a link stops an install, core
+sends the user to this listing. So the notes also name each such link that
+no copy names: one inside a component, or one outside the runtimes'
+directories, such as `~/.dotcrate`.
 
 **Skills of `npx skills`.** That installer
 ([vercel-labs/skills](https://github.com/vercel-labs/skills), format read at
@@ -205,18 +208,27 @@ v1.13.1) keeps a list of what it installed for the user account, in
 `ImportComponent.Npx` says where it got a skill.
 
 - `Add` groups the skills that the config lacks by repository, so that an
-  interface can print one `dotcrate add` command for each. The import
-  borrows nothing itself: fetching, pinning and approving stay with `add`
-  and `review`.
+  interface can print one `dotcrate add` command for each. Skills that one
+  `dotcrate add` refuses together, such as two of one name, get a group
+  each. The import borrows nothing itself: fetching, pinning and approving
+  stay with `add` and `review`.
 - `Handover` names the skills that both have. `npx skills remove -g` takes
-  them out. That command deletes the copies and links of that name, also in
-  the runtimes' directories, and follows a link in a directory above one.
-  So `Differs` marks a skill with a copy that has a file the config's lacks
-  or has with other content, or that could not be compared. `NpxUnread`
-  names the skills directories that were not read at all: behind a link, or
-  moved with `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `XDG_CONFIG_HOME`, which
-  DotCrate does not follow. Neither covers the many runtimes that only
-  `npx skills` knows.
+  them out. That command deletes the copy in `~/.agents/skills` and the
+  links to it, and it can delete a real copy in a runtime's directory; in
+  which directories depends on its version. It follows a link in a directory
+  above a copy. So `Differs` marks a skill with a copy that has a file the
+  config's lacks or has with other content, or that could not be compared,
+  wherever that copy is. `NpxUnread` names the skills directories that were
+  not read at all: behind a link, or moved with `CLAUDE_CONFIG_DIR`,
+  `CODEX_HOME` or `XDG_CONFIG_HOME`, which DotCrate does not follow. Neither
+  covers the many runtimes that only `npx skills` knows.
+- `npx skills` takes a skill away before install puts it back. So `Waits`
+  names, as needs, what would make install refuse also after that. A link
+  that `npx skills` takes away is not among them. From Claude Code and
+  Antigravity it takes any link of that name, from Codex, OpenCode and Pi
+  only one to the copy in `~/.agents/skills`, and from Freehand none
+  (`npxRuntimes`). `Unselected` marks a skill that `install.yml` selects for
+  no runtime. An interface shows no remove command in either case.
 - `npx skills` calls a skill by the name in its `SKILL.md`, and DotCrate by
   its directory in the repository. So a skill also counts as in the config
   when the config vendors it from the same place under another name
@@ -233,8 +245,9 @@ lock. `from` names the runtime whose copy to read, or `common`. Without it,
 every copy of that name must have equal content, and a copy that could not
 be read counts as different, because which content to keep is the user's
 choice. A skill of `npx skills` can be imported too, because its repository
-can have dropped it. `Npx` is then set, so that an interface can say that
-the import gives up the source, and how to keep it.
+can have dropped it. `Npx` is then set, so that an interface can say how to
+keep the source. Every import makes an own component, without a review and
+without updates, and an interface says so before it asks for the ID.
 It also refuses a copy that is `Blocked`, a name that the config already
 uses for other content, and an override that would rename the import. A
 config that holds an equal component reads `InConfig`: there is nothing

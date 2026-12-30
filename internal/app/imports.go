@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -36,6 +37,10 @@ type ImportListing struct {
 	// Handover are the skills that the config has and npx skills manages
 	// too. Two installers must not write to one path.
 	Handover []ImportHandover
+	// Waits is what makes install refuse to run also without the links of
+	// npx skills. Until it is solved, a skill that leaves npx skills is
+	// gone. Set only with a Handover.
+	Waits []Need
 	// NpxUnread are the directories where npx skills can delete a copy that
 	// this listing did not compare. Set only with a Handover.
 	NpxUnread []string
@@ -120,7 +125,7 @@ func (s *Session) imports(ctx context.Context) (ImportListing, error) {
 	out := ImportListing{RecordsError: view.RecordsError, Notes: importNotes(view)}
 	for i, n := range out.Notes {
 		if s.inTheWay(n.Path) {
-			out.Notes[i].Text += "; in the way of dotcrate install, which needs a real directory here"
+			out.Notes[i].Text += inTheWayNote
 		}
 	}
 	listed, err := npxSkills(s.home)
@@ -145,21 +150,53 @@ func (s *Session) imports(ctx context.Context) (ImportListing, error) {
 		}
 	}
 	var add []NpxOrigin
+	var both []string
 	for _, name := range slices.Sorted(maps.Keys(listed)) {
 		c, stands := skills[name]
-		_, has := s.componentAs(components.Skill, name)
+		mine, has := s.componentAs(components.Skill, name)
+		if !has {
+			mine, has = s.vendoredFrom(listed[name])
+		}
 		switch {
-		case has || c.Config != nil:
-			out.Handover = append(out.Handover, ImportHandover{Name: name, Differs: stands && c.holdsMore()})
+		case has:
+			both = append(both, name)
+			out.Handover = append(out.Handover, ImportHandover{Name: name, Differs: stands && c.holdsMore(), Unselected: !s.selected(mine)})
 		case stands && listed[name].URL != "":
 			add = append(add, listed[name])
 		}
 	}
 	out.Add = sourcesOf(add)
-	if len(out.Handover) > 0 {
+	if len(both) > 0 {
+		out.Waits = s.installWaits(skills, both)
 		out.NpxUnread = npxUnread(view)
 	}
+	s.noteOtherLinks(&out)
 	return out, nil
+}
+
+const inTheWayNote = "; in the way of dotcrate install, which needs a real directory here"
+
+// noteOtherLinks adds a note for each link in the way of install that l does
+// not name yet: one inside a component, or outside every runtime's
+// directories. Install sends the user to the listing for any of them.
+func (s *Session) noteOtherLinks(l *ImportListing) {
+	named := map[string]bool{"": true}
+	for _, n := range l.Notes {
+		named[n.Path] = true
+	}
+	for _, c := range l.Components {
+		for _, p := range c.Copies {
+			named[p.Path] = true
+		}
+	}
+	for _, v := range s.verdicts {
+		if named[v.Link] {
+			continue
+		}
+		named[v.Link] = true
+		to, _ := os.Readlink(v.Link)
+		l.Notes = append(l.Notes, ImportNote{Runtime: v.Owner, Path: v.Link, Text: "a link to " + to + inTheWayNote})
+	}
 }
 
 // holdsMore reports whether a copy that DotCrate did not place has a file

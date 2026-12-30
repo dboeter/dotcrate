@@ -61,8 +61,11 @@ each. DotCrate reads that list, so it can get the same skills from the same plac
 3. Run `dotcrate import` again. It now ends with an `npx skills remove` command
    for the skills that your config has. Run that too. It deletes its copies of
    them and the links to those, so your runtimes miss these skills until the next
-   step.
+   step. While something else would stop that step, such as a skill to approve,
+   the listing names that instead of the command.
 4. Run `dotcrate install`. It puts a copy in each runtime that you selected.
+   A skill that `install.yml` selects for no runtime would not come back, so
+   step 3 names it and leaves it out of the command.
 
 `npx skills` supports many more runtimes than DotCrate, and step 3 takes the
 skills away from all of them. If you also use one that DotCrate does not install
@@ -82,9 +85,9 @@ asks for no review of it and never updates it.
 
 If your copy differs from what your config has, or DotCrate could not read it,
 step 3 says so and gives a separate command for it. Save the copy first if you
-changed it yourself, because `npx skills remove` deletes it. Step 3 also names the
-skills directories that DotCrate did not read, such as one behind a link. Look
-there yourself first.
+changed it yourself, because `npx skills remove` can delete it. Step 3 also
+names the skills directories that DotCrate did not read, such as one behind a
+link. Look there yourself first.
 
 Skills that `npx skills` installed in a project, without `-g`, stay as they are.
 DotCrate manages only your user account.

@@ -3,10 +3,14 @@ package app
 import (
 	"encoding/json"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/dboeter/dotcrate/internal/components"
+	"github.com/dboeter/dotcrate/internal/vet/vettest"
 )
 
 // npxList writes the list that npx skills keeps to p.
@@ -120,6 +124,10 @@ func TestImportsFindASkillVendoredUnderAnotherName(t *testing.T) {
 	write(t, filepath.Join(repo, "sources.yml"), "apiVersion: vendir.k14s.io/v1alpha1\nkind: Config\ndirectories:\n  - path: upstream\n    contents:\n"+
 		"      - path: acme\n        git: {url: https://github.com/Acme/skills, ref: main}\n        includePaths: [skills/tidy-skill/**]\n"+
 		"      - path: whole/skills/form\n        git: {url: https://github.com/acme/form.git, ref: main}\n")
+	write(t, filepath.Join(repo, "dotcrate.lock"), "apiVersion: vendir.k14s.io/v1alpha1\nkind: LockConfig\ndirectories:\n  - path: upstream\n    contents:\n"+
+		"      - path: acme\n        git: {sha: 0000000000000000000000000000000000000000}\n"+
+		"      - path: whole/skills/form\n        git: {sha: 0000000000000000000000000000000000000000}\n")
+	write(t, filepath.Join(repo, "install.yml"), "runtimes:\n  claude:\n    skills: all\n")
 	write(t, filepath.Join(repo, "upstream", "acme", "skills", "tidy-skill", "SKILL.md"), tidy)
 	write(t, filepath.Join(repo, "upstream", "whole", "skills", "form", "SKILL.md"), tidy)
 	npxList(t, filepath.Join(home, ".agents", ".skill-lock.json"), map[string]npxEntry{
@@ -130,6 +138,7 @@ func TestImportsFindASkillVendoredUnderAnotherName(t *testing.T) {
 	for _, name := range []string{"tidy", "nicely-form", "other"} {
 		write(t, filepath.Join(home, ".agents", "skills", name, "SKILL.md"), tidy)
 	}
+	vettest.Approve(repo)
 	sameLines(t, listing(t, load(t, repo, home)), []string{
 		"skills/nicely-form: common variant 1 ok unmanaged, can be imported",
 		"skills/nicely-form: config whole/form variant 1",
@@ -184,6 +193,7 @@ func TestImportsNameACopyToSaveFirst(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			repo, home := emptyConfig(t)
 			at := func(p string) string { return filepath.Join(home, filepath.FromSlash(p)) }
+			write(t, at("config/install.yml"), "runtimes:\n  claude:\n    skills: all\n")
 			write(t, at("config/skills/tidy/SKILL.md"), tidy)
 			npxList(t, at(".agents/.skill-lock.json"), map[string]npxEntry{"tidy": fromGitHub("acme/skills", "tidy/SKILL.md")})
 			c.setup(at)
@@ -260,5 +270,146 @@ func TestNpxSkillsWithTwoNamesForOneDirectory(t *testing.T) {
 	got, err := npxSkills(home)
 	if err != nil || len(got) != 2 || got["tidy-up"] != (NpxOrigin{}) || got["form"].URL != "https://github.com/acme/skills.git" {
 		t.Errorf("npxSkills = %+v, %v", got, err)
+	}
+}
+
+// npx skills takes a skill away before install puts it back. So the listing
+// names what would make install refuse then, and a skill that install.yml
+// selects for no runtime, which install never puts back.
+func TestImportsNameWhatHoldsInstallBack(t *testing.T) {
+	const waits = "install waits: "
+	for _, c := range []struct {
+		name  string
+		setup func(at func(string) string)
+		want  []string
+	}{
+		{"nothing but links of npx skills", func(at func(string) string) {
+			write(t, at("config/install.yml"), "runtimes:\n  claude: {skills: all}\n  codex: {skills: all}\n  opencode: {skills: all}\n  pi: {skills: all}\n  antigravity: {skills: all}\n")
+			for _, dir := range []string{".codex/skills", ".config/opencode/skills", ".pi/agent/skills", ".gemini/config/skills"} {
+				link(t, at(".agents/skills/tidy"), at(dir+"/tidy"))
+			}
+		}, nil},
+		{"a skill to approve", func(at func(string) string) {
+			write(t, at("config/sources.yml"), "apiVersion: vendir.k14s.io/v1alpha1\nkind: Config\ndirectories:\n  - path: upstream\n    contents:\n      - path: acme\n        git: {url: https://github.com/acme/skills, ref: main}\n        includePaths: [skills/form/**]\n")
+			write(t, at("config/dotcrate.lock"), "apiVersion: vendir.k14s.io/v1alpha1\nkind: LockConfig\ndirectories:\n  - path: upstream\n    contents:\n      - path: acme\n        git: {sha: 0000000000000000000000000000000000000000}\n")
+			write(t, at("config/upstream/acme/skills/form/SKILL.md"), strings.ReplaceAll(tidy, "tidy", "form"))
+		}, []string{"1 vendored component awaits approval: dotcrate review"}},
+		{"a check error", func(at func(string) string) { write(t, at("config/skills/form/SKILL.md"), "no frontmatter\n") }, []string{"1 check error blocks install: dotcrate check"}},
+		{"a link of another tool", func(at func(string) string) {
+			write(t, at("config/skills/form/SKILL.md"), strings.ReplaceAll(tidy, "tidy", "form"))
+			link(t, at("config"), at(".claude/skills/form"))
+		}, []string{"1 link that npx skills does not remove is in the way:"}},
+		{"a link to the same copy in a runtime that npx skills does not know", func(at func(string) string) {
+			write(t, at("config/install.yml"), "runtimes:\n  claude:\n    skills: all\n  freehand:\n    skills: all\n")
+			link(t, filepath.Join("..", "..", ".agents", "skills", "tidy"), at(".freehand/skills/tidy"))
+		}, []string{"1 link that npx skills does not remove is in the way:"}},
+		{"a link of the same name to another place", func(at func(string) string) {
+			write(t, at("config/install.yml"), "runtimes:\n  claude:\n    skills: all\n  codex:\n    skills: all\n")
+			link(t, at("config"), at(".codex/skills/tidy"))
+		}, []string{"1 link that npx skills does not remove is in the way:"}},
+		{"a link of the same name to another place, in Claude Code", func(at func(string) string) {
+			remove(t, at(".claude/skills/tidy"))
+			link(t, at("config"), at(".claude/skills/tidy"))
+		}, nil},
+		{"the common directory behind a link", func(at func(string) string) {
+			if err := os.Rename(at(".agents"), at("dotfiles")); err != nil {
+				t.Fatal(err)
+			}
+			link(t, at("dotfiles"), at(".agents"))
+		}, nil},
+		{"a link to a copy that is gone", func(at func(string) string) {
+			remove(t, at(".agents/skills/tidy/SKILL.md"))
+			remove(t, at(".agents/skills/tidy"))
+		}, nil},
+		{"a config that does not compose", func(at func(string) string) {
+			write(t, at("config/install.yml"), "runtimes:\n  claude:\n    skills: [tidy, nothere]\n")
+		}, []string{"1 check error blocks install: dotcrate check"}},
+		{"a file that install cannot write", func(at func(string) string) {
+			write(t, at("config/install.yml"), "runtimes:\n  claude:\n    skills: all\n    settings: s.json\n")
+			write(t, at("config/s.json"), `{"model": "x"}`)
+			write(t, at(".claude/settings.json"), "{")
+		}, []string{"1 file cannot be written: dotcrate status"}},
+		{"a link in a directory that npx skills no longer uses", func(at func(string) string) {
+			t.Setenv("CLAUDE_CONFIG_DIR", at("elsewhere"))
+		}, []string{"1 link that npx skills does not remove is in the way:"}},
+	} {
+		repo, home := emptyConfig(t)
+		at := func(p string) string { return filepath.Join(home, filepath.FromSlash(p)) }
+		write(t, at("config/install.yml"), "runtimes:\n  claude:\n    skills: all\n")
+		write(t, at("config/skills/tidy/SKILL.md"), tidy)
+		write(t, at(".agents/skills/tidy/SKILL.md"), tidy)
+		link(t, filepath.Join("..", "..", ".agents", "skills", "tidy"), at(".claude/skills/tidy"))
+		npxList(t, at(".agents/.skill-lock.json"), map[string]npxEntry{"tidy": fromGitHub("acme/skills", "tidy/SKILL.md")})
+		c.setup(at)
+		var got []string
+		for _, l := range listing(t, load(t, repo, home)) {
+			if w, ok := strings.CutPrefix(l, waits); ok {
+				got = append(got, w)
+			}
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+	repo, home := emptyConfig(t) // selects nothing
+	write(t, filepath.Join(repo, "skills", "tidy", "SKILL.md"), tidy)
+	npxList(t, filepath.Join(home, ".agents", ".skill-lock.json"), map[string]npxEntry{"tidy": fromGitHub("acme/skills", "tidy/SKILL.md")})
+	if got, want := listing(t, load(t, repo, home)), "take tidy out of npx skills, selected for no runtime"; !slices.Contains(got, want) {
+		t.Errorf("%q lacks %q", got, want)
+	}
+}
+
+func remove(t *testing.T, p string) {
+	t.Helper()
+	if err := os.Remove(p); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// One dotcrate add refuses some skills together, so they get a command each.
+func TestNpxSkillsThatOneAddWouldRefuse(t *testing.T) {
+	const url, other = "https://github.com/acme/skills.git", "https://github.com/acme/more.git"
+	var in []NpxOrigin
+	for _, p := range []string{"skills/tidy", ".", "form", "skills/form", "plugins/a/skills/tidy", "plugins/b/skills/sort", "skills/zip", "skills/tidy"} {
+		in = append(in, NpxOrigin{URL: url, Path: p})
+	}
+	in = append(in, NpxOrigin{URL: other, Path: "x"}, NpxOrigin{URL: url, Ref: "v2", Path: "skills/tidy"})
+	got := sourcesOf(in)
+	seen := 0
+	for _, s := range got {
+		var picks []components.Candidate
+		for _, p := range s.Paths {
+			seen++
+			picks = append(picks, components.Candidate{Type: components.Skill, Name: strings.Replace(path.Base(p), ".", "skills", 1), Path: p})
+		}
+		if _, _, err := components.Contents("x", s.URL, s.Ref, picks); err != nil {
+			t.Errorf("dotcrate add refuses %+v: %v", s, err)
+		}
+	}
+	if seen != 9 || len(got) != 5 {
+		t.Errorf("%d skills in %d commands: %+v", seen, len(got), got)
+	}
+}
+
+// Install says of every link in the way that the listing explains it, also
+// of one that is no component and in no runtime's directory.
+func TestImportsNameEveryLinkInTheWay(t *testing.T) {
+	repo, home := emptyConfig(t)
+	at := func(p string) string { return filepath.Join(home, filepath.FromSlash(p)) }
+	elsewhere := t.TempDir()
+	write(t, at("config/install.yml"), "runtimes:\n  claude:\n    skills: all\n")
+	write(t, at("config/skills/tidy/SKILL.md"), tidy)
+	write(t, at("config/skills/tidy/ref/form.md"), "x\n")
+	write(t, at(".claude/skills/tidy/SKILL.md"), tidy)
+	link(t, elsewhere, at(".claude/skills/tidy/ref"))
+	link(t, elsewhere, at(".dotcrate"))
+	got := listing(t, load(t, repo, home))
+	for _, want := range []string{
+		"note claude .claude/skills/tidy/ref: a link to " + filepath.ToSlash(elsewhere) + "; in the way of dotcrate install, which needs a real directory here",
+		"note shared .dotcrate: a link to " + filepath.ToSlash(elsewhere) + "; in the way of dotcrate install, which needs a real directory here",
+	} {
+		if !slices.Contains(got, want) {
+			t.Errorf("%q lacks %q", got, want)
+		}
 	}
 }

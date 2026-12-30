@@ -76,7 +76,13 @@ func listing(t *testing.T, s *Session) []string {
 		if h.Differs {
 			extra = ", save its copy first"
 		}
+		if h.Unselected {
+			extra += ", selected for no runtime"
+		}
 		add("take %s out of npx skills%s", h.Name, extra)
+	}
+	for _, n := range l.Waits {
+		add("install waits: %s: %s", n.Text, n.Command)
 	}
 	for _, p := range l.NpxUnread {
 		add("npx skills: not read: %s", p)
