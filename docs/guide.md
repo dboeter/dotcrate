@@ -315,6 +315,12 @@ install. To upgrade a borrowed skill, use `dotcrate update` instead.
   back, from git or from your own backup, and run `dotcrate install`. The config
   holds the borrowed files and your approvals, so this needs no network. A lost
   `~/.dotcrate` also loses the backups in it.
+- **You copied or renamed your home directory.** Run `dotcrate install` in the new
+  place, because your runtimes call hooks by their full path. It changes only the
+  files there, never those of the original. Backups from before stay in
+  `~/.dotcrate/backups/` under the old path, so copy one back by hand if you need
+  it. Do not run v0.3.0 or older in a copy: it deletes the files that DotCrate
+  placed in the original.
 - **`dotcrate` refuses to run because of a damaged file or a link.**
   [Recovery](architecture/core.md#recovery) has the steps for each message.
 

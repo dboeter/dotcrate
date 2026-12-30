@@ -1,6 +1,7 @@
 package core
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -698,23 +699,41 @@ func TestApplyReleasesTheMachineLock(t *testing.T) {
 
 // matrix: block
 func TestCorruptStateFailsClosed(t *testing.T) {
-	cfg, home := testEnv(t)
-	rec := renderRec(cfg, home, "a")
-	write(t, rec.Source, "a\n")
-	write(t, statePath(home), "{not json")
-	for name, apply := range applies {
-		if _, err := apply(cfg, home, []plan.Record{rec}); err == nil {
-			t.Fatalf("%s accepted a corrupt state file", name)
-		}
-	}
-	if _, err := Status(cfg, home, []plan.Record{rec}); err == nil {
-		t.Fatal("status accepted a corrupt state file")
-	}
-	if _, err := os.Stat(rec.Destination); !errors.Is(err, fs.ErrNotExist) {
-		t.Fatal("destination placed despite corrupt state")
-	}
-	if got := read(t, statePath(home)); got != "{not json" {
-		t.Fatalf("corrupt state rewritten: %q", got)
+	theirs := filepath.Join(t.TempDir(), "theirs")
+	write(t, theirs, "theirs\n")
+	entries := map[string]stateEntry{theirs: {Hash: hashOf([]byte("theirs\n"))}}
+	for name, st := range map[string]any{
+		"not a state":           "not a state",
+		"a file outside":        state{Entries: entries},
+		"a file outside a copy": state{Home: filepath.Join(filepath.Dir(theirs), "home"), Entries: entries},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg, home := testEnv(t)
+			rec := renderRec(cfg, home, "a")
+			write(t, rec.Source, "a\n")
+			data, err := json.Marshal(st)
+			if err != nil {
+				t.Fatal(err)
+			}
+			write(t, statePath(home), string(data))
+			for verb, apply := range applies {
+				if _, err := apply(cfg, home, []plan.Record{rec}); err == nil {
+					t.Fatalf("%s accepted the state file", verb)
+				}
+			}
+			if _, err := Status(cfg, home, []plan.Record{rec}); err == nil {
+				t.Fatal("status accepted the state file")
+			}
+			if _, err := os.Stat(rec.Destination); !errors.Is(err, fs.ErrNotExist) {
+				t.Fatal("destination placed despite the state file")
+			}
+			if got := read(t, statePath(home)); got != string(data) {
+				t.Fatalf("state file rewritten: %q", got)
+			}
+			if read(t, theirs) != "theirs\n" {
+				t.Fatal("the file outside the home changed")
+			}
+		})
 	}
 }
 
