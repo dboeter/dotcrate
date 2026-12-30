@@ -324,7 +324,8 @@ assertion, its marker, and this row together.
 | Command | Failure | Outcome | Fixture |
 | --- | --- | --- | --- |
 | check | frontmatter missing or unparseable | block | `TestBrokenFrontmatterFailsStructural` |
-| check | broken relative link | block | `TestBrokenRelativeLinkFailsStructural` |
+| check | broken relative link in an own component | block | `TestBrokenRelativeLinkFailsStructural` |
+| check, install | broken relative link in a vendored component | warn, once per file | `TestABrokenLinkInAVendoredComponentWarns` |
 | check | agent definition frontmatter lacks `name` or `description` | block | `TestAgentDefinitionFrontmatterFailsStructural` |
 | check | a hook component lacks `HOOK.md`, or its frontmatter does not parse or lacks `description` | block | `TestHookFrontmatterFailsStructural` |
 | check | binary file in a component | warn | `TestBinaryWarnsJunk` |

@@ -174,12 +174,120 @@ func TestCRLFFrontmatterPasses(t *testing.T) {
 	}
 }
 
-func TestFencedExampleLinkPasses(t *testing.T) {
+// An example of a link names no file: one in inline code or in a code block
+// of any kind. Nor does an address with a scheme, or a path that starts with
+// a variable, which only the runtime can fill in.
+func TestExampleLinksPass(t *testing.T) {
 	cfg, home := cleanFixture(t)
-	write(t, filepath.Join(cfg.RepoRoot, "skills", "alpha", "SKILL.md"),
-		"---\nname: alpha\ndescription: alpha component for tests\n---\n\n```\nSee [gone](gone.md).\n```\n")
-	if f := run(t, cfg, home); len(f) != 0 {
-		t.Fatalf("fenced example link failed gates:\n%v", f)
+	for _, text := range []string{
+		"```\nSee [gone](gone.md).\n```",
+		"~~~\nSee [gone](gone.md).\n~~~",
+		"For example:\n```\ncode\n\nSee [gone](gone.md).\n```",
+		"````markdown\n```\nSee [gone](gone.md).\n```\n````",
+		"- a list\n\n  ```go\n  Run[Out](ctx, node)\n  ```",
+		"- ```md\n  See [gone](gone.md).\n  ```",
+		"10. ```md\n    See [gone](gone.md).\n    ```",
+		"> ```\n> See [gone](gone.md).\n> ```",
+		"> - ~~~\n>   See [gone](gone.md).\n>   ~~~",
+		"```\n> ```\nSee [gone](gone.md).\n```",
+		"> ```\n> > ```\n> See [gone](gone.md).\n> ```",
+		"```markdown\n1. Run this:\n\n    ```\n    See [gone](gone.md).\n    ```\n```",
+		"```\n\t```\nSee [gone](gone.md).\n```",
+		"For example:\n\n    See [gone](gone.md).\n\n    And [gone](gone.md).",
+		"For example:\n\n    - See [gone](gone.md).",
+		"# Example\n\tSee [gone](gone.md).",
+		"- a list\n\nIts end:\n\n    See [gone](gone.md).",
+		"- a list\n\n      See [gone](gone.md).",
+		"-     See [gone](gone.md).",
+		"10. a list\n\n    > a quote\n\n    ```\n    > See [gone](gone.md).\n    ```",
+		">     See [gone](gone.md).",
+		"Call `workflow.RunNode[Out](ctx, node, input)` once.",
+		"Write ``a ` b [gone](gone.md)`` here.",
+		"Write `see\n[gone](gone.md)` here.",
+		"In `C:\\` and `[gone](gone.md)`.",
+		"> Write `see\n> [gone](gone.md)` here.",
+		"See [gone](`gone.md`).",
+		"Call index[i]`, then `(gone.md).",
+		"See [details](block:next) and [call](tel:123).",
+		"See [app](com.example.app://open) and [docs](\"https://example.com/a\").",
+		"See [a]({baseDir}/gone.md), [b](${CLAUDE_SKILL_DIR}/gone.md) and [c]($DIR/gone.md).",
+	} {
+		write(t, filepath.Join(cfg.RepoRoot, "skills", "alpha", "SKILL.md"),
+			"---\nname: alpha\ndescription: alpha component for tests\n---\n\n"+text+"\n")
+		if f := run(t, cfg, home); len(f) != 0 {
+			t.Errorf("%q failed gates:\n%v", text, f)
+		}
+	}
+}
+
+// A link beside code is a link.
+func TestLinksBesideCodeStillCount(t *testing.T) {
+	cfg, home := cleanFixture(t)
+	for _, text := range []string{
+		"See [`gone`](gone.md).",
+		"Between `a` and [gone](gone.md) and `b`.",
+		"One ` alone, then [gone](gone.md).",
+		"A run ``of two` and one, then [gone](gone.md).",
+		"Run `a\nb`, see [gone](gone.md), then run `c`.",
+		"One ` alone.\n\nSee [gone](gone.md) and ` too.",
+		"- one ` alone\n- see [gone](gone.md) and ` too",
+		"# One ` alone\nSee [gone](gone.md) and ` too.",
+		"One ` alone\n# See [gone](gone.md) and ` too",
+		"One ` alone\n> See [gone](gone.md) and ` too.",
+		"| ` |\n| [gone](gone.md) ` |",
+		"An escaped \\` and [gone](gone.md) and `b`.",
+		"```\ncode\n```\nSee [gone](gone.md).",
+		"- ```\n  code\n  ```\n\n  See [gone](gone.md).",
+		"> ```\n> code\n> ```\n> See [gone](gone.md).",
+		"> ```\n> code\n\nSee [gone](gone.md).",
+		"1. a list\n\n   - and on\n\n     ```\n     code\n     ```\n\nSee [gone](gone.md).",
+		"  ```\n  code\n```\nSee [gone](gone.md).",
+		"    a wrong word\n      ~~~~~\n\nSee [gone](gone.md).",
+		"A paragraph\n    goes on with [gone](gone.md).",
+		"1. a list\n\n    See [gone](gone.md).",
+		"-\ta list\n\n\t-\tSee [gone](gone.md).",
+		"- a list\n\n  goes on\n\n    See [gone](gone.md).",
+		"- a list\ngoes on\n\n    See [gone](gone.md).",
+		"10. a list\n\n    > a quote\n\n    See [gone](gone.md).",
+		"- a list\n\n  - and on\n\n    > a quote\n\n    See [gone](gone.md).",
+		"> - a list\n>\n>   goes on\n>\n>     See [gone](gone.md).",
+		">    See [gone](gone.md).",
+		"```\r\ncode\r\n```\r\nSee [gone](gone.md).\r",
+		"One ` alone.\r\n\r\nSee [gone](gone.md) and ` too.\r",
+		"~~~\n```\n~~~\nSee [gone](gone.md).",
+		"```inline``` opens no block.\nSee [gone](gone.md).",
+		"A line in a file: [gone](gone.md:10).",
+	} {
+		write(t, filepath.Join(cfg.RepoRoot, "skills", "alpha", "SKILL.md"),
+			"---\nname: alpha\ndescription: alpha component for tests\n---\n\n"+text+"\n")
+		if f := run(t, cfg, home); len(f) != 1 || !strings.Contains(f[0].Message, `"gone.md`) {
+			t.Errorf("%q: want one finding, about gone.md, got:\n%v", text, f)
+		}
+	}
+}
+
+// The user cannot repair a vendored file, so its broken links are one
+// warning, which stops no install.
+// matrix: warn
+func TestABrokenLinkInAVendoredComponentWarns(t *testing.T) {
+	cfg, home := cleanFixture(t)
+	for text, want := range map[string]string{
+		"See [gone](gone.md).": `broken relative link "gone.md"`,
+		"See [gone](gone.md), [gone](gone.md) and [away](away.md).": `3 broken relative links, the first is "gone.md"`,
+	} {
+		write(t, filepath.Join(cfg.RepoRoot, "upstream", "src-a", "skills", "beta", "SKILL.md"),
+			"---\nname: beta\ndescription: beta component for tests\n---\n\n"+text+"\n")
+		vettest.Approve(cfg.RepoRoot)
+		for name, gates := range map[string]func(plan.Config, string) ([]Finding, error){"check": Run, "install": ForInstall} {
+			findings, err := gates(cfg, home)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertOnly(t, findings, GateStructural, LevelWarning)
+			if len(findings) != 1 || findings[0].Message != want {
+				t.Errorf("%s: %q gives %v, want one warning %q", name, text, findings, want)
+			}
+		}
 	}
 }
 
