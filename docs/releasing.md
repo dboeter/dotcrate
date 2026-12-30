@@ -44,8 +44,8 @@ A rehearsal runs the first three jobs and never makes a release. It gives its
 own checkout a tag such as `v0.0.0-rehearsal.12` and does not push that tag.
 It starts in two ways:
 
-- A pull request that changes the programs, the frontend, the Go modules or
-  the release files starts one.
+- A pull request that changes `cmd/`, `internal/`, `web/`, the Go modules,
+  the licence or notices, or the release files starts one.
 - `gh workflow run release.yml --ref <branch>` starts one by hand, once the
   workflow is on `main`.
 
