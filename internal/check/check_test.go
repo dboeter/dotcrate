@@ -150,6 +150,21 @@ func TestBrokenRelativeLinkFailsStructural(t *testing.T) {
 	assertOnly(t, run(t, cfg, home), "structural", "error")
 }
 
+// A link whose target is blank names no file, just like [x](). A borrowed
+// file can hold one, and the links after it still count.
+func TestABlankLinkTargetIsSkipped(t *testing.T) {
+	cfg, home := cleanFixture(t)
+	for _, target := range []string{" ", "\t", "\r", "\u00a0"} {
+		write(t, filepath.Join(cfg.RepoRoot, "skills", "alpha", "SKILL.md"),
+			"---\nname: alpha\ndescription: alpha component for tests\n---\n\nSee [x]("+target+") and [gone](gone.md).\n")
+		findings := run(t, cfg, home)
+		assertOnly(t, findings, "structural", "error")
+		if len(findings) != 1 || !strings.Contains(findings[0].Message, "gone.md") {
+			t.Fatalf("target %q: want one finding, about gone.md, got:\n%v", target, findings)
+		}
+	}
+}
+
 func TestCRLFFrontmatterPasses(t *testing.T) {
 	cfg, home := cleanFixture(t)
 	write(t, filepath.Join(cfg.RepoRoot, "skills", "alpha", "SKILL.md"),

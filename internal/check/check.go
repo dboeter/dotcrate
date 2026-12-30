@@ -387,7 +387,11 @@ func brokenLinks(root, file string, resolves func(string) bool) ([]Finding, erro
 			continue
 		}
 		for _, m := range linkRe.FindAllStringSubmatch(line, -1) {
-			href := strings.Trim(strings.Fields(m[1])[0], "<>")
+			fields := strings.Fields(m[1])
+			if len(fields) == 0 {
+				continue // a blank target names no file, like [x]()
+			}
+			href := strings.Trim(fields[0], "<>")
 			href, _, _ = strings.Cut(href, "#")
 			if href == "" || href == "url" || href == "uri" ||
 				(strings.HasPrefix(href, "{") && strings.HasSuffix(href, "}")) ||
