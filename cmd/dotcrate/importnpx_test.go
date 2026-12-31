@@ -261,7 +261,7 @@ func TestImportNamesALinkOnce(t *testing.T) {
 
   ! ~/.claude   claude   not read, since it is a link to ~/theirs
 `)
-	if out := mustDo(t, cfg, home, "import", "-v"); strings.Count(out, "~/.claude ") != 1 {
+	if out := mustDo(t, cfg, home, "import", "-v"); strings.Count(filepath.ToSlash(out), "~/.claude ") != 1 {
 		t.Errorf("the link is not named once:\n%s", out)
 	}
 }

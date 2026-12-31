@@ -138,7 +138,7 @@ func inspect(repoRoot string, c components.Component) (Item, bool, error) {
 	if err != nil {
 		var nr notRegular
 		if errors.As(err, &nr) {
-			it.Err = err
+			it.Err = notRegular{c.Path + strings.TrimPrefix(nr.path, resolved)}
 			return it, true, nil
 		}
 		return it, false, err

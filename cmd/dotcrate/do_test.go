@@ -58,7 +58,7 @@ func mustDo(t *testing.T, cfg plan.Config, home string, args ...string) string {
 // its paths.
 func mustSay(t *testing.T, what, got, want string) {
 	t.Helper()
-	if got = filepath.ToSlash(got); got != want {
+	if got, want = filepath.ToSlash(got), filepath.ToSlash(want); got != want {
 		t.Errorf("%s says\n%s\nwant\n%s", what, got, want)
 	}
 }
@@ -67,7 +67,7 @@ func mustSay(t *testing.T, what, got, want string) {
 func mustHave(t *testing.T, what, out string, want ...string) {
 	t.Helper()
 	for _, w := range want {
-		if !strings.Contains(filepath.ToSlash(out), w) {
+		if !strings.Contains(filepath.ToSlash(out), filepath.ToSlash(w)) {
 			t.Errorf("%s lacks %q:\n%s", what, w, out)
 		}
 	}

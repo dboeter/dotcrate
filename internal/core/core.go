@@ -383,6 +383,14 @@ func recordErr(r plan.Record, err error) error { return &RecordError{r, err} }
 // components install under one name.
 var ErrClaimed = errors.New("destination already claimed")
 
+// OverlapError: two records of the plan set one key of a settings file, as
+// when a hook and a settings file of the config register the same event.
+type OverlapError struct{ Path, Other, Owner string }
+
+func (e *OverlapError) Error() string {
+	return fmt.Sprintf("owned path %s overlaps %s owned by %s", e.Path, e.Other, e.Owner)
+}
+
 // Validate checks the whole plan before any mutation and fails closed.
 // Every error names the owner and the offending record. An include list
 // that expands to zero records is rejected by the adapters, which own
@@ -425,7 +433,7 @@ func Validate(cfg plan.Config, home string, records []plan.Record) error {
 		for _, p := range paths {
 			for _, q := range merged[dest] {
 				if overlaps(p.segs, q.segs) {
-					return recordErr(r, fmt.Errorf("owned path %s overlaps %s owned by %s", p.ptr, q.ptr, q.owner))
+					return recordErr(r, &OverlapError{p.ptr, q.ptr, q.owner})
 				}
 			}
 		}

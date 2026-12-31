@@ -214,7 +214,7 @@ func TestCheckGoesOnWithoutTheInstallState(t *testing.T) {
 	write(t, filepath.Join(home, ".dotcrate", "state.json"), "{bad")
 	mustSay(t, "check", mustDo(t, cfg, home, "check"), "✓ No errors, 1 warning\n\n  ! skills/gamma   src-a   not approved yet\n\n→ dotcrate status   says what stops the install\n")
 	out, err := do(cfg, home, "status")
-	if err == nil || !strings.HasPrefix(out, "✗ state ~/.dotcrate/state.json: ") {
+	if err == nil || !strings.HasPrefix(filepath.ToSlash(out), "✗ state ~/.dotcrate/state.json: ") {
 		t.Errorf("status = %v\n%s", err, out)
 	}
 	write(t, filepath.Join(cfg.RepoRoot, "skills", "alpha", "SKILL.md"), "no front matter\n")
@@ -332,6 +332,32 @@ func TestAnErrorOfThePlanNamesItsFile(t *testing.T) {
 	}
 	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes: [\n")
 	mustSay(t, "uninstall without a config", outputOf(cfg, home, "uninstall"), "✗ install.yml: yaml: line 1: did not find expected node content\n")
+}
+
+// Two lines of the plan can be in the way of each other. install.yml asks for
+// both, so the error is about that, and nobody has to read those lines.
+func TestAnErrorOfThePlanSaysWhatInstallYMLAsksForTwice(t *testing.T) {
+	home := t.TempDir()
+	cfg := plan.Config{RepoRoot: filepath.Join(home, "cfg")}
+	write(t, filepath.Join(cfg.RepoRoot, "skills", "hello", "SKILL.md"), skillText("hello"))
+	write(t, filepath.Join(cfg.RepoRoot, "agents", "aide.md"), "---\nname: aide\ndescription: d\n---\nbody\n")
+	write(t, filepath.Join(cfg.RepoRoot, "hooks", "guard", "HOOK.md"), claudeStop)
+	write(t, filepath.Join(cfg.RepoRoot, "hooks", "guard", "g.sh"), "exit 0\n")
+	write(t, filepath.Join(cfg.RepoRoot, "claude.json"), `{"hooks": {"Stop": [{"hooks": []}]}}`)
+	for selects, why := range map[string]string{
+		"skills: [hello, hello]":                `skills: include list names skill "hello" twice`,
+		"skills: preset:p":                      `skills: include list names skill "hello" twice`,
+		"agents: [aide, aide]":                  `agents: include list names agent definition "aide" twice`,
+		"hooks: [guard, guard]":                 `hooks: include list names hook "guard" twice`,
+		"hooks: all\n    settings: claude.json": "hooks.Stop comes from a hook and from its settings file, keep one",
+	} {
+		write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "presets:\n  p: [hello, hello]\nruntimes:\n  claude:\n    "+selects+"\n")
+		row := "\n\n  ✗ install.yml   claude   " + why + "\n"
+		mustHave(t, "check", outputOf(cfg, home, "check"), "✗ 1 error", row)
+		mustSay(t, "install", outputOf(cfg, home, "install"), "✗ Nothing installed, 1 error to fix first"+row)
+		mustSay(t, "uninstall", outputOf(cfg, home, "uninstall"), "✗ Nothing removed, 1 error to fix first"+row)
+		mustSay(t, "status", outputOf(cfg, home, "status"), "! 1 error needs attention"+row)
+	}
 }
 
 // A source that somebody wrote into sources.yml has no pin. Install does not

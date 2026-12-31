@@ -82,6 +82,10 @@ func (f finder) once(all []app.FindingView) []app.FindingView {
 		}
 		vs[i].Path, vs[i].Message = h.File, why
 	case errors.As(err, &r):
+		if why := f.askedTwice(r); why != "" {
+			vs[i].Message = "planner " + r.Record.Owner + ": " + why
+			break
+		}
 		why := strings.TrimPrefix(r.Err.Error(), fmt.Sprintf("destination %q ", r.Record.Destination))
 		vs[i].Message = reasonAlone(why, r.Record.Source)
 		if r.Record.Source != f.cfg.RepoRoot { // that one is made of several files
@@ -89,6 +93,19 @@ func (f finder) once(all []app.FindingView) []app.FindingView {
 		}
 	}
 	return vs
+}
+
+// askedTwice words an error of two lines of the plan that are in the way of each
+// other, when install.yml asks for both. once has left out names that clash.
+func (f finder) askedTwice(e *core.RecordError) string {
+	if o := (*core.OverlapError)(nil); errors.As(e, &o) { // no others share a file
+		return keyName(o.Path) + " comes from a hook and from its settings file, keep one"
+	}
+	c, ok := f.component(app.FindingView{Path: e.Record.Source})
+	if !ok || !errors.Is(e, core.ErrClaimed) {
+		return ""
+	}
+	return fmt.Sprintf("%s: include list names %s %q twice", c.Type.Dir(), c.Type, installedName(c))
 }
 
 // component is the one that the file of a finding is in.

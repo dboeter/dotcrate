@@ -319,7 +319,7 @@ func TestImportFailsOnACheckError(t *testing.T) {
 		t.Errorf("import = %v", err)
 	}
 	mustHave(t, "the import", out, "✓ Imported skills/tidy, 2 files\n\n  ✗ skills/tidy   SKILL.md   ")
-	if !strings.HasSuffix(out, " to fix before dotcrate install, or delete ~/config/skills/tidy\n") { // dotcrate check says the same error
+	if !strings.HasSuffix(filepath.ToSlash(out), " to fix before dotcrate install, or delete ~/config/skills/tidy\n") { // dotcrate check says the same error
 		t.Errorf("the import ends with a next step that says it again:\n%s", out)
 	}
 }
