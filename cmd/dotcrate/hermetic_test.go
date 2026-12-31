@@ -98,7 +98,7 @@ func TestHermeticRoundTrip(t *testing.T) {
 	// hand-edit an installed file → status names it, and no other
 	orig := read(t, claudeSkill)
 	write(t, claudeSkill, "hacked\n")
-	mustSay(t, "status", mustDo(t, cfg, home, "status"), "! 1 component needs attention\n\n  ~ skills/alpha   claude   edited there\n\n→ dotcrate install\n")
+	mustSay(t, "status", mustDo(t, cfg, home, "status"), "! 1 component needs attention\n\n  ~ skills/alpha   claude   edited there, install replaces your edit\n\n→ dotcrate install\n")
 
 	// reinstall restores
 	if _, err := do(cfg, home, "install"); err != nil {

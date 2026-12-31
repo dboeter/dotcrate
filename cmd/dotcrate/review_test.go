@@ -316,18 +316,26 @@ func TestReviewKeepsARefusalOnOneLine(t *testing.T) {
 // A component that can never be approved is not a reason to review again. The
 // end says what helps, and what was approved in the same run.
 func TestReviewEndsWithWhatIsLeft(t *testing.T) {
+	list := func(names ...string) []toReview {
+		var out []toReview
+		for _, name := range names {
+			out = append(out, toReview{name: name, selected: true})
+		}
+		return out
+	}
+	unselected := []toReview{{name: "skills/x"}}
 	for _, c := range []struct {
 		end  reviewEnd
 		want string
 	}{
-		{reviewEnd{shown: 1, refused: []string{"skills/x"}}, "✗ Install refuses it, leave it out in install.yml or fix it in its source\n"},
-		{reviewEnd{shown: 2, refused: []string{"skills/x"}, approved: 1, interactive: true}, "✗ Install refuses skills/x, leave it out in install.yml or fix it in its source\n\n  The other one is approved\n"},
-		{reviewEnd{shown: 5, refused: []string{"skills/x", "skills/y"}, approved: 3, interactive: true}, "✗ Install refuses skills/x and skills/y, leave them out in install.yml or fix them in their source\n\n  The other 3 are approved\n"},
-		{reviewEnd{shown: 2, refused: []string{"skills/x"}, left: 1, interactive: true}, "! 1 component not approved, install refuses it\n\n  ✗ skills/x cannot be approved, leave it out in install.yml or fix it in its source\n\n→ dotcrate review\n"},
-		{reviewEnd{shown: 4, approved: 2, left: 2, interactive: true}, "! Approved 2 components, 2 are left and install refuses them\n→ dotcrate review\n"},
-		{reviewEnd{shown: 2, left: 2}, "! 2 components to approve, which takes a terminal and your yes\n→ dotcrate review\n"},
-		{reviewEnd{shown: 1, left: 1, unselected: "skills/x", interactive: true}, "! 1 component not approved\n→ dotcrate review skills/x\n"},
-		{reviewEnd{shown: 1, left: 1, unselected: "skills/x"}, "! 1 component to approve, which takes a terminal and your yes\n→ dotcrate review skills/x\n"},
+		{reviewEnd{shown: 1, refused: list("skills/x")}, "✗ Install refuses it, leave it out in install.yml or fix it in its source\n"},
+		{reviewEnd{shown: 2, refused: list("skills/x"), approved: 1, interactive: true}, "✗ Install refuses skills/x, leave it out in install.yml or fix it in its source\n\n  The other one is approved\n"},
+		{reviewEnd{shown: 5, refused: list("skills/x", "skills/y"), approved: 3, interactive: true}, "✗ Install refuses skills/x and skills/y, leave them out in install.yml or fix them in their source\n\n  The other 3 are approved\n"},
+		{reviewEnd{shown: 2, refused: list("skills/x"), left: list("skills/y"), interactive: true}, "! 1 component not approved, install refuses it\n\n  ✗ skills/x cannot be approved, leave it out in install.yml or fix it in its source\n\n→ dotcrate review\n"},
+		{reviewEnd{shown: 4, approved: 2, left: list("skills/x", "skills/y"), interactive: true}, "! Approved 2 components, 2 are left and install refuses them\n→ dotcrate review\n"},
+		{reviewEnd{shown: 2, left: list("skills/x", "skills/y")}, "! 2 components to approve, which takes a terminal and your yes\n→ dotcrate review\n"},
+		{reviewEnd{shown: 1, left: unselected, interactive: true}, "! 1 component not approved\n→ dotcrate review skills/x\n"},
+		{reviewEnd{shown: 1, left: unselected}, "! 1 component to approve, which takes a terminal and your yes\n→ dotcrate review skills/x\n"},
 	} {
 		s := c.end.unfinished()
 		if s.next == nil {
@@ -335,10 +343,27 @@ func TestReviewEndsWithWhatIsLeft(t *testing.T) {
 		}
 		mustSay(t, fmt.Sprintf("%+v", c.end), seen(s), c.want)
 	}
-	s := reviewEnd{shown: 1, refused: []string{"skills/x"}, unselected: "skills/x"}.unfinished()
+	s := reviewEnd{shown: 1, refused: unselected}.unfinished()
 	mustSay(t, "one that no runtime selects", seen(s), "! No runtime selects it, so that stops no install\n")
 	if s.next != nil {
 		t.Errorf("next = %v, want what the config needs", s.next)
+	}
+}
+
+// The name of a source and a component can stand for a skill and an agent
+// definition. Install waits only for the one that a runtime selects.
+func TestReviewOfTwoThatShareAName(t *testing.T) {
+	for answers, end := range map[string]string{
+		"n\ny\n": "! Approved 1 component, 1 is left\n→ dotcrate review skills/gamma\n",
+		"y\nn\n": "! Approved 1 component, 1 is left and install refuses it\n→ dotcrate review\n",
+		"n\nn\n": "! 2 components not approved, install refuses agents/gamma\n→ dotcrate review\n",
+	} {
+		cfg, home := vendoredRepo(t)
+		write(t, filepath.Join(cfg.RepoRoot, "upstream", "src-a", "agents", "gamma.md"), "---\nname: gamma\ndescription: d\n---\n")
+		write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    agents: all\n")
+		if out, _ := reviewWith(mustLoad(t, cfg, home), "src-a/gamma", answers, true); !strings.HasSuffix(out, "\n"+end) {
+			t.Errorf("the answers %q: %s\nwant the end\n%s", answers, out, end)
+		}
 	}
 }
 

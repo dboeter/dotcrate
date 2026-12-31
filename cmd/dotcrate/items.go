@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -43,14 +44,35 @@ type item struct {
 	whole         bool
 	// partly: the command stopped before it was done with it.
 	partly bool
-	// own: DotCrate's own list of the skills, which follows from them.
+	// own: DotCrate's own list of the skills.
 	own bool
 	// linked: a link for a directory, of which dotcrate import knows more.
 	linked bool
-	// registers: this key of a settings file registers hooks, and so belongs to
-	// a hook that changes too.
-	registers *file
-	files     []text // what -v adds
+	// registers: it is a key that registers hooks, for all of one event.
+	registers bool
+	// fate is that of a key, or of the HOOK.md that says what a hook registers.
+	fate fate
+	// removed: somebody took out the key after an install wrote it.
+	removed bool
+	// follows: it changes because another item does. Only -v names it, and it
+	// counts for nothing.
+	follows bool
+	files   []text // what -v adds
+}
+
+// followsOneOf reports whether it is a key that registers hooks and that
+// changes because one of items does. What somebody did to the key itself does
+// not follow from a hook.
+func (it item) followsOneOf(items []item) bool {
+	return it.registers && !it.odd && !it.removed && slices.ContainsFunc(items, func(h item) bool {
+		return h.kind == kindHook && h.where == it.where && (h.fate.writes() || !it.fate.writes() && h.fate == it.fate)
+	})
+}
+
+// ownFile is it as a file that DotCrate keeps for itself.
+func ownFile(it item) item {
+	it.own, it.what = true, plain(filepath.Base(it.name))
+	return it
 }
 
 // managed is what sum counts for paths, which are files of it: it as a whole,
@@ -109,8 +131,12 @@ const foldAbove = 15
 
 // list adds a line for each thing, with the runtimes where the same is true.
 // Above foldAbove lines it gives each runtime a line instead, and names only
-// the odd things. verbose names everything.
-func (s *screen) list(items []item, verbose bool) {
+// the odd things. verbose names everything, and more is what does that later:
+// a command that has run finds nothing left to name.
+func (s *screen) list(items []item, verbose bool, more string) {
+	if !verbose {
+		items = slices.DeleteFunc(slices.Clone(items), func(it item) bool { return it.follows })
+	}
 	all := merged(items)
 	if verbose || len(all) <= foldAbove {
 		s.add(table(all, verbose)...)
@@ -139,7 +165,11 @@ func (s *screen) list(items []item, verbose bool) {
 		short = append(short, row{mark: k.mark, what: plain(k.where), where: plain(perKind(groups[k])), why: k.why})
 	}
 	if len(short) > 0 {
-		s.add(append(table(short, false), dim("  -v names each of them"))...)
+		lines := table(short, false)
+		if more != "" {
+			lines = append(lines, dim("  "+more+" names each of them"))
+		}
+		s.add(lines...)
 	}
 	s.add(table(merged(odd), false)...)
 }
@@ -189,7 +219,7 @@ func counts(items []item) map[string]int {
 	seen := map[[2]string]bool{}
 	out := map[string]int{}
 	for _, it := range items {
-		if k := [2]string{it.kind, it.name}; !seen[k] {
+		if k := [2]string{it.kind, it.name}; !seen[k] && !it.follows {
 			seen[k] = true
 			out[it.kind]++
 		}

@@ -27,6 +27,11 @@ const (
 	fateGone     // somebody removed it
 )
 
+// writes reports whether an install writes or removes the file.
+func (f fate) writes() bool {
+	return slices.Contains([]fate{fateMissing, fateOld, fateEdited, fateForeign, fateDropped, fateReplaced}, f)
+}
+
 var fateMarks = map[fate]string{
 	fateMissing: added, fateOld: changed, fateEdited: changed, fateForeign: changed, fateEqual: same,
 	fateDropped: gone, fateKept: attention, fateOther: attention, fateReplaced: gone, fateGone: gone,
@@ -39,9 +44,6 @@ type file struct {
 	fate fate
 	says string // in place of the words that its fate gets
 	old  bool   // edited, and the config has another content since too
-	// registration: this is the key that registers a hook, not a file of it. It
-	// can serve other hooks too, so it does not tell a new hook from an old one.
-	registration bool
 }
 
 // fates is all files of a thing at one runtime. One line is made of all of
@@ -61,30 +63,24 @@ func (fs fates) names(of ...fate) []string {
 
 func (fs fates) count(of ...fate) int { return len(fs.names(of...)) }
 
-// parts is fs without the key that registers a hook.
-func (fs fates) parts() fates {
-	return slices.DeleteFunc(slices.Clone(fs), func(f file) bool { return f.registration })
-}
-
 // planned counts the files that the config has now.
 func (fs fates) planned() int {
-	return fs.parts().count(fateFine, fateMissing, fateOld, fateEdited, fateForeign, fateEqual)
+	return fs.count(fateFine, fateMissing, fateOld, fateEdited, fateForeign, fateEqual)
 }
 
 // writes reports whether an install writes or removes one of them.
 func (fs fates) writes() bool {
-	return fs.count(fateMissing, fateOld, fateEdited, fateForeign, fateDropped, fateReplaced) > 0
+	return slices.ContainsFunc(fs, func(f file) bool { return f.fate.writes() })
 }
 
 // mark is that of the whole. It is empty when there is nothing to say.
 func (fs fates) mark() string {
-	parts := fs.parts()
 	switch {
-	case !fs.writes() && parts.count(fateKept, fateOther) > 0:
+	case !fs.writes() && fs.count(fateKept, fateOther) > 0:
 		return attention
 	case fs.planned() == 0:
 		return gone
-	case parts.count(fateMissing) == len(parts):
+	case fs.count(fateMissing) == len(fs):
 		return added
 	case fs.writes():
 		return changed
@@ -146,13 +142,12 @@ func (fs fates) work(say func(fate) string) []remark {
 			out = append(out, remark{words: cmp.Or(f.says, say(f.fate)), mine: true})
 		}
 	}
-	parts := fs.parts()
 	for _, k := range []fate{fateKept, fateOther} {
 		names := fs.names(k)
 		if names == nil {
 			continue
 		}
-		if fs.planned() == 0 && len(names)+parts.count(fateGone) == len(parts) { // all that is left of it
+		if fs.planned() == 0 && len(names)+fs.count(fateGone) == len(fs) { // all that is left of it
 			names = nil
 		}
 		i := slices.IndexFunc(fs, func(f file) bool { return f.fate == k })
@@ -164,7 +159,7 @@ func (fs fates) work(say func(fate) string) []remark {
 // state says how the other files differ from the config.
 func (fs fates) state(say func(fate) string) []remark {
 	var out []remark
-	planned, missing := fs.planned(), fs.parts().names(fateMissing)
+	planned, missing := fs.planned(), fs.names(fateMissing)
 	old := fs.count(fateOld, fateDropped) > 0 || slices.ContainsFunc(fs, func(f file) bool { return f.old })
 	switch {
 	case planned > 0 && old:
@@ -201,8 +196,11 @@ func (fs fates) row(home string, at item, say func(fate) string) (item, bool) {
 	if at.own && !at.odd {
 		at.why, at.gist = dim(ownList), dim(ownList)
 	}
-	at.writes = fs.writes()
+	at.writes, at.fate = fs.writes(), fs[0].fate
 	for _, f := range fs {
+		if f.name == "HOOK.md" {
+			at.fate = f.fate
+		}
 		switch f.fate {
 		case fateFine:
 			continue

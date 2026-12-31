@@ -172,6 +172,13 @@ func CheckInstalledName(name string) error {
 	return nil
 }
 
+// OverrideError is what is wrong with an override in install.yml. The checks
+// report it, and it stops the plan too.
+type OverrideError struct{ Err error }
+
+func (e OverrideError) Error() string { return e.Err.Error() }
+func (e OverrideError) Unwrap() error { return e.Err }
+
 // Resolve sets each component's installed name: the declared override
 // for its origin/name key, or its own name. Every override key must
 // match at least one discovered component; a stale or misspelled key
@@ -188,10 +195,10 @@ func Resolve(list []Component, overrides map[string]string) ([]Component, error)
 	for _, key := range slices.Sorted(maps.Keys(overrides)) {
 		idx, ok := byKey[key]
 		if !ok {
-			return nil, fmt.Errorf("override key %q matches no discovered component (want origin/name)", key)
+			return nil, OverrideError{fmt.Errorf("override key %q matches no discovered component (want origin/name)", key)}
 		}
 		if err := CheckInstalledName(overrides[key]); err != nil {
-			return nil, fmt.Errorf("override %s: %w", textfmt.EscapeLine(key), err)
+			return nil, OverrideError{fmt.Errorf("override %s: %w", textfmt.EscapeLine(key), err)}
 		}
 		for _, i := range idx {
 			out[i].Installed = overrides[key]

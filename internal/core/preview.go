@@ -37,6 +37,9 @@ type KeyChange struct {
 	// Foreign is a LocalEdit of a key dotcrate has no record of writing, so
 	// the value is the user's or another tool's.
 	Foreign bool
+	// Removed is an add of a key that an earlier install wrote: somebody took
+	// it out.
+	Removed bool
 	// OldItems and NewItems are the entries of Old and New when that is a
 	// list. Fields names every key inside the two, sorted: each can hold a
 	// secret, as an owned path can.
@@ -158,6 +161,7 @@ func destChanges(cfg plan.Config, st state, dest string, recs []plan.Record) ([]
 			c.Foreign = c.LocalEdit && !ours
 		case has:
 			c.Op, c.New = ChangeAdd, show(nu)
+			_, c.Removed = stated[p]
 		case had:
 			c.Op, c.Old = ChangeRemove, show(old)
 		default:

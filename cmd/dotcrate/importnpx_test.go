@@ -297,7 +297,7 @@ func TestImportHoldsTheRemoveCommandBack(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		mustHave(t, "the listing", out, "\n  ! Not yet: dotcrate install must be able to put them back, and cannot run now\n    an error in the config stops the install\n  Then run dotcrate import again, it names the command.\n")
+		mustHave(t, "the listing", out, "\n  ! Not yet: dotcrate install must be able to put them back, and cannot run now\n    an error in the config stops the install\n  Then run dotcrate import again, it names the command\n")
 		if !strings.HasSuffix(out, "\n→ dotcrate check   says what stops the install\n") {
 			t.Errorf("the listing does not end with what is next:\n%s", out)
 		}
@@ -322,7 +322,7 @@ func TestImportHoldsTheRemoveCommandBack(t *testing.T) {
 // What an import means holds for every skill, also for one that has no
 // repository to go back to.
 func TestImportPreviewSaysThatTheSkillBecomesYourOwn(t *testing.T) {
-	const own = "  It is your own then: DotCrate asks for no review of it and never updates it.\n"
+	const own = "  It is your own then: DotCrate asks for no review of it and never updates it\n"
 	cfg, home := npxHome(t, map[string]npxSkill{"mine": {SourceType: "local", SourceURL: "/home/me/mine"}})
 	write(t, filepath.Join(home, ".claude", "skills", "unlisted", "SKILL.md"), skillText("unlisted"))
 	write(t, filepath.Join(home, ".claude", "skills", "there", "SKILL.md"), skillText("there"))

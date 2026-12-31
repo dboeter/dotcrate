@@ -29,7 +29,7 @@ func runtimesCommand(verbose bool) command {
 func runtimesScreen(home string, diags []app.DiagnosticView, verbose bool) screen {
 	var s screen
 	if len(diags) == 0 {
-		s.head, s.next = nothingYet()
+		s.head, s.next = nothingYet(nil)
 		return s
 	}
 	var rows []row

@@ -710,6 +710,7 @@ func mergeVerdicts(cfg plan.Config, st state, dest string, recs []plan.Record) (
 		switch c, ok := getPath(t.doc, w.segs); {
 		case !ok:
 			v.Code = StatusMissing
+			_, v.Removed = st.Entries[dest].Keys[w.ptr]
 		case !bytes.Equal(canonical(c), w.canon):
 			v.Code = StatusDrifted
 			if wrote, had := st.Entries[dest].Keys[w.ptr]; had {

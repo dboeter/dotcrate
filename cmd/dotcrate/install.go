@@ -35,7 +35,7 @@ func (r refusal) Unwrap() error { return r.err }
 
 func (r refusal) screen(head string, verbose bool) screen {
 	s := screen{head: answer(stopped, head+r.why), next: r.next}
-	s.list(r.items, verbose)
+	s.list(r.items, verbose, "-v")
 	return s
 }
 
@@ -197,7 +197,7 @@ func install(cfg plan.Config, home string, verbose bool) (screen, error) {
 	s := screen{blocks: fetched.blocks}
 	items := w.items(f)
 	if len(records) <= 1 && onlyOwn(items) {
-		s.head, s.next = nothingYet()
+		s.head, s.next = nothingYet(nil)
 		return s, nil
 	}
 	if did := w.sum(items); did != "" {
@@ -205,8 +205,8 @@ func install(cfg plan.Config, home string, verbose bool) (screen, error) {
 	} else {
 		s.head = answer(fine, strings.TrimSuffix("Already up to date, "+inPlace(home, records), ", "))
 	}
-	s.list(items, verbose)
-	s.noteTakenOver(items)
+	s.list(items, verbose, "dotcrate status -v")
+	s.noteTakenOver(items, verbose)
 	s.addNotes(home, notes())
 	return s, nil
 }
@@ -248,8 +248,8 @@ func (p stop) words(err error, verbose bool) error {
 		s.head = answer(stopped, name+" stopped halfway, "+what+" "+strings.Replace(past, "installed", "changed", 1))
 	}
 	s.add(why...)
-	s.list(items, verbose)
-	s.noteTakenOver(items)
+	s.list(items, verbose, map[string]string{"install": "dotcrate status -v"}[p.verb])
+	s.noteTakenOver(items, verbose)
 	s.addNotes(p.home, p.notes)
 	return failure{s, err}
 }
@@ -258,16 +258,11 @@ func (p stop) words(err error, verbose bool) error {
 // counts for nothing: neither the old one nor the new one is there.
 func (p stop) done() []item {
 	left := p.items(p.still)
-	for _, c := range p.still.files {
-		if c.Merge { // items gives the key of a hook to one hook only
-			left = append(left, p.settings(c, p.still.keys[c.Destination])...)
-		}
-	}
 	items := p.items(p.before.without(p.still))
 	for i := range items {
 		it := &items[i]
 		it.partly = slices.ContainsFunc(left, func(l item) bool {
-			return placeOf(l) == placeOf(*it) || it.kind == kindHook && l.registers != nil && l.where == it.where
+			return l.writes && (placeOf(l) == placeOf(*it) || l.registers && l.where == it.where && it.kind == kindHook && it.fate.writes())
 		})
 		if it.partly {
 			it.odd = true
@@ -319,8 +314,11 @@ func inPlace(home string, records []plan.Record) string {
 }
 
 // nothingYet answers for a config that installs nothing but DotCrate's own
-// list of the skills.
-func nothingYet() (text, []hint) {
+// list of the skills. stale is what install fetches first, which can bring more.
+func nothingYet(stale []string) (text, []hint) {
+	if len(stale) > 0 {
+		return answer("", "Install would fetch "+list(stale)+onlyThen), []hint{{"dotcrate install", ""}}
+	}
 	return answer("", "Nothing to install yet, no runtime selects a component"), []hint{
 		{"dotcrate import", "copy in what your runtimes already have"},
 		{"dotcrate add <git-url>", "borrow from a repository"},
@@ -379,12 +377,8 @@ func dryRun(cfg plan.Config, home string, verbose bool) (screen, error) {
 		return s.wouldStop(refused, items, stale, verbose)
 	}
 	switch sum := w.sum(items); {
-	case len(stale) > 0 && onlyOwn(items): // more can change than this shows
-		s.head = answer("", "Install would fetch "+list(stale)+onlyThen)
-		s.next = []hint{{"dotcrate install", ""}}
-		return s, nil
-	case len(records) <= 1 && onlyOwn(items):
-		s.head, s.next = nothingYet()
+	case (len(stale) > 0 || len(records) <= 1) && onlyOwn(items):
+		s.head, s.next = nothingYet(stale)
 		return s, nil
 	case sum != "":
 		s.head = answer("", sum)
@@ -394,8 +388,8 @@ func dryRun(cfg plan.Config, home string, verbose bool) (screen, error) {
 	if len(items) > 0 {
 		s.next = []hint{{"dotcrate install", ""}}
 	}
-	s.list(items, verbose)
-	s.noteTakenOver(items)
+	s.list(items, verbose, "-v")
+	s.noteTakenOver(items, verbose)
 	s.add(fetchNote(stale)...)
 	return s, nil
 }
@@ -443,7 +437,7 @@ func (s screen) wouldStop(refused error, items []item, stale []string, verbose b
 	s.head, s.blocks, s.next = why.head, why.blocks, why.next
 	reasons := len(s.blocks)
 	if rest := slices.DeleteFunc(items, func(it item) bool { return it.mark == stopped }); !onlyOwn(rest) {
-		s.list(rest, verbose)
+		s.list(rest, verbose, "-v")
 	}
 	if len(s.blocks) > reasons {
 		s.blocks[reasons] = append([]text{dim("  Otherwise it would change")}, s.blocks[reasons]...)
@@ -524,8 +518,9 @@ func parseUninstall(args []string, _ bool) (invocation, error) {
 	return invocation{run: uninstallCommand(f.verbose)}, err
 }
 
-// refusePlan words why there is no plan for an uninstall to go by.
-func refusePlan(cfg plan.Config, home string, err error, verbose bool) error {
+// refusePlan words why there is no plan for a command to go by. head says what
+// that did not do.
+func refusePlan(cfg plan.Config, home, head string, err error, verbose bool) error {
 	found, ferr := check.Config(cfg, home)
 	f, cerr := finderFor(cfg, home)
 	if ferr != nil || cerr != nil {
@@ -538,7 +533,16 @@ func refusePlan(cfg plan.Config, home string, err error, verbose bool) error {
 		}
 	}
 	errs := f.errors(views)
-	return failure{refusal{why: plural(len(errs), "error") + " to fix first", items: errs}.screen("Nothing removed, ", verbose), err}
+	if len(errs) == 0 {
+		return err
+	}
+	r := refusal{why: plural(len(errs), "error") + " to fix first", items: errs}
+	if s, err := app.Load(cfg.RepoRoot, home); err == nil {
+		if first := fetchesFirst(s); len(first) > 0 {
+			r.next = []hint{fetchHint(first)}
+		}
+	}
+	return failure{r.screen(head, verbose), err}
 }
 
 // inTheWay words an error about a link or a settings file, which core checks
@@ -566,7 +570,7 @@ func uninstallCommand(verbose bool) command {
 			err = core.Validate(cfg, home, records)
 		}
 		if err != nil {
-			return screen{}, refusePlan(cfg, home, err, verbose)
+			return screen{}, refusePlan(cfg, home, "Nothing removed, ", err, verbose)
 		}
 		f, err := foresee(cfg, home, nil) // nothing planned: everything goes
 		if err != nil {
@@ -580,7 +584,7 @@ func uninstallCommand(verbose bool) command {
 			still, serr := foresee(cfg, home, nil)
 			return screen{}, stop{w, "uninstall", f, still, serr, nil}.words(err, verbose)
 		}
-		var removed, odd, plain []item
+		var removed, odd, usual []item
 		var runtimes []string
 		for _, it := range w.items(f) {
 			switch {
@@ -589,7 +593,7 @@ func uninstallCommand(verbose bool) command {
 			case it.own:
 				continue
 			default:
-				plain = append(plain, it)
+				usual = append(usual, it)
 			}
 			if !it.writes { // it stays, or somebody removed it before
 				continue
@@ -602,7 +606,7 @@ func uninstallCommand(verbose bool) command {
 		slices.Sort(runtimes)
 		var s screen
 		switch what, n := tally(removed); {
-		case n == 0 && len(odd)+len(plain) == 0:
+		case n == 0 && len(odd)+len(usual) == 0:
 			return screen{head: answer(fine, "Nothing to remove, DotCrate has nothing installed")}, nil
 		case n == 0:
 			s.head = answer(fine, "Nothing left to remove")
@@ -613,7 +617,7 @@ func uninstallCommand(verbose bool) command {
 		}
 		s.add(table(merged(odd), verbose)...)
 		if verbose {
-			s.add(table(merged(plain), true)...)
+			s.add(table(merged(usual), true)...)
 		}
 		s.next = []hint{{"dotcrate install", "puts everything back"}}
 		return s, nil

@@ -170,7 +170,7 @@ func addedScreen(f finder, comps []app.ComponentView, b app.BrowseView, lines []
 			brought = append(brought, comps[i])
 		}
 	}
-	s.list(items, verbose)
+	s.list(items, verbose, "") // the review shows each of them
 	s.noteUnselected(brought)
 	s.noteErrors(f, rep.Findings, verbose)
 	return s
@@ -209,7 +209,7 @@ func pickedScreen(cfg plan.Config, home string, had []app.ComponentView) (screen
 		return screen{}, err
 	}
 	out := screen{head: answer(fine, "Added "+plural(len(items), "component"))}
-	out.list(items, false)
+	out.list(items, false, "")
 	out.noteUnselected(brought)
 	out.noteErrors(f, s.Findings(), false)
 	return out, nil
@@ -241,7 +241,7 @@ func (s *screen) noteUnselected(brought []app.ComponentView) {
 // only one candidate has, to its path.
 func pickPaths(b app.BrowseView, a addArgs) ([]string, error) {
 	var out, missing []string
-	for _, p := range a.picks {
+	for i, p := range a.picks {
 		var match []string
 		for _, c := range b.Candidates {
 			if c.Path == p {
@@ -256,15 +256,20 @@ func pickPaths(b app.BrowseView, a addArgs) ([]string, error) {
 		case 0:
 			missing = append(missing, strconv.Quote(p))
 		case 1:
-			i := slices.IndexFunc(b.Candidates, func(c app.CandidateView) bool { return c.Path == match[0] })
-			if v := b.Candidates[i].Vendored; v != "" {
+			at := slices.IndexFunc(b.Candidates, func(c app.CandidateView) bool { return c.Path == match[0] })
+			if v := b.Candidates[at].Vendored; v != "" {
 				return nil, misuse("You have "+match[0]+" already, from "+v, hint{"dotcrate update " + word(v, "<source>"), whatIsNew})
 			}
 			if !slices.Contains(out, match[0]) {
 				out = append(out, match[0])
 			}
 		default:
-			return nil, misuse(strconv.Quote(p)+" can be "+textfmt.Join(match, "or")+", pick one by its path", hint{"dotcrate add " + addressOf(b, a) + " --pick " + word(match[0], "<path>"), ""})
+			picks := slices.Clone(a.picks)
+			picks[i] = match[0]
+			for i := range picks {
+				picks[i] = word(picks[i], "<path>")
+			}
+			return nil, misuse(strconv.Quote(p)+" can be "+textfmt.Join(match, "or")+", pick one by its path", hint{"dotcrate add " + addressOf(b, a) + " --pick " + strings.Join(picks, ","), ""})
 		}
 	}
 	if len(missing) > 0 {
@@ -289,8 +294,12 @@ func candidatesScreen(b app.BrowseView, a addArgs) screen {
 			continue
 		}
 		r := row{mark: unmarked, what: component(string(c.Type), c.Name), where: dim(cut(textfmt.FirstLine(c.Description, 0), 48))}
-		if a.verbose {
+		twin, sameName := twins(b, c)
+		switch {
+		case a.verbose:
 			r.where = dim(textfmt.FirstLine(c.Description, 0))
+		case twin: // the path tells them apart
+			r.where = dim(c.Path)
 		}
 		if c.Path != "." && c.Path != string(c.Type)+"/"+c.Name {
 			r.more = []text{plain(c.Path)}
@@ -302,7 +311,7 @@ func candidatesScreen(b app.BrowseView, a addArgs) screen {
 			r.mark, r.where = fine, dim("you have it, from "+c.Vendored)
 		case example == "":
 			example = c.Name
-			if twice := slices.ContainsFunc(b.Candidates, func(o app.CandidateView) bool { return o.Name == c.Name && o.Path != c.Path }); twice {
+			if sameName {
 				example = c.Path
 			}
 		}
@@ -324,6 +333,18 @@ func candidatesScreen(b app.BrowseView, a addArgs) screen {
 		s.next = append(s.next, hint{"dotcrate update " + word(b.Source, "<source>"), whatIsNew})
 	}
 	return s
+}
+
+// twins reports whether another candidate has the name of c, and whether one
+// of those has its type too.
+func twins(b app.BrowseView, c app.CandidateView) (sameType, sameName bool) {
+	for _, o := range b.Candidates {
+		if o.Name == c.Name && o.Path != c.Path {
+			sameName = true
+			sameType = sameType || o.Type == c.Type
+		}
+	}
+	return sameType, sameName
 }
 
 const whatIsNew = "gets what is new there"

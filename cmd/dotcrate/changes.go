@@ -74,6 +74,9 @@ type changes struct {
 func (w changes) sum(items []item) string {
 	var writes, starts, stops []item
 	for _, it := range items {
+		if it.follows {
+			continue
+		}
 		if it.writes {
 			writes = append(writes, it)
 		}
@@ -124,9 +127,8 @@ func locationKind(home, path string) adapters.LocationKind {
 	return ""
 }
 
-// items lists what f changes, what is in its way first. The keys that
-// register hooks follow from the hooks themselves, and DotCrate's own list
-// of skills from the skills, so they show only when nothing else does.
+// items lists what f changes, what is in its way first. DotCrate's own list of
+// the skills follows from whatever else changes.
 func (w changes) items(f forecast) []item {
 	var stops []obstacle
 	var settings, own []item
@@ -139,8 +141,7 @@ func (w changes) items(f forecast) []item {
 		case c.Merge:
 			settings = append(settings, w.settings(c, f.keys[c.Destination])...)
 		case strings.HasPrefix(c.Destination, core.StateDir(w.home)+string(filepath.Separator)):
-			it := thingAt(w.home, c.Destination)
-			it.own = true
+			it := ownFile(thingAt(w.home, c.Destination))
 			if it, any := (fates{w.file(c, it)}).row(w.home, it, w.say); any {
 				own = append(own, it)
 			}
@@ -154,7 +155,6 @@ func (w changes) items(f forecast) []item {
 			groups[k] = append(groups[k], w.file(c, it))
 		}
 	}
-	settings = register(settings, order, groups)
 	var parts []item
 	for _, k := range order {
 		if it, any := groups[k].row(w.home, at[k], w.say); any {
@@ -165,13 +165,13 @@ func (w changes) items(f forecast) []item {
 	slices.SortStableFunc(parts, func(a, b item) int {
 		return slices.Index(rank, a.kind) - slices.Index(rank, b.kind)
 	})
-	parts = append(parts, settings...)
+	for _, it := range settings {
+		it.follows = it.followsOneOf(parts)
+		parts = append(parts, it)
+	}
 	for _, it := range own {
-		if len(parts) == 0 || it.odd {
-			parts = append(parts, it)
-		} else {
-			parts[0].files = append(parts[0].files, it.files...)
-		}
+		it.follows = len(parts) > 0 && !it.odd
+		parts = append(parts, it)
 	}
 	return append(blocked(w.home, stops), parts...)
 }
@@ -180,23 +180,6 @@ func (w changes) items(f forecast) []item {
 // DotCrate writes for a hook.
 func registersHooks(home, dest, key string) bool {
 	return locationKind(home, dest) == adapters.LocationHookRegistration || strings.HasPrefix(key, "/hooks/")
-}
-
-// register moves each key that registers hooks to the first hook of that
-// runtime that changes too, as one of its files, and returns the others.
-func register(settings []item, order []place, groups map[place]fates) []item {
-	var out []item
-	for _, it := range settings {
-		i := slices.IndexFunc(order, func(k place) bool {
-			return k.kind == kindHook && k.where == it.where && groups[k].mark() != ""
-		})
-		if it.registers == nil || it.odd || i < 0 {
-			out = append(out, it)
-			continue
-		}
-		groups[order[i]] = append(groups[order[i]], *it.registers)
-	}
-	return out
 }
 
 // thing names what c is a file of. The plan knows a component's name; for a
@@ -288,14 +271,13 @@ func (w changes) backedUp(what string) string {
 
 // noteTakenOver says what it means that something is equal already: the user
 // may have put it there.
-func (s *screen) noteTakenOver(items []item) {
-	if slices.ContainsFunc(items, func(it item) bool { return len(it.starts) > 0 }) {
+func (s *screen) noteTakenOver(items []item, verbose bool) {
+	if slices.ContainsFunc(items, func(it item) bool { return len(it.starts) > 0 && (verbose || !it.follows) }) {
 		s.add(dim("  Equal already (=): DotCrate manages it from then on, so an uninstall removes it too"))
 	}
 }
 
-// settings makes a line for each key of a settings file that changes. A key
-// that registers hooks also comes back as a file, for register.
+// settings makes a line for each key of a settings file that changes.
 func (w changes) settings(c core.Change, keys []core.KeyChange) []item {
 	at := w.thing(c)
 	if c.Action == core.ActionRelease {
@@ -317,22 +299,28 @@ func (w changes) settings(c core.Change, keys []core.KeyChange) []item {
 			f.fate = fateEdited
 		}
 		it, _ := fates{f}.row(w.home, at, w.say)
-		it.files = append(it.files, longValues(k)...)
+		it.registers, it.removed = registersHooks(w.home, c.Destination, k.Key), k.Removed
+		if !it.registers { // the HOOK.md has the values
+			it.files = append(it.files, longValues(k)...)
+		}
 		it.detail = dim(keyName(k.Key) + values(k))
-		if k.Op == core.ChangeParent { // follows from the key that was in it
+		if k.Op == core.ChangeParent {
 			parents = append(parents, it)
 			continue
-		}
-		if f.registration = registersHooks(w.home, c.Destination, k.Key); f.registration {
-			it.registers = &f
 		}
 		out = append(out, it)
 	}
 	if len(out) == 0 {
 		return parents
 	}
-	for _, it := range parents {
-		out[len(out)-1].files = append(out[len(out)-1].files, it.files...)
+	for _, p := range parents { // it goes with the last key that was in it
+		at := len(out) - 1
+		for i, it := range out {
+			if strings.HasPrefix(it.name, p.name+"/") {
+				at = i
+			}
+		}
+		out[at].files = append(out[at].files, p.files...)
 	}
 	return out
 }
@@ -424,7 +412,7 @@ func secret(k core.KeyChange) bool {
 var (
 	secretParts = regexp.MustCompile(`(?i)env|header|key|token|secret|pass|phrase|pwd|auth|login|cred|cookie|bearer|session|private|cert|sign|salt|jwt|dsn|url|proxy|connection|hook|command|cmd|args|helper|notify`)
 	// these are parts of other words too
-	secretWords = []string{"pat", "pin", "otp", "psk", "pw", "pem", "ssh", "sas", "uri", "seed", "access", "account", "license"}
+	secretWords = []string{"pat", "pin", "otp", "psk", "pw", "pem", "ssh", "sas", "uri", "seed", "access", "refresh", "account", "license"}
 	wordEnds    = regexp.MustCompile(`([a-z0-9])([A-Z])|([A-Z])([A-Z][a-z])`)
 )
 

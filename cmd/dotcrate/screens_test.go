@@ -14,6 +14,8 @@ import (
 	"github.com/dboeter/dotcrate/internal/components"
 	"github.com/dboeter/dotcrate/internal/configdir"
 	"github.com/dboeter/dotcrate/internal/core"
+	"github.com/dboeter/dotcrate/internal/fetch"
+	"github.com/dboeter/dotcrate/internal/history"
 	"github.com/dboeter/dotcrate/internal/plan"
 )
 
@@ -231,7 +233,7 @@ func TestALongListFoldsButKeepsWhatIsTheUsers(t *testing.T) {
 
   + claude   16 skills
   + codex    16 skills
-  -v names each of them
+  dotcrate status -v names each of them
 `)
 	mustSay(t, "status", mustDo(t, cfg, home, "status"), `✓ 16 components installed, nothing to do
 
@@ -249,7 +251,7 @@ func TestALongListFoldsButKeepsWhatIsTheUsers(t *testing.T) {
   ~ codex    16 skills   out of date
   -v names each of them
 
-  ~ skills/s03   claude   edited there, out of date
+  ~ skills/s03   claude   edited there, install replaces your edit, out of date
 
 → dotcrate install
 `)
@@ -270,6 +272,23 @@ func TestALongListFoldsButKeepsWhatIsTheUsers(t *testing.T) {
       ~ ~/.codex/skills/s03/SKILL.md
   ~ skills/s04   claude, codex
 `)
+}
+
+// What names each thing of a long list must still do so after the command ran.
+func TestALongListNamesWhatListsAllOfIt(t *testing.T) {
+	var comps []history.Component
+	var lines []app.AddLine
+	b := app.BrowseView{URL: "https://example.com/acme/skills", Ref: "main", Commit: "aaaaaaaaaa"}
+	for i := range foldAbove + 1 {
+		name := fmt.Sprintf("s%02d", i)
+		comps = append(comps, history.Component{ID: "skills/acme/" + name, Change: fetch.ChangeAdded})
+		b.Candidates = append(b.Candidates, app.CandidateView{Type: app.Skills, Name: name, Path: "skills/" + name})
+		lines = append(lines, app.AddLine{Path: "skills/" + name, Source: "acme"})
+	}
+	if got := seen(screen{blocks: [][]text{changedComponents(comps, false)}}); got != "  + 16 skills\n  dotcrate history names each of them\n" {
+		t.Errorf("an update says\n%s", got)
+	}
+	mustSay(t, "an add", seen(addedScreen(finder{}, nil, b, lines, app.Report{}, false)), "✓ Added 16 components from acme/skills   main @ aaaaaaa\n\n  + acme   16 skills\n")
 }
 
 func TestUninstallSaysWhatWentAndWhatStays(t *testing.T) {
@@ -345,11 +364,13 @@ func TestCheckScreen(t *testing.T) {
 		app.FindingView{Gate: "static", Level: "error", Path: in(tdd, "SKILL.md"), Message: "no name", Unselected: true})
 	mustSay(t, "errors", seen(checkScreen(f, errs, false)), `✗ 2 errors, 1 warning
 
-  ✗ config       codex      hook guard: bad \x1b[2J event
-  ✗ skills/tdd   SKILL.md   no name (no runtime selects it)
+  ✗ install.yml   codex      hook guard: bad \x1b[2J event
+  ✗ skills/tdd    SKILL.md   no name (no runtime selects it)
 
   ! skills/tdd   acme   not approved yet
 `)
+	own := []app.FindingView{{Gate: "plan", Level: "error", Path: "compose", Message: "planner pi: install.yml selects agents for runtime pi, which has no place for them"}}
+	mustSay(t, "an error that names install.yml", seen(checkScreen(f, own, false)), "✗ 1 error\n\n  ✗ install.yml   pi   selects agents for runtime pi, which has no place for them\n")
 	mustSay(t, "nothing", seen(checkScreen(f, nil, false)), "✓ No problems found\n")
 }
 
@@ -377,6 +398,8 @@ func TestSettingsValuesThatAreShown(t *testing.T) {
 		{"/pathToTheme", "", `"x"`, `: "x"`},
 		{"/webhook", "", `"x"`, ""},
 		{"/pwd", "", `"x"`, ""},
+		{"/x/access", "", `"x"`, ""},
+		{"/x/refresh", "", `"x"`, ""},
 		{"/dbCreds", "", `"x"`, ""},
 		{"/jwt", "", `"x"`, ""},
 		{"/x/otp", "", `"x"`, ""},

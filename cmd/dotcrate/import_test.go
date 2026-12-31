@@ -109,12 +109,12 @@ func TestImportListsAndPreviewsWithoutWriting(t *testing.T) {
             then puts it in codex
 
   Whose it is now: the user or another tool, DotCrate has no record of placing it
-  install.yml does not select it for antigravity, freehand, opencode and pi, which stay as they are.
-  It is your own then: DotCrate asks for no review of it and never updates it.
+  install.yml does not select it for antigravity, freehand, opencode and pi, which stay as they are
+  It is your own then: DotCrate asks for no review of it and never updates it
   An import refuses a file named like a credential, but does not look for secrets inside. Read it before you share your config.
-  To undo the import, delete ~/config/skills/tidy.
+  To undo the import, delete ~/config/skills/tidy
   To undo an install of it, save a copy, delete it from the config and install again. Replaced files are in ~/.dotcrate/backups.
-  What install manages, dotcrate uninstall removes.
+  What install manages, dotcrate uninstall removes
 
 → dotcrate import skills/tidy --from claude --apply ID
 `)
@@ -355,7 +355,7 @@ func TestImportPreviewPrintsTheForecast(t *testing.T) {
 	write(t, filepath.Join(home, ".pi", "agent", "skills", "gone", "SKILL.md"), "---\nname: gone\ndescription: d\n---\n")
 	out := previewOf(t, cfg, home, "skills/gone --from pi")
 	mustHave(t, "the preview", out, "\n            then deletes it from claude and codex, where nothing selects it any more\n")
-	if out := previewOf(t, cfg, home, "skills/gone --from pi -v"); !strings.Contains(out, "does not select it for antigravity, freehand and opencode, which stay as they are.") {
+	if out := previewOf(t, cfg, home, "skills/gone --from pi -v"); !strings.Contains(out, "does not select it for antigravity, freehand and opencode, which stay as they are") {
 		t.Errorf("a copy that install deletes is listed as staying:\n%s", out)
 	}
 

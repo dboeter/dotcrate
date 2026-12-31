@@ -52,26 +52,33 @@ func installedName(c components.Component) string {
 // from being approved is no second error. Names that clash, or lead to
 // nothing, stop the plan too. Else the error of the plan is about one line of
 // it, where people know the file.
-func (f finder) once(vs []app.FindingView) []app.FindingView {
-	vs = slices.DeleteFunc(slices.Clone(vs), func(v app.FindingView) bool {
-		return v.Gate == check.GateJunk && slices.ContainsFunc(vs, func(o app.FindingView) bool {
+func (f finder) once(all []app.FindingView) []app.FindingView {
+	var vs []app.FindingView
+	for _, v := range all {
+		refused := v.Gate == check.GateJunk && slices.ContainsFunc(all, func(o app.FindingView) bool {
 			return o.Gate == check.GateVetted && strings.Contains(o.Message, textfmt.EscapeLine(v.Path)+" is not a regular file")
 		})
-	})
+		if !refused && !slices.Contains(vs, v) { // a file can have one broken link twice
+			vs = append(vs, v)
+		}
+	}
 	i := slices.IndexFunc(vs, func(v app.FindingView) bool { return v.Gate == check.GatePlan })
 	if i < 0 {
 		return vs
 	}
-	if slices.ContainsFunc(vs, func(v app.FindingView) bool { return v.Gate == check.GateCollision }) {
+	_, err := validPlan(f.cfg, f.home)
+	ofNames := errors.Is(err, core.ErrClaimed) || errors.As(err, new(components.OverrideError))
+	if ofNames && slices.ContainsFunc(vs, func(v app.FindingView) bool { return v.Gate == check.GateCollision }) {
 		return slices.Delete(vs, i, i+1)
 	}
-	_, err := validPlan(f.cfg, f.home)
-	if r := (*core.RecordError)(nil); errors.As(err, &r) && err.Error() == vs[i].Message {
-		why := strings.TrimPrefix(r.Err.Error(), fmt.Sprintf("destination %q ", r.Record.Destination))
-		vs[i].Message = reasonAlone(why, r.Record.Source)
-		if r.Record.Source != f.cfg.RepoRoot { // that one is made of several files
-			vs[i].Path = r.Record.Source
-		}
+	r := (*core.RecordError)(nil)
+	if !errors.As(err, &r) || err.Error() != vs[i].Message {
+		return vs
+	}
+	why := strings.TrimPrefix(r.Err.Error(), fmt.Sprintf("destination %q ", r.Record.Destination))
+	vs[i].Message = reasonAlone(why, r.Record.Source)
+	if r.Record.Source != f.cfg.RepoRoot { // that one is made of several files
+		vs[i].Path = r.Record.Source
 	}
 	return vs
 }
@@ -106,10 +113,11 @@ func (f finder) item(v app.FindingView) item {
 			why = strings.Replace(why, textfmt.EscapeLine(c.Path+string(filepath.Separator)), "", 1)
 		}
 	case v.Gate == check.GatePlan && !filepath.IsAbs(v.Path): // it names a step of the check
-		it.what, it.files = "config", nil
+		it.what, it.files = "install.yml", nil
 		if owner, rest, ok := strings.Cut(strings.TrimPrefix(why, "planner "), ": "); ok && strings.HasPrefix(why, "planner ") {
 			it.where, why = owner, rest
 		}
+		why = strings.TrimPrefix(why, "install.yml ")
 		if path, rest, ok := strings.Cut(why, " for runtime "+it.where+": "); ok && filepath.IsAbs(path) {
 			it.what, why = plain(inside(f.cfg.RepoRoot, f.home, path)), rest
 			if c, ok := f.component(app.FindingView{Path: path}); ok {

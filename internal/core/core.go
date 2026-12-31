@@ -48,7 +48,8 @@ const (
 // key, which is not always a removal, since an edited one stays.
 // Edited and Moved are set only for a DRIFTED file or key that install
 // wrote. They say what is no longer as install wrote it: what is installed,
-// and what the plan has for it.
+// and what the plan has for it. Removed is set only for a MISSING key that
+// install wrote: somebody took it out.
 type Verdict struct {
 	Code        string
 	Owner       string
@@ -59,6 +60,7 @@ type Verdict struct {
 	Action      Action
 	Edited      bool
 	Moved       bool
+	Removed     bool
 }
 
 // Discrepancies returns the verdicts that are not OK: what status
@@ -252,7 +254,10 @@ func saveState(home string, st state) error {
 	if err != nil {
 		return err
 	}
-	return writeAtomic(statePath(home), data)
+	if err := writeAtomic(statePath(home), data); err != nil {
+		return fmt.Errorf("cannot save what DotCrate manages now: %w", err)
+	}
+	return nil
 }
 
 // writeAtomic writes data via a temp file and atomic rename, so a failed
@@ -372,6 +377,10 @@ func (e *RecordError) Unwrap() error { return e.Err }
 
 func recordErr(r plan.Record, err error) error { return &RecordError{r, err} }
 
+// ErrClaimed: two records of the plan are for one destination, as when two
+// components install under one name.
+var ErrClaimed = errors.New("destination already claimed")
+
 // Validate checks the whole plan before any mutation and fails closed.
 // Every error names the owner and the offending record. An include list
 // that expands to zero records is rejected by the adapters, which own
@@ -394,7 +403,7 @@ func Validate(cfg plan.Config, home string, records []plan.Record) error {
 		dest := filepath.Clean(r.Destination)
 		prev, dup := claimed[dest]
 		if dup && (prev.Kind != plan.KindMerge || r.Kind != plan.KindMerge) {
-			return recordErr(r, fmt.Errorf("destination already claimed by owner %s record %q", prev.Owner, prev.Line()))
+			return recordErr(r, fmt.Errorf("%w by owner %s record %q", ErrClaimed, prev.Owner, prev.Line()))
 		}
 		if dup && prev.Argument != r.Argument {
 			return recordErr(r, fmt.Errorf("merge format %s differs from %s of owner %s record %q at the same destination", r.Argument, prev.Argument, prev.Owner, prev.Line()))

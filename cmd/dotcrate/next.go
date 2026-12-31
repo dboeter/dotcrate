@@ -2,13 +2,12 @@ package main
 
 import (
 	"errors"
-	"io/fs"
-	"os"
-	"path/filepath"
 	"slices"
 
 	"github.com/dboeter/dotcrate/internal/app"
 	"github.com/dboeter/dotcrate/internal/check"
+	"github.com/dboeter/dotcrate/internal/core"
+	"github.com/dboeter/dotcrate/internal/fetch"
 	"github.com/dboeter/dotcrate/internal/flock"
 )
 
@@ -27,8 +26,8 @@ func nextAfter(inv invocation, repo, home string) []hint {
 	if installsNothing(s) { // it only lacks DotCrate's own list of the skills
 		needs = slices.DeleteFunc(slices.Clone(needs), func(n app.Need) bool { return n.Kind == app.NeedDrift })
 	}
-	if inv.verb != "install" && fetchComesFirst(s) {
-		return []hint{fetchFirstHint}
+	if first := fetchesFirst(s); len(first) > 0 && inv.verb != "install" {
+		return []hint{fetchHint(first)}
 	}
 	if h := nextFor(inv.verb, inv.part, needs); h.command != "" {
 		return []hint{h}
@@ -36,26 +35,34 @@ func nextAfter(inv invocation, repo, home string) []hint {
 	return nil
 }
 
-var fetchFirstHint = hint{"dotcrate install", "fetches what is missing"}
-
-// notFetched names the sources that are pinned and not there, as on a second
-// computer. Install fetches them before it checks anything.
-func notFetched(s *app.Session) []string {
-	var out []string
-	for _, src := range s.Sources() {
-		_, err := os.Stat(filepath.Join(s.ConfigDir(), "upstream", src.Name))
-		if src.Pin != "" && errors.Is(err, fs.ErrNotExist) && !slices.Contains(out, src.Name) {
-			out = append(out, src.Name)
-		}
-	}
-	return out
+// fetchHint is the next step when the config is ahead of what is here.
+func fetchHint(sources []string) hint {
+	return hint{"dotcrate install", "fetches " + some(sources, "source") + " first"}
 }
 
-// fetchComesFirst reports whether install is next although the checks found
-// errors. Which names the config has is only clear once every source is there.
-func fetchComesFirst(s *app.Session) bool {
-	missing := notFetched(s)
-	return len(missing) > 0 && !slices.ContainsFunc(s.Findings(), func(v app.FindingView) bool {
+// toFetch names the sources that the next install fetches before it checks
+// anything: one that is not there, as on a second computer, or one that
+// changed in sources.yml or on the disk since the last fetch.
+func toFetch(s *app.Session) []string {
+	release, err := flock.AcquireShared(core.RepoLockPath(s.Home(), s.ConfigDir()))
+	if err != nil { // the command that runs now can be the one that fetches
+		return nil
+	}
+	defer release()
+	stale, err := fetch.Stale(s.ConfigDir(), core.SnapshotDir(s.Home(), s.ConfigDir()))
+	if err != nil { // the checks say why
+		return nil
+	}
+	return slices.DeleteFunc(stale, func(name string) bool { // install does not fetch one without a pin
+		return !slices.ContainsFunc(s.Sources(), func(src app.SourceView) bool { return src.Name == name && src.Pin != "" })
+	})
+}
+
+// fetchesFirst is toFetch when only that is next, although the checks can have
+// found errors: which names the config has is clear once every source is there.
+func fetchesFirst(s *app.Session) []string {
+	missing := toFetch(s)
+	if slices.ContainsFunc(s.Findings(), func(v app.FindingView) bool {
 		switch v.Gate {
 		case check.GatePlan, check.GateCollision, check.GateOverride:
 			return false
@@ -63,7 +70,10 @@ func fetchComesFirst(s *app.Session) bool {
 			return !slices.Contains(missing, v.Path)
 		}
 		return v.Level == check.LevelError && !v.Unselected
-	})
+	}) {
+		return nil
+	}
+	return missing
 }
 
 // installsNothing reports whether the config installs nothing, and nothing

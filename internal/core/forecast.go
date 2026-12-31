@@ -282,7 +282,7 @@ func (c *Change) merge(cfg plan.Config, st state, recs []plan.Record) {
 		return
 	}
 	for i, k := range c.Keys {
-		c.Keys[i] = KeyChange{Key: k.Key, Op: k.Op, LocalEdit: k.LocalEdit, Foreign: k.Foreign}
+		c.Keys[i] = KeyChange{Key: k.Key, Op: k.Op, LocalEdit: k.LocalEdit, Foreign: k.Foreign, Removed: k.Removed}
 		c.Adopts = c.Adopts || k.Op == ChangeAdopt
 	}
 	_, serr := os.Lstat(c.Destination)

@@ -163,7 +163,7 @@ func changedComponents(comps []history.Component, verbose bool) []text {
 			out = append(out, "  "+changeMark(did)+" "+plain(perKind(items)))
 		}
 	}
-	return append(out, dim("  -v names each of them"))
+	return append(out, dim("  dotcrate history names each of them"))
 }
 
 // recorded writes a run's history record. A history that cannot be written

@@ -147,6 +147,9 @@ each owned key of a `merge` destination. `cmd/dotcrate/changes.go` sorts both
 by component and runtime, and `cmd/dotcrate/rows.go` makes one line of all files
 of a component at a runtime, as it does for `status`: the mark says what happens
 to the component, and the reason names a file that is an exception. A settings
+file has one key for all hooks of an event, so that key is no part of one hook.
+When it changes because a hook does, only `--verbose` names it. When somebody
+changed it or took it out, it has a line of its own. A settings
 change shows the old and the new value, or with `--verbose` when one is long. It
 shows neither when the name of the key, or of one inside the values, suggests a
 secret. `--verbose` prints the whole plan first. `install` and
@@ -161,15 +164,16 @@ on stderr. Only `review` prints as it goes, since it waits for answers. Text
 from outside is escaped when it becomes part of a screen, and color goes
 when stdout is no terminal or `NO_COLOR` is set. Every verb lists the errors of
 the checks through `finder` (`cmd/dotcrate/check.go`), which names the component
-and its file, and leaves out the plan's error when a clash of names explains it.
+and its file, and leaves out the plan's error when that is about a clash of names
+or an override, which the checks report too.
 When a verb names no next
 step of its own, `cmd/dotcrate/next.go` loads the config through the facade
 and names the command of the most urgent `Needs` item. It names none when
 that item is the verb just run, or is check after `check`, `install`, `add` or
 `status`, which name the errors. For drift that only the user can repair, it
-names `status`, unless `status` or `install` just said it. When a pinned source
-is not there yet, `install` comes before the errors about names, since only its
-fetch shows which of them are wrong. When the facade cannot load the config or
+names `status`, unless `status` or `install` just said it. When install would
+fetch a source first (`fetch.Stale`), it comes before the errors about names,
+since only that fetch shows which of them are wrong. When the facade cannot load the config or
 the record of the last install, it names `status`, which fails with the reason.
 `check` is about the config alone and goes on without that record. The
 [guide](../guide.md#what-you-see) says what a script can rely on.

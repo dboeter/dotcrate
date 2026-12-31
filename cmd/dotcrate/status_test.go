@@ -51,7 +51,7 @@ func TestStatusReportsAPlanThatDoesNotCompose(t *testing.T) {
 	cfg, home := vendoredRepo(t)
 	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills: [nope]\n")
 	out := mustDo(t, cfg, home, "status")
-	mustHave(t, "status", out, "! 1 error needs attention\n\n  ✗ config", `unknown skill "nope"`)
+	mustHave(t, "status", out, "! 1 error needs attention\n\n  ✗ install.yml   claude   skills: ", `unknown skill "nope"`)
 	if strings.Contains(out, "missing") {
 		t.Errorf("status = %s\nwant the plan error and no drift", out)
 	}
@@ -87,7 +87,7 @@ func TestStatusStrictFailsOnDrift(t *testing.T) {
 	if !errors.Is(err, errReported) {
 		t.Errorf("drift: err = %v", err)
 	}
-	mustSay(t, "drift", out, "! 1 instruction file needs attention\n\n  ~ CLAUDE.md   claude   edited there\n\n→ dotcrate install\n")
+	mustSay(t, "drift", out, "! 1 instruction file needs attention\n\n  ~ CLAUDE.md   claude   edited there, install replaces your edit\n\n→ dotcrate install\n")
 	if plain := mustDo(t, cfg, home, "status"); plain != out {
 		t.Errorf("plain status says\n%s", plain)
 	}
@@ -106,7 +106,7 @@ func TestStatusStrictSeesPastAnErrorThatBlocksNothing(t *testing.T) {
 	if !errors.Is(err, errReported) {
 		t.Errorf("status --strict = %v", err)
 	}
-	mustSay(t, "status", out, "! 1 file needs attention\n\n  ~ ~/.dotcrate/skill-index.txt   DotCrate's own list of your skills\n\n→ dotcrate install\n")
+	mustSay(t, "status", out, "! 1 file needs attention\n\n  ~ skill-index.txt   DotCrate's own list of your skills\n\n→ dotcrate install\n")
 }
 
 // A setting says who changed it: the user, in the runtime, or the config
@@ -124,7 +124,7 @@ func TestStatusSaysWhoChangedASetting(t *testing.T) {
 	mustSay(t, "status", mustDo(t, cfg, home, "status"), `! 3 settings need attention
 
   + settings.json   claude   effort, missing
-  ~ settings.json   claude   model, edited there
+  ~ settings.json   claude   model, edited there, install replaces your edit
   ~ settings.json   claude   theme, out of date
 
 → dotcrate install
@@ -139,7 +139,7 @@ func TestStatusSaysWhoChangedASetting(t *testing.T) {
   ~ claude   1 setting               out of date
   -v names each of them
 
-  ~ settings.json   claude   model, edited there
+  ~ settings.json   claude   model, edited there, install replaces your edit
 
 → dotcrate install
 `)
@@ -170,7 +170,7 @@ func TestStatusNamesAValueThatWasThereFirst(t *testing.T) {
 	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    settings: claude.json\n")
 	write(t, filepath.Join(cfg.RepoRoot, "claude.json"), `{"model": "opus"}`)
 	write(t, filepath.Join(home, ".claude", "settings.json"), `{"model": "mine"}`)
-	mustSay(t, "status", mustDo(t, cfg, home, "status"), "! 1 setting needs attention\n\n  ~ settings.json   claude   model, another value is there\n\n→ dotcrate install\n")
+	mustSay(t, "status", mustDo(t, cfg, home, "status"), "! 1 setting needs attention\n\n  ~ settings.json   claude   model, another value is there, install replaces it\n\n→ dotcrate install\n")
 }
 
 // When only a part of a component is not as in the config, the line says

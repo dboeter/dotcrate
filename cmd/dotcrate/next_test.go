@@ -139,11 +139,11 @@ func TestNextStepWhenOnlyAFetchIsMissing(t *testing.T) {
 	}
 	for _, args := range [][]string{{"status"}, {"check"}} {
 		out, _ := do(cfg, home, args...)
-		if !strings.HasSuffix(out, "\n→ dotcrate install   fetches what is missing\n") || strings.Contains(out, "skill-index") {
+		if !strings.HasSuffix(out, "\n→ dotcrate install   fetches src-a first\n") || strings.Contains(out, "skill-index") {
 			t.Errorf("%v says\n%s", args, out)
 		}
 	}
-	mustSay(t, "review", mustDo(t, cfg, home, "review"), "! Nothing to review yet, src-a is not fetched\n→ dotcrate install   fetches what is missing\n")
+	mustSay(t, "review", mustDo(t, cfg, home, "review"), "! Nothing to review yet, src-a is not fetched\n→ dotcrate install   fetches it\n")
 	// a name that only the source has is an error too, until it is there
 	for name, yml := range map[string]string{
 		"a component": "runtimes:\n  claude:\n    skills: [gamma]\n",
@@ -151,11 +151,11 @@ func TestNextStepWhenOnlyAFetchIsMissing(t *testing.T) {
 	} {
 		write(t, filepath.Join(cfg.RepoRoot, "install.yml"), yml)
 		for _, verb := range []string{"status", "check"} {
-			if out, _ := do(cfg, home, verb); !strings.HasSuffix(out, "\n→ dotcrate install   fetches what is missing\n") {
+			if out, _ := do(cfg, home, verb); !strings.HasSuffix(out, "\n→ dotcrate install   fetches src-a first\n") {
 				t.Errorf("with %s that is not there yet, %s says\n%s", name, verb, out)
 			}
 		}
-		const review = "Nothing to review yet, src-a is not fetched\n→ dotcrate install   fetches what is missing\n"
+		const review = "Nothing to review yet, src-a is not fetched\n→ dotcrate install   fetches it\n"
 		if out := outputOf(cfg, home, "review"); !strings.HasSuffix(out, " "+review) {
 			t.Errorf("with %s that is not there yet, review says\n%s", name, out)
 		}
@@ -226,7 +226,7 @@ func TestDryRunRefusesAnErrorAsInstallDoes(t *testing.T) {
 	home := t.TempDir()
 	cfg := plan.Config{RepoRoot: filepath.Join(home, "cfg")}
 	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills: [nope]\n")
-	const why = "1 error to fix first\n\n  ✗ config   claude   skills: include list names unknown skill \"nope\"\n"
+	const why = "1 error to fix first\n\n  ✗ install.yml   claude   skills: include list names unknown skill \"nope\"\n"
 	for args, want := range map[string]string{"install": "✗ Nothing installed, " + why, "install --dry-run": "✗ Install would stop, " + why} {
 		out, err := do(cfg, home, strings.Fields(args)...)
 		if err == nil {
@@ -243,7 +243,7 @@ func TestDryRunRefusesAnErrorAsInstallDoes(t *testing.T) {
 	mustSay(t, "without a lock", out, "✗ Install would stop, dotcrate.lock is missing\n→ dotcrate update\n")
 }
 
-// Uninstall needs a plan too. It says what is wrong as the others do.
+// Uninstall and review need a plan too. They say what is wrong as the others do.
 func TestUninstallNamesWhatIsWrongInTheConfig(t *testing.T) {
 	home := t.TempDir()
 	cfg := plan.Config{RepoRoot: filepath.Join(home, "cfg")}
@@ -252,7 +252,9 @@ func TestUninstallNamesWhatIsWrongInTheConfig(t *testing.T) {
 	if err == nil {
 		t.Error("the uninstall succeeded")
 	}
-	mustSay(t, "uninstall", out, "✗ Nothing removed, 1 error to fix first\n\n  ✗ config   claude   skills: include list names unknown skill \"nope\"\n")
+	const why = "1 error to fix first\n\n  ✗ install.yml   claude   skills: include list names unknown skill \"nope\"\n"
+	mustSay(t, "uninstall", out, "✗ Nothing removed, "+why)
+	mustSay(t, "review", outputOf(cfg, home, "review"), "✗ Nothing reviewed, "+why)
 }
 
 // One name for two components stops the plan as well. It is one error, and
@@ -267,6 +269,11 @@ func TestAnErrorOfThePlanIsSaidOnce(t *testing.T) {
 	mustSay(t, "uninstall", outputOf(cfg, home, "uninstall"), "✗ Nothing removed, 1 error to fix first\n\n"+clash)
 	mustHave(t, "status", outputOf(cfg, home, "status"), "! 1 error and 1 component need attention\n")
 
+	// another error is not of that clash
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills: all\n    instructions: gone.md\n")
+	mustSay(t, "install with another error", outputOf(cfg, home, "install"), "✗ Nothing installed, 2 errors to fix first\n\n"+
+		strings.Replace(clash, "gamma   2", "gamma            2", 1)+"  ✗ install.yml    claude   instructions \"gone.md\" for runtime claude is not a file in the config\n")
+
 	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills: all\noverrides:\n  src-a/gamma: g2\n  src-a/gone: g3\n")
 	mustSay(t, "check", outputOf(cfg, home, "check"), "✗ 1 error\n\n  ✗ install.yml   override key \"src-a/gone\" matches no discovered component (want origin/name)\n")
 
@@ -274,8 +281,19 @@ func TestAnErrorOfThePlanIsSaidOnce(t *testing.T) {
 	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    hooks: all\noverrides:\n  own/guard: g2\n")
 	write(t, filepath.Join(cfg.RepoRoot, "hooks", "guard", "HOOK.md"), claudeStop)
 	write(t, filepath.Join(cfg.RepoRoot, "hooks", "guard", "g.sh"), "exit 0\n")
-	if out := outputOf(cfg, home, "install"); !strings.HasPrefix(out, "✗ Nothing installed, 2 errors to fix first\n") || strings.Contains(out, "config") {
+	if out := outputOf(cfg, home, "install"); !strings.HasPrefix(out, "✗ Nothing installed, 2 errors to fix first\n") || strings.Contains(out, "compose") {
 		t.Errorf("install says\n%s", out)
+	}
+}
+
+// Two links to one file that is not there are one thing to repair.
+func TestAnErrorIsCountedOnce(t *testing.T) {
+	cfg, home := vendoredRepo(t)
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills: [alpha]\n")
+	write(t, filepath.Join(cfg.RepoRoot, "skills", "alpha", "SKILL.md"), skillText("alpha")+"[a](x.md) and [b](x.md)\n")
+	const link = "\n\n  ✗ skills/alpha   SKILL.md   broken relative link \"x.md\"\n"
+	for verb, says := range map[string]string{"check": "✗ 1 error", "status": "! 1 error needs attention", "install": "✗ Nothing installed, 1 error to fix first"} {
+		mustSay(t, verb, outputOf(cfg, home, verb), says+link)
 	}
 }
 

@@ -147,6 +147,37 @@ func TestStatusTellsAnEditedKeyFromAChangedFragment(t *testing.T) {
 	}
 }
 
+// A key that is not there is new, or somebody took it out after an install.
+func TestAKeyThatSomebodyTookOut(t *testing.T) {
+	cfg, home := testEnv(t)
+	rec := mergeRec(cfg, home, "a.json")
+	write(t, rec.Source, `{"old": 1}`)
+	if _, err := ApplyInstall(cfg, home, []plan.Record{rec}); err != nil {
+		t.Fatal(err)
+	}
+	write(t, rec.Source, `{"old": 1, "new": 1}`)
+	write(t, rec.Destination, `{}`)
+	want := map[string]bool{"/old": true, "/new": false}
+	vs, err := Status(cfg, home, []plan.Record{rec})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range vs {
+		if v.Code != StatusMissing || v.Removed != want[v.Key] {
+			t.Errorf("verdict = %+v, want MISSING and removed %v", v, want[v.Key])
+		}
+	}
+	changes, err := MergeChanges(cfg, home, []plan.Record{rec})
+	if err != nil || len(changes) != 1 || len(changes[0].Changes) != 2 {
+		t.Fatalf("changes = %+v, %v", changes, err)
+	}
+	for _, c := range changes[0].Changes {
+		if c.Op != ChangeAdd || c.Removed != want[c.Key] {
+			t.Errorf("change = %+v, want an add and removed %v", c, want[c.Key])
+		}
+	}
+}
+
 func TestMergeUnrelatedKeySurvivesAndNeverShowsInStatus(t *testing.T) {
 	cfg, home := testEnv(t)
 	rec := mergeRec(cfg, home, "a.json")

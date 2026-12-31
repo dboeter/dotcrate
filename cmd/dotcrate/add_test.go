@@ -16,6 +16,7 @@ import (
 	"github.com/dboeter/dotcrate/internal/plan"
 	"github.com/dboeter/dotcrate/internal/textfmt"
 	"github.com/dboeter/dotcrate/internal/tui"
+	"github.com/dboeter/dotcrate/internal/vet/vettest"
 )
 
 func TestParseAdd(t *testing.T) {
@@ -357,23 +358,10 @@ func TestAddVendorsHookComponents(t *testing.T) {
 	write(t, filepath.Join(src, "hooks", "guard", "guard.sh"), "#!/bin/sh\nexit 0\n")
 	write(t, filepath.Join(src, "hooks", "hook-lib", "HOOK.md"), "---\ndescription: shared helpers\n---\n")
 	write(t, filepath.Join(src, "hooks", "hook-lib", "lib.sh"), "true\n")
-	for _, args := range [][]string{
-		{"init", "-q", "-b", "main"}, {"add", "-A"},
-		{"-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit", "-qm", "init"},
-	} {
-		cmd := exec.Command("git", args...)
-		cmd.Dir = src
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-	}
-	u := url.URL{Scheme: "file", Path: filepath.ToSlash(src)}
-	if !strings.HasPrefix(u.Path, "/") {
-		u.Path = "/" + u.Path
-	}
+	u := gitSource(t, src)
 	cfg := plan.Config{RepoRoot: repo}
-	mustHave(t, "the repository", mustDo(t, cfg, home, "add", u.String()), "    hooks/guard      blocks rm -rf\n", "    hooks/hook-lib   shared helpers\n")
-	out := mustDo(t, cfg, home, "add", u.String(), "--name", "acme", "--pick", "guard,hook-lib")
+	mustHave(t, "the repository", mustDo(t, cfg, home, "add", u), "    hooks/guard      blocks rm -rf\n", "    hooks/hook-lib   shared helpers\n")
+	out := mustDo(t, cfg, home, "add", u, "--name", "acme", "--pick", "guard,hook-lib")
 	for _, f := range []string{"guard/HOOK.md", "guard/guard.sh", "hook-lib/lib.sh"} {
 		if !exists(filepath.Join(repo, "upstream", "acme", "hooks", filepath.FromSlash(f))) {
 			t.Fatalf("upstream/acme/hooks/%s not vendored:\n%s", f, out)
@@ -473,4 +461,100 @@ func TestPickNamesEveryMissingCandidate(t *testing.T) {
 		t.Fatal("two names that the repository does not have were accepted")
 	}
 	mustSay(t, "the refusal", seen(explain("", err)), "✗ example.com/a has no \"skills/one\" or \"skills/two\"\n→ dotcrate add https://example.com/a.git   lists what it has\n")
+}
+
+// A name that two components have needs a path. The other picks stay in the
+// command that says so.
+func TestAnAmbiguousPickKeepsTheOthers(t *testing.T) {
+	b := app.BrowseView{URL: "https://example.com/acme/skills", Candidates: []app.CandidateView{
+		{Name: "dup", Path: "x/dup", Type: app.Skills}, {Name: "dup", Path: "y/dup", Type: app.Skills}, {Name: "tdd", Path: "skills/tdd", Type: app.Skills},
+	}}
+	_, err := pickPaths(b, addArgs{picks: []string{"skills/tdd", "dup"}})
+	if err == nil {
+		t.Fatal("a name that two components have was accepted")
+	}
+	mustSay(t, "the refusal", seen(explain("", err)), "✗ \"dup\" can be x/dup or y/dup, pick one by its path\n→ dotcrate add https://example.com/acme/skills --pick skills/tdd,x/dup\n")
+}
+
+// Two components of one type can share a name. The list then shows the path of
+// each, since that is what tells them apart and what --pick takes.
+func TestTwoOfOneNameAreToldApart(t *testing.T) {
+	b := app.BrowseView{URL: "https://example.com/acme/skills", Ref: "main", Commit: "0123456789", Candidates: []app.CandidateView{
+		{Name: "dup", Path: "x/dup", Type: app.Skills, Description: "one"}, {Name: "dup", Path: "y/dup", Type: app.Skills, Description: "two"},
+		{Name: "lone", Path: "skills/lone", Type: app.Skills, Description: "three"}, {Name: "lone", Path: "agents/lone.md", Type: app.Agents, Description: "four"},
+	}}
+	mustSay(t, "the list", seen(candidatesScreen(b, addArgs{})), `4 components in acme/skills   main @ 0123456
+
+    skills/dup    x/dup
+    skills/dup    y/dup
+    skills/lone   three
+    agents/lone   four
+
+→ dotcrate add https://example.com/acme/skills --pick x/dup
+`)
+	mustHave(t, "the list -v", seen(candidatesScreen(b, addArgs{verbose: true})), "\n    skills/dup    one\n      x/dup\n    skills/dup    two\n      y/dup\n")
+}
+
+// gitSource commits what dir holds and returns the address of that repository.
+func gitSource(t *testing.T, dir string) string {
+	t.Helper()
+	for _, args := range [][]string{
+		{"init", "-q", "-b", "main"}, {"add", "-A"},
+		{"-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit", "-qm", "init"},
+	} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	u := url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(dir), "/")}
+	return u.String()
+}
+
+// A git pull can bring the name of another component of a source, at the same
+// pin. Only install fetches it, so until then nothing says that all is well.
+func TestASourceThatIsOutOfSyncIsNamed(t *testing.T) {
+	for _, bin := range []string{"git", "vendir"} {
+		if _, err := exec.LookPath(bin); err != nil {
+			t.Skip(bin + " not on PATH")
+		}
+	}
+	home, src := t.TempDir(), t.TempDir()
+	cfg := plan.Config{RepoRoot: filepath.Join(home, "cfg")}
+	selects := func(which string) {
+		write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills: "+which+"\n")
+	}
+	if err := initRepo(cfg.RepoRoot, home); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"one", "two"} {
+		write(t, filepath.Join(src, "skills", name, "SKILL.md"), skillText(name))
+	}
+	selects("all")
+	mustDo(t, cfg, home, "add", gitSource(t, src), "--name", "acme", "--pick", "one")
+	vettest.Approve(cfg.RepoRoot)
+	mustDo(t, cfg, home, "install")
+
+	sources := filepath.Join(cfg.RepoRoot, "sources.yml")
+	was := read(t, sources)
+	i := strings.Index(was, "skills/one")
+	line := was[strings.LastIndex(was[:i], "\n")+1 : i+strings.Index(was[i:], "\n")+1]
+	write(t, sources, strings.Replace(was, line, line+strings.Replace(line, "one", "two", 1), 1))
+	const status = "✓ 1 component installed\n\n  claude   1 skill\n\n→ dotcrate install   fetches acme first\n"
+	mustSay(t, "status", mustDo(t, cfg, home, "status"), status)
+	mustSay(t, "status --strict", mustDo(t, cfg, home, "status", "--strict"), status) // it is no drift
+	mustSay(t, "history", mustDo(t, cfg, home, "history")[:9], "1 change ")
+
+	mustDo(t, cfg, home, "uninstall")
+	selects("[]")
+	mustSay(t, "status with nothing installed", mustDo(t, cfg, home, "status"), "Install would fetch acme first, only then it is clear what changes\n→ dotcrate install\n")
+
+	selects("[one, two]")
+	const unknown = "\n\n  ✗ install.yml   claude   skills: include list names unknown skill \"two\"\n\n→ dotcrate install   fetches acme first\n"
+	mustSay(t, "status of a name that is not there", outputOf(cfg, home, "status"), "! 1 error needs attention"+unknown)
+	mustSay(t, "check of it", outputOf(cfg, home, "check"), "✗ 1 error"+unknown)
+	mustSay(t, "uninstall with it", outputOf(cfg, home, "uninstall"), "✗ Nothing removed, 1 error to fix first"+unknown)
+	mustSay(t, "review of it", outputOf(cfg, home, "review"), "✗ Nothing to review yet, acme is not fetched\n→ dotcrate install   fetches it\n")
+	mustSay(t, "install", outputOf(cfg, home, "install"), "✗ Nothing installed, skills/two is not approved\n\n  Fetched acme first, as dotcrate.lock has it\n\n→ dotcrate review\n")
 }

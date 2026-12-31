@@ -312,13 +312,13 @@ func (w importWords) remarks(p app.ImportPreview, dest string) []text {
 		}
 	}
 	if n := len(apart); n > 0 {
-		out = append(out, dim("  install.yml does not select it for "+list(apart)+", which "+agree(n, "stays", "stay")+" as "+agree(n, "it is", "they are")+"."))
+		out = append(out, dim("  install.yml does not select it for "+list(apart)+", which "+agree(n, "stays", "stay")+" as "+agree(n, "it is", "they are")))
 	}
 	if !p.InConfig {
-		out = append(out, dim("  It is your own then: DotCrate asks for no review of it and never updates it."),
+		out = append(out, dim("  It is your own then: DotCrate asks for no review of it and never updates it"),
 			dim("  An import refuses a file named like a credential, but does not look for secrets inside. Read it before you share your config."),
-			dim("  To undo the import, delete "+dest+"."))
+			dim("  To undo the import, delete "+dest))
 	}
 	return append(out, dim("  To undo an install of it, save a copy, delete it from the config and install again. Replaced files are in ~/.dotcrate/backups."),
-		dim("  What install manages, dotcrate uninstall removes."))
+		dim("  What install manages, dotcrate uninstall removes"))
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -32,7 +33,11 @@ func reviewCommand(key string, interactive, verbose bool) command {
 		if err != nil {
 			return screen{}, err
 		}
-		return reviewRun(s, key, os.Stdin, printer{os.Stdout, takesColor(os.Stdout)}, interactive, verbose)
+		out, err := reviewRun(s, key, os.Stdin, printer{os.Stdout, takesColor(os.Stdout)}, interactive, verbose)
+		if err != nil && !errors.Is(err, errReported) && !errors.As(err, new(failure)) {
+			err = refusePlan(cfg, home, "Nothing reviewed, ", err, verbose)
+		}
+		return out, err
 	}
 }
 
@@ -61,23 +66,24 @@ func (p printer) lines(ls []text) error {
 }
 
 func reviewRun(s *app.Session, key string, in io.Reader, out printer, interactive, verbose bool) (screen, error) {
-	views, names, unselected, err := vetViews(s, key)
-	if err != nil && len(notFetched(s)) > 0 { // it can be in there
-		notYet := screen{head: nothingToReview(s, stopped), next: []hint{fetchFirstHint}}
-		return screen{}, failure{notYet, err}
+	views, err := vetViews(s, key)
+	if len(views) == 0 && !errors.Is(err, errOwn) {
+		if missing := toFetch(s); len(missing) > 0 { // it can be in there
+			return notYet(missing, err)
+		}
 	}
 	if err != nil {
 		return screen{}, err
 	}
 	if len(views) == 0 {
-		return screen{head: nothingToReview(s, attention)}, nil
+		return screen{head: nothingToReview(s)}, nil
 	}
 	answers := bufio.NewReader(in)
-	end := reviewEnd{shown: len(views), interactive: interactive, unselected: unselected}
+	end := reviewEnd{shown: len(views), interactive: interactive}
 	over := false // what comes after the end of the input is only counted
 	for i, v := range views {
 		if over {
-			end.unasked(names[i], v)
+			end.unasked(v)
 			continue
 		}
 		if i > 0 {
@@ -85,19 +91,19 @@ func reviewRun(s *app.Session, key string, in io.Reader, out printer, interactiv
 				return screen{}, err
 			}
 		}
-		if err := out.lines(vetScreen(names[i], v, verbose).lines()); err != nil {
+		if err := out.lines(vetScreen(v.name, v.VetView, verbose).lines()); err != nil {
 			return screen{}, err
 		}
 		if v.Approved || v.Refused != "" || !interactive {
-			end.unasked(names[i], v)
+			end.unasked(v)
 			continue
 		}
-		yes, ended, err := ask(names[i], answers, out)
+		yes, ended, err := ask(v.name, answers, out)
 		if err != nil {
 			return screen{}, err
 		}
 		if over = ended; !yes {
-			end.left++
+			end.left = append(end.left, v)
 			continue
 		}
 		if err := s.Approve(v.ID); err != nil {
@@ -108,7 +114,7 @@ func reviewRun(s *app.Session, key string, in io.Reader, out printer, interactiv
 	if err := out.print("\n"); err != nil {
 		return screen{}, err
 	}
-	if end.left+len(end.refused) > 0 {
+	if len(end.left)+len(end.refused) > 0 {
 		return end.unfinished(), errReported
 	}
 	return end.finished(s), nil
@@ -127,22 +133,40 @@ func ask(name string, answers *bufio.Reader, out printer) (yes, ended bool, err 
 	return a == "y" || a == "yes", false, nil
 }
 
+// toReview is a component that a review shows.
+type toReview struct {
+	app.VetView
+	name     string // as the other commands name it: its type and installed name
+	selected bool   // by a runtime, so that install waits for it
+}
+
+// selected names those of list that install waits for.
+func selected(list []toReview) []string {
+	var out []string
+	for _, v := range list {
+		if v.selected {
+			out = append(out, v.name)
+		}
+	}
+	return out
+}
+
 // reviewEnd is how a review went.
 type reviewEnd struct {
-	shown, approved, left int
-	refused               []string // what can never be approved
-	unselected            string   // the component asked for, when no runtime selects it
-	interactive           bool
+	shown, approved int
+	left            []toReview // what nobody approved
+	refused         []toReview // what can never be approved
+	interactive     bool
 }
 
 // unasked counts a component that nobody was asked about.
-func (r *reviewEnd) unasked(name string, v app.VetView) {
+func (r *reviewEnd) unasked(v toReview) {
 	switch {
 	case v.Approved:
 	case v.Refused != "":
-		r.refused = append(r.refused, name)
+		r.refused = append(r.refused, v)
 	default:
-		r.left++
+		r.left = append(r.left, v)
 	}
 }
 
@@ -150,13 +174,14 @@ func (r *reviewEnd) unasked(name string, v app.VetView) {
 // that, unless no runtime selects it. Another review does not help with a
 // component that can never be approved.
 func (r reviewEnd) unfinished() screen {
-	n := len(r.refused)
+	refused := selected(r.refused)
+	n := len(refused)
 	wayOut := ", leave " + agree(n, "it", "them") + " out in install.yml or fix " + agree(n, "it", "them") + " in " + agree(n, "its", "their") + " source"
-	if r.left == 0 {
-		if r.unselected != "" {
-			return screen{head: answer(attention, "No runtime selects it, so that stops no install")}
+	if len(r.left) == 0 {
+		if n == 0 {
+			return screen{head: answer(attention, "No runtime selects "+agree(len(r.refused), "it", "them")+", so that stops no install")}
 		}
-		which := some(r.refused, "component")
+		which := some(refused, "component")
 		if r.shown == 1 {
 			which = "it"
 		}
@@ -169,23 +194,33 @@ func (r reviewEnd) unfinished() screen {
 		}
 		return s
 	}
-	words, again := plural(r.left, "component")+" not approved", "dotcrate review"
-	switch {
-	case !r.interactive:
-		words = plural(r.left, "component") + " to approve, which takes a terminal and your yes"
-	case r.approved > 0:
-		words = fmt.Sprintf("Approved %s, %d %s left and install refuses %s", plural(r.approved, "component"), r.left, agree(r.left, "is", "are"), agree(r.left, "it", "them"))
-	case r.unselected == "":
-		words += ", install refuses " + agree(r.left, "it", "them")
+	s := screen{head: answer(attention, r.whatIsLeft()), next: []hint{{"dotcrate review", ""}}}
+	if len(selected(r.left)) == 0 { // a review of everything passes over it
+		s.next[0].command += " " + word(r.left[0].name, "<component>")
 	}
-	if r.unselected != "" { // a review of everything passes over it
-		again += " " + word(r.unselected, "<component>")
-	}
-	s := screen{head: answer(attention, words), next: []hint{{again, ""}}}
 	if n > 0 {
-		s.add("  " + mark(stopped) + " " + plain(some(r.refused, "component")+" cannot be approved"+wayOut))
+		s.add("  " + mark(stopped) + " " + plain(some(refused, "component")+" cannot be approved"+wayOut))
 	}
 	return s
+}
+
+func (r reviewEnd) whatIsLeft() string {
+	n := len(r.left)
+	if !r.interactive {
+		return plural(n, "component") + " to approve, which takes a terminal and your yes"
+	}
+	words, and := plural(n, "component")+" not approved", ", "
+	if r.approved > 0 {
+		words, and = fmt.Sprintf("Approved %s, %d %s left", plural(r.approved, "component"), n, agree(n, "is", "are")), " and "
+	}
+	switch waits := selected(r.left); len(waits) {
+	case 0:
+		return words
+	case n:
+		return words + and + "install refuses " + agree(n, "it", "them")
+	default:
+		return words + and + "install refuses " + some(waits, "component")
+	}
 }
 
 // finished says what waits for a review after one that left nothing.
@@ -205,11 +240,24 @@ func (r reviewEnd) finished(s *app.Session) screen {
 	return screen{head: answer(fine, "Approved, nothing left to review")}
 }
 
-// nothingToReview says why. early marks that it is too early for a review.
-func nothingToReview(s *app.Session, early string) text {
-	if missing := notFetched(s); len(missing) > 0 {
-		return answer(early, "Nothing to review yet, "+some(missing, "source")+" "+agree(len(missing), "is", "are")+" not fetched")
+// notYet says that it is too early for a review, and fails when err does.
+func notYet(missing []string, err error) (screen, error) {
+	n := len(missing)
+	m := attention
+	if err != nil {
+		m = stopped
 	}
+	s := screen{
+		head: answer(m, "Nothing to review yet, "+some(missing, "source")+" "+agree(n, "is", "are")+" not fetched"),
+		next: []hint{{"dotcrate install", "fetches " + agree(n, "it", "them")}},
+	}
+	if err != nil {
+		return screen{}, failure{s, err}
+	}
+	return s, nil
+}
+
+func nothingToReview(s *app.Session) text {
 	n := 0
 	for _, c := range s.Components() {
 		if c.Vendored && c.Selected {
@@ -225,23 +273,22 @@ func nothingToReview(s *app.Session, early string) text {
 	return answer(fine, "Nothing to review, all "+plural(n, "borrowed component")+" are approved")
 }
 
-// vetViews finds what to review, and how the other commands name it: by its
-// type and installed name. key can be that name, or origin/name. unselected
-// is the name of the one that key asks for, when no runtime selects it.
-func vetViews(s *app.Session, key string) (views []app.VetView, names []string, unselected string, err error) {
-	installed, asked := map[string]string{}, key
+// errOwn: a review is about what is borrowed.
+var errOwn = errors.New("not vendored")
+
+// vetViews finds what to review. key is the type and installed name of a
+// component, or origin/name, which a skill and an agent definition can share.
+func vetViews(s *app.Session, key string) ([]toReview, error) {
+	known, asked := map[string]toReview{}, key
 	var typ app.ComponentType
 	found, own := key == "", false
 	for _, c := range s.Components() {
 		name := string(c.Type) + "/" + c.Installed
-		installed[string(c.Type)+"/"+c.Origin+"/"+c.Name] = name
+		known[string(c.Type)+"/"+c.Origin+"/"+c.Name] = toReview{name: name, selected: c.Selected}
 		if !found && (key == c.Origin+"/"+c.Name || key == name) {
 			found, own = true, !c.Vendored
 			if key == name {
 				typ = c.Type
-			}
-			if !c.Selected {
-				unselected = name
 			}
 			key = c.Origin + "/" + c.Name
 		}
@@ -249,18 +296,20 @@ func vetViews(s *app.Session, key string) (views []app.VetView, names []string, 
 	switch {
 	case !found:
 		err := fmt.Errorf("no component %s", key)
-		return nil, nil, "", failure{screen{head: answer(stopped, "Your config has no component "+key), next: []hint{{"dotcrate review", "shows what waits for you"}}}, err}
+		return nil, failure{screen{head: answer(stopped, "Your config has no component "+key), next: []hint{{"dotcrate review", "shows what waits for you"}}}, err}
 	case own:
-		return nil, nil, "", failure{screen{head: answer(stopped, asked+" is your own, only what you borrowed is reviewed")}, fmt.Errorf("%s is not vendored", key)}
+		return nil, failure{screen{head: answer(stopped, asked+" is your own, only what you borrowed is reviewed")}, fmt.Errorf("%s is %w", key, errOwn)}
 	}
 	all, err := s.Vet(key)
+	var out []toReview
 	for _, v := range all {
 		if typ == "" || v.Type == typ {
-			views = append(views, v)
-			names = append(names, installed[string(v.Type)+"/"+v.Key])
+			r := known[string(v.Type)+"/"+v.Key]
+			r.VetView = v
+			out = append(out, r)
 		}
 	}
-	return views, names, unselected, err
+	return out, err
 }
 
 // vetScreen is what the operator reads before an approval: whose the

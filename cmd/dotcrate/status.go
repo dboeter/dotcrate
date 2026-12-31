@@ -45,14 +45,14 @@ func statusCommand(strict, verbose bool) command {
 		}
 		if len(s.Records()) <= 1 && onlyOwn(items) {
 			var out screen
-			if out.head, out.next = nothingYet(); strict {
+			if out.head, out.next = nothingYet(fetchesFirst(s)); strict {
 				return out, errReported
 			}
 			return out, nil
 		}
 		what, n := tally(items)
 		out := screen{head: answer(attention, what+" "+agree(n, "needs", "need")+" attention")}
-		out.list(items, verbose)
+		out.list(items, verbose, "-v")
 		if strict {
 			return out, errReported
 		}
@@ -104,9 +104,7 @@ func drift(home string, verdicts []app.VerdictView, waits map[string]bool) (out,
 		file := verdictFile(home, v, it)
 		if v.Key != "" {
 			if key, any := (fates{file}).row(home, it, driftWords); any {
-				if file.registration = registersHooks(home, v.Destination, v.Key); file.registration {
-					key.registers = &file
-				}
+				key.registers, key.removed = registersHooks(home, v.Destination, v.Key), v.Removed
 				settings = append(settings, key)
 			}
 			continue
@@ -119,19 +117,26 @@ func drift(home string, verdicts []app.VerdictView, waits map[string]bool) (out,
 		waiting[k] = waiting[k] || waits[v.ComponentID]
 		groups[k] = append(groups[k], file)
 	}
-	settings = register(settings, order, groups)
 	out = blocked(home, stops)
+	var later []item // what comes after an approval or a fix
 	for _, k := range order {
 		it, any := groups[k].row(home, at[k], driftWords)
 		switch {
-		case !any || waiting[k] && !it.odd:
+		case !any:
+		case waiting[k] && !it.odd:
+			later = append(later, it)
 		case it.own && !it.odd:
 			own = append(own, it)
 		default:
 			out = append(out, it)
 		}
 	}
-	return append(out, settings...), own
+	for _, it := range settings {
+		if it.follows = it.followsOneOf(out); it.follows || !it.followsOneOf(later) {
+			out = append(out, it)
+		}
+	}
+	return out, own
 }
 
 const ownList = "DotCrate's own list of your skills"
@@ -145,7 +150,9 @@ func verdictAt(home string, v app.VerdictView) item {
 	if v.Key != "" {
 		it.kind, it.name, it.detail = kindSetting, v.Destination+"#"+v.Key, plain(keyName(v.Key))
 	}
-	it.own = v.Owner == "shared"
+	if v.Owner == "shared" {
+		it = ownFile(it)
+	}
 	return it
 }
 
@@ -164,7 +171,7 @@ func verdictFile(home string, v app.VerdictView, at item) file {
 		case v.Moved:
 			f.fate = fateOld
 		case v.Key != "":
-			f.fate, f.says = fateForeign, "another value is there"
+			f.fate, f.says = fateForeign, "another value is there, install replaces it"
 		default:
 			f.fate = fateForeign
 		}
@@ -180,7 +187,7 @@ func verdictFile(home string, v app.VerdictView, at item) file {
 // driftWords words a fate for who looks at what is installed.
 func driftWords(f fate) string {
 	return map[fate]string{
-		fateMissing: "missing", fateOld: "out of date", fateEdited: "edited there", fateForeign: "another file is there",
+		fateMissing: "missing", fateOld: "out of date", fateEdited: "edited there, install replaces your edit", fateForeign: "another file is there, install replaces it",
 		fateDropped: "no longer selected", fateKept: "stays because you edited it", fateOther: "stays, something else is in its place",
 		fateReplaced: "edited there, and a file with another name replaces it",
 	}[f]
@@ -201,11 +208,14 @@ func cleanScreen(home string, s *app.Session, verbose bool) screen {
 	}
 	var out screen
 	if len(all) == 0 {
-		out.head, out.next = nothingYet()
+		out.head, out.next = nothingYet(fetchesFirst(s))
 		return out
 	}
 	what, _ := tally(componentsFirst(all))
 	out.head = answer(fine, what+" installed, nothing to do")
+	if len(fetchesFirst(s)) > 0 { // that is next, and can bring more
+		out.head = answer(fine, what+" installed")
+	}
 	var rows []row
 	size := func(rt string) int { return len(merged(byRuntime[rt])) }
 	for _, rt := range slices.SortedFunc(maps.Keys(byRuntime), func(a, b string) int {

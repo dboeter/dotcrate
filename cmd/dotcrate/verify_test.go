@@ -194,6 +194,42 @@ func TestUninstallThatLeavesAPartDoesNotCountIt(t *testing.T) {
 `)
 }
 
+// Without its own record DotCrate is not done, but each file is as it must be.
+func TestAStopAtTheRecordDidTheRest(t *testing.T) {
+	setup := func(t *testing.T) (cfg plan.Config, home string) {
+		cfg, home = minimalRepo(t)
+		for _, name := range []string{"one", "two"} {
+			write(t, filepath.Join(cfg.RepoRoot, "skills", name, "SKILL.md"), skillText(name))
+		}
+		write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills: all\n")
+		mustDo(t, cfg, home, "install")
+		write(t, filepath.Join(home, ".dotcrate", "backups", "earlier"), "")
+		return cfg, home
+	}
+	cfg, home := setup(t)
+	write(t, filepath.Join(cfg.RepoRoot, "skills", "one", "SKILL.md"), skillText("one")+"more\n")
+	noWrite(t, filepath.Join(home, ".dotcrate"))
+	mustSay(t, "install", outputOf(cfg, home, "install"), `✗ Install stopped halfway, 1 component changed
+
+  ✗ cannot save what DotCrate manages now: write ~/.dotcrate/state.json: permission denied
+
+  ~ skills/one   claude
+
+→ dotcrate install   does the rest, once that is solved
+`)
+	cfg, home = setup(t)
+	noWrite(t, filepath.Join(home, ".dotcrate"))
+	mustSay(t, "uninstall", outputOf(cfg, home, "uninstall"), `✗ Uninstall stopped halfway, 2 components removed
+
+  ✗ remove ~/.dotcrate/skill-index.txt: permission denied
+
+  - skills/one   claude
+  - skills/two   claude
+
+→ dotcrate uninstall   does the rest, once that is solved
+`)
+}
+
 // What stands in the way of an uninstall is worded as for an install.
 func TestUninstallNamesWhatIsInTheWay(t *testing.T) {
 	cfg, home := minimalRepo(t)

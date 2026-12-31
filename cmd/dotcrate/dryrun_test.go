@@ -68,6 +68,24 @@ func TestDryRunShowsOwnedSettingsChanges(t *testing.T) {
 `)
 }
 
+// An object that install made goes with the last key that was in it, so -v
+// names it at that key.
+func TestAnEmptiedObjectIsNamedAtItsKey(t *testing.T) {
+	cfg, home := settingsConfig(t, `{"one": {"a": 1}, "two": {"b": 2}}`)
+	mustDo(t, cfg, home, "install")
+	write(t, filepath.Join(cfg.RepoRoot, "settings", "claude.json"), `{"three": 3}`)
+	mustHave(t, "the dry run", mustDo(t, cfg, home, "install", "--dry-run", "-v"), `
+  - settings.json   claude   one.a: 1
+      - ~/.claude/settings.json#/one/a
+      - ~/.claude/settings.json#/one
+  + settings.json   claude   three: 3
+      + ~/.claude/settings.json#/three
+  - settings.json   claude   two.b: 2
+      - ~/.claude/settings.json#/two/b
+      - ~/.claude/settings.json#/two
+`)
+}
+
 // The dry run lists each thing that install changes and no other, and says
 // what it puts out of the way of the user's. Install then says the same.
 func TestDryRunListsOnlyWhatInstallChanges(t *testing.T) {
@@ -206,7 +224,7 @@ func TestDryRunNamesLinksAndRetiredFiles(t *testing.T) {
   ! skills/dropped                      claude        stays, something else is in its place
   + dotcrate.md                         antigravity
   - ~/.gemini/config/rules/earlier.md                 a file with another name replaces it, your edit is backed up
-  ~ ~/.dotcrate/skill-index.txt                       replaces your edit, after a backup
+  ~ skill-index.txt                                   replaces your edit, after a backup
 
 → dotcrate install
 `)
@@ -216,7 +234,7 @@ func TestDryRunNamesLinksAndRetiredFiles(t *testing.T) {
   ! skills/dropped                      claude        left there, something else is in its place
   + dotcrate.md                         antigravity
   - ~/.gemini/config/rules/earlier.md                 a file with another name replaced it, your edit is in ~/.dotcrate/backups
-  ~ ~/.dotcrate/skill-index.txt                       your edit is in ~/.dotcrate/backups
+  ~ skill-index.txt                                   your edit is in ~/.dotcrate/backups
 `)
 }
 

@@ -431,7 +431,7 @@ func (w importWords) borrowable(l app.ImportListing, theirs []app.ImportComponen
 				out = append(out, "      "+m)
 			}
 		}
-		out = append(out, dim("  Then run dotcrate import again, it says how to take "+them+" out of npx skills."),
+		out = append(out, dim("  Then run dotcrate import again, it says how to take "+them+" out of npx skills"),
 			dim("  Does a repository no longer have one? Leave it out, and import your copy: dotcrate import skills/<name>"))
 	}
 	return out
@@ -471,7 +471,7 @@ func (w importWords) handover(l app.ImportListing) [][]text {
 		for _, m := range l.Waits { // the next step is the command of the first
 			first = append(first, "    "+plain(waitWords(m)))
 		}
-		return [][]text{append(first, dim("  Then run dotcrate import again, it names the command."))}
+		return [][]text{append(first, dim("  Then run dotcrate import again, it names the command"))}
 	}
 	note(attention, "npx skills takes "+them+" away from every runtime, also from those that DotCrate does not know, such as Cursor")
 	if len(l.NpxUnread) > 0 {

@@ -109,7 +109,7 @@ func TestFacadeAgreesWithCLI(t *testing.T) {
 	}
 	mustSay(t, "status", mustDo(t, cliCfg, cliHome, "status", "-v"), `! 1 component needs attention
 
-  ~ agents/aide   claude   edited there
+  ~ agents/aide   claude   edited there, install replaces your edit
       ~ ~/.claude/agents/aide.md
 
 → dotcrate install

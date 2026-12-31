@@ -104,29 +104,3 @@ func lies(fs fates, it item, any bool, verb string) []string {
 	wrong(!whole && stops != of(fateKept, fateOther, fateGone) || whole && stops != 1, "what DotCrate stops to manage")
 	return out
 }
-
-// The key that registers a hook is no file of it: several hooks can share it.
-func TestARegistrationDoesNotSpeakForTheHook(t *testing.T) {
-	at := item{kind: kindHook, name: "g", where: "claude"}
-	part := func(name string, f fate) file { return file{path: name, name: name, fate: f} }
-	key := func(f fate) file {
-		return file{path: "settings.json#/hooks/Stop", name: "settings.json", fate: f, registration: true}
-	}
-	for _, c := range []struct {
-		files fates
-		want  string
-	}{
-		{fates{part("HOOK.md", fateMissing), key(fateMissing)}, "+ "},
-		{fates{part("HOOK.md", fateMissing), key(fateOld)}, "+ "},
-		{fates{part("HOOK.md", fateDropped), key(fateOld)}, "- "},
-		{fates{part("HOOK.md", fateDropped), key(fateDropped)}, "- "},
-		{fates{part("HOOK.md", fateEqual), key(fateEqual)}, "= "},
-		{fates{part("HOOK.md", fateEqual), part("g.sh", fateEqual), key(fateMissing)}, "~ HOOK.md and g.sh are equal already"},
-		{fates{part("HOOK.md", fateKept), key(fateOld)}, "- left there, you edited it"},
-	} {
-		it, _ := c.files.row("", at, changes{ran: true}.say)
-		if got := it.mark + " " + ansi.Strip(string(it.why)); got != c.want {
-			t.Errorf("%+v: %q, want %q", c.files, got, c.want)
-		}
-	}
-}

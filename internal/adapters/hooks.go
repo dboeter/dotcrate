@@ -137,8 +137,8 @@ func hookFragment(cfg plan.Config, f hookFormat, hooksDir string) ([]byte, error
 	byName := map[string]hookComponent{}
 	for _, c := range selected {
 		if c.Installed != c.Name {
-			return nil, fmt.Errorf("hook %s cannot be renamed (an override renames %s to %s; an override key renames every component type sharing its origin/name): a library's sibling path names its directory; remove the override",
-				c.Name, c.Key(), c.Installed)
+			return nil, components.OverrideError{Err: fmt.Errorf("hook %s cannot be renamed (an override renames %s to %s; an override key renames every component type sharing its origin/name): a library's sibling path names its directory; remove the override",
+				c.Name, c.Key(), c.Installed)}
 		}
 		h, err := parseHook(c)
 		if err != nil {
