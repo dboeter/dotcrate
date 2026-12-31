@@ -33,6 +33,9 @@ func TestAFailedDownloadSaysWhy(t *testing.T) {
 			t.Errorf("-v shows a password:\n%s", all)
 		}
 	}
+	own := &fetch.SyncError{Err: errors.New("exit status 1"), Output: []byte(config + "vendir: Error: Invalid symlink found to outside parent directory: \"/etc/hostname\"\n")}
+	mustSay(t, "vendir's own error, which names no source", seen(explain("", downloadFailed("", own, false))),
+		"✗ The download failed\n\n  | Invalid symlink found to outside parent directory: \"/etc/hostname\"\n\n  -v shows all that vendir printed\n")
 	if err := errors.New("lock held"); downloadFailed("", err, false) != err {
 		t.Error("another error lost its words")
 	}

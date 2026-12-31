@@ -64,6 +64,10 @@ func downloadFailed(home string, err error, verbose bool) error {
 		if i > 0 {
 			r.what = ""
 		}
+		if source == "" {
+			s.add("  | " + r.where)
+			continue
+		}
 		rows = append(rows, r)
 	}
 	s.add(table(rows, false)...)
