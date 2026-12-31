@@ -11,8 +11,7 @@ on:
       - .github/workflows/release.yml
       - release/**
       - cmd/**
-      - internal/version/**
-      - internal/ui/**
+      - internal/**
       - web/**
       - go.mod
       - go.sum
