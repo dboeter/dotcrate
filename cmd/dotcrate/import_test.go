@@ -1,13 +1,13 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 
-	"github.com/dboeter/dotcrate/internal/core"
 	"github.com/dboeter/dotcrate/internal/plan"
 )
 
@@ -27,9 +27,10 @@ func TestParseImport(t *testing.T) {
 		{"--from claude", importArgs{}, "need a component"},
 		{"--apply 12", importArgs{}, "need a component"},
 		{"skills/a --apply=", importArgs{}, "--apply needs a value"},
-		{"skills/a --all", importArgs{}, "not defined"},
+		{"skills/a --all", importArgs{}, "--all is not a flag of dotcrate import"},
+		{"skills/a -v", importArgs{typ: "skills", name: "a", verbose: true}, ""},
 	} {
-		got, err := parseImport(strings.Fields(c.args))
+		got, err := readImportArgs(strings.Fields(c.args))
 		if c.err != "" {
 			if err == nil || !strings.Contains(err.Error(), c.err) {
 				t.Errorf("%q: %v, want %q", c.args, err, c.err)
@@ -57,49 +58,66 @@ func importHome(t *testing.T) (cfg plan.Config, home string) {
 
 func importOutput(t *testing.T, cfg plan.Config, home, args string) (string, error) {
 	t.Helper()
-	a, err := parseImport(strings.Fields(args))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return stdoutOf(t, func() error { return importCommand(a)(cfg, home) })
+	return do(cfg, home, append([]string{"import"}, strings.Fields(args)...)...)
 }
 
-var applyLine = regexp.MustCompile(`(?m)^Import exactly this with: dotcrate (import .*--apply [0-9a-f]{16})$`)
+// applyLine is the command that a preview ends in.
+var applyLine = regexp.MustCompile(`(?m)^→ dotcrate import (.*--apply [0-9a-f]{16})$`)
+
+// anyway is what to add to a preview that names something to fix first.
+var anyway = regexp.MustCompile(`(?m)^  To import it anyway, add (--apply [0-9a-f]{16})$`)
+
+// previewOf is a preview with ID in place of its ID, which holds the paths
+// of a temporary home.
+func previewOf(t *testing.T, cfg plan.Config, home, args string) string {
+	t.Helper()
+	out, err := importOutput(t, cfg, home, args)
+	if err != nil {
+		t.Fatalf("dotcrate import %s: %v\n%s", args, err, out)
+	}
+	return regexp.MustCompile(`--apply [0-9a-f]{16}\b`).ReplaceAllString(out, "--apply ID")
+}
 
 // The listing and the preview of one item write nothing, and the preview
 // names the files, the paths that install takes, what stays, the way back
 // and the one command that goes on.
 func TestImportListsAndPreviewsWithoutWriting(t *testing.T) {
 	cfg, home := importHome(t)
-	out, err := importOutput(t, cfg, home, "")
-	if err != nil || !strings.Contains(out, "skills/tidy\n  claude      content 1") {
-		t.Errorf("listing = %v\n%s", err, out)
-	}
-	out, err = importOutput(t, cfg, home, "skills/tidy")
-	if err != nil {
-		t.Fatal(err)
-	}
-	source := filepath.Join(home, ".claude", "skills", "tidy")
-	dest := filepath.Join(cfg.RepoRoot, "skills", "tidy")
-	for _, want := range []string{
-		"PREVIEW: import skills/tidy from claude. Nothing has been written.",
-		"copy " + filepath.Join(source, "SKILL.md") + " -> " + filepath.Join(dest, "SKILL.md"),
-		"copy " + filepath.Join(source, "ref", "form.md") + " -> " + filepath.Join(dest, "ref", "form.md"),
-		source + ": taken over",
-		filepath.Join(home, ".codex", "skills", "tidy") + ": created",
-		"antigravity, freehand, opencode, pi: install.yml does not select it there",
-		"before an install: delete " + dest,
-	} {
-		if !strings.Contains(out, want) {
-			t.Errorf("the preview lacks %q:\n%s", want, out)
-		}
-	}
-	if strings.Contains(out, "SECRET-LOOKING") {
+	mustSay(t, "the listing", mustDo(t, cfg, home, "import"), `1 component to import
+
+    skills/tidy   claude
+
+→ dotcrate import skills/tidy   preview one
+`)
+	mustSay(t, "the preview", previewOf(t, cfg, home, "skills/tidy"), `Preview of skills/tidy from claude, nothing is written yet
+
+  import    copies 2 files to ~/config/skills/tidy
+  install   then manages the equal copies in claude
+            then puts it in codex
+
+→ dotcrate import skills/tidy --from claude --apply ID
+`)
+	if out := previewOf(t, cfg, home, "skills/tidy -v"); strings.Contains(out, "SECRET-LOOKING") {
 		t.Errorf("the preview prints file content:\n%s", out)
 	}
-	if !applyLine.MatchString(out) {
-		t.Errorf("the preview does not end in the command that applies it:\n%s", out)
-	}
+	mustSay(t, "the preview -v", previewOf(t, cfg, home, "skills/tidy -v"), `Preview of skills/tidy from claude, nothing is written yet
+
+  import    copies 2 files to ~/config/skills/tidy
+      ~/.claude/skills/tidy/SKILL.md   45 bytes
+      ~/.claude/skills/tidy/ref/form.md   20 bytes
+  install   then manages the equal copies in claude
+            then puts it in codex
+
+  Whose it is now: the user or another tool, DotCrate has no record of placing it
+  install.yml does not select it for antigravity, freehand, opencode and pi, which stay as they are.
+  It is your own then: DotCrate asks for no review of it and never updates it.
+  An import refuses a file named like a credential, but does not look for secrets inside. Read it before you share your config.
+  To undo the import, delete ~/config/skills/tidy.
+  To undo an install of it, save a copy, delete it from the config and install again. Replaced files are in ~/.dotcrate/backups.
+  What install manages, dotcrate uninstall removes.
+
+→ dotcrate import skills/tidy --from claude --apply ID
+`)
 	for _, p := range []string{filepath.Join(cfg.RepoRoot, "skills"), filepath.Join(home, ".codex"), filepath.Join(home, ".dotcrate", "state.json")} {
 		if exists(p) {
 			t.Errorf("a preview created %s", p)
@@ -119,40 +137,166 @@ func TestImportAppliesThePreviewItPrinted(t *testing.T) {
 		if err != nil || m == nil {
 			t.Fatalf("preview = %v\n%s", err, out)
 		}
-		return strings.TrimPrefix(m[1], "import ")
+		return m[1]
 	}
 
 	stale := command()
 	write(t, filepath.Join(source, "ref", "form.md"), "another text\n")
-	if _, err := importOutput(t, cfg, home, stale); err == nil || !strings.Contains(err.Error(), "Run dotcrate import skills/tidy --from claude again") {
-		t.Errorf("a stale preview: %v", err)
+	out, err := importOutput(t, cfg, home, stale)
+	if err == nil {
+		t.Error("a stale preview succeeded")
 	}
+	mustSay(t, "a stale preview", out, "✗ Nothing imported, something changed since the preview\n→ dotcrate import skills/tidy --from claude   shows it again\n")
 	if exists(dest) {
 		t.Fatal("a stale preview was imported")
 	}
 
 	apply := command()
-	out, err := importOutput(t, cfg, home, apply)
-	if err != nil || !strings.Contains(out, "imported skills/tidy: copied 2 files to "+dest) || !strings.Contains(out, "nothing was installed") {
+	if out, err = importOutput(t, cfg, home, apply); err != nil {
 		t.Fatalf("import = %v\n%s", err, out)
+	}
+	mustSay(t, "the import", out, "✓ Imported skills/tidy, 2 files\n→ dotcrate install --dry-run   what an install does with it\n")
+	if !exists(filepath.Join(dest, "ref", "form.md")) {
+		t.Error("the import did not copy both files")
 	}
 	if exists(filepath.Join(home, ".codex")) {
 		t.Error("the import installed")
 	}
-	if out, err = importOutput(t, cfg, home, apply); err != nil || !strings.Contains(out, "already has skills/tidy") {
-		t.Errorf("a repeated import = %v\n%s", err, out)
+	if out, err = importOutput(t, cfg, home, apply); err != nil {
+		t.Errorf("a repeated import = %v", err)
 	}
-	if err := runInstall(cfg, home); err != nil {
+	mustSay(t, "a repeated import", out, "✓ Your config has skills/tidy already, nothing copied\n→ dotcrate install\n")
+	if _, err := do(cfg, home, "install"); err != nil {
 		t.Fatal(err)
 	}
 	if read(t, filepath.Join(home, ".codex", "skills", "tidy", "ref", "form.md")) != "another text\n" {
 		t.Error("install did not place the import")
 	}
-	if err := runUninstall(cfg, home); err != nil {
+	if _, err := do(cfg, home, "uninstall"); err != nil {
 		t.Fatal(err)
 	}
 	if exists(source) || !exists(dest) {
 		t.Error("uninstall must remove what install took over and keep the config's copy")
+	}
+}
+
+// Copies that differ are a choice, and each has its command.
+func TestImportAsksWhichCopyToTake(t *testing.T) {
+	cfg, home := importHome(t)
+	write(t, filepath.Join(home, ".codex", "skills", "tidy", "SKILL.md"), "---\nname: tidy\ndescription: Another one.\n---\n")
+	mustSay(t, "the listing", mustDo(t, cfg, home, "import"), `1 component to import
+
+  ! skills/tidy   claude ≠ codex   pick with --from
+
+→ dotcrate import skills/tidy --from claude   preview one
+`)
+	out, err := importOutput(t, cfg, home, "skills/tidy")
+	if err == nil {
+		t.Error("an import took one of two different copies")
+	}
+	mustSay(t, "the refusal", out, `✗ skills/tidy is not the same everywhere, pick one
+
+  claude
+  codex    SKILL.md differs, ref/form.md is missing here
+
+→ dotcrate import skills/tidy --from claude
+→ dotcrate import skills/tidy --from codex
+`)
+	mustSay(t, "the preview of one", previewOf(t, cfg, home, "skills/tidy --from claude"), `Preview of skills/tidy from claude, nothing is written yet
+
+  import    copies 2 files to ~/config/skills/tidy
+  install   then manages the equal copies in claude
+            then replaces SKILL.md in codex, after a backup
+            then adds ref/form.md to codex
+
+→ dotcrate import skills/tidy --from claude --apply ID
+`)
+}
+
+// A copy that DotCrate cannot compare is a choice too: the listing asks for
+// it, and names the copy that an import can take.
+func TestImportAsksWhenACopyCannotBeCompared(t *testing.T) {
+	cfg, home := importHome(t)
+	if err := os.MkdirAll(filepath.Join(home, ".codex", "skills"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link(t, filepath.Join(home, "theirs"), filepath.Join(home, ".codex", "skills", "tidy"))
+	mustSay(t, "the listing", mustDo(t, cfg, home, "import"), `1 component to import
+
+  ! skills/tidy   claude ≠ codex   pick with --from
+
+→ dotcrate import skills/tidy --from claude   preview one
+`)
+	out, err := importOutput(t, cfg, home, "skills/tidy")
+	if err == nil {
+		t.Error("an import took a copy while another could not be compared")
+	}
+	mustSay(t, "the refusal", out, `✗ Not every copy of skills/tidy can be compared, pick one
+
+  claude
+  codex    a link to ~/theirs
+
+→ dotcrate import skills/tidy --from claude
+`)
+}
+
+// A runtime's own form of an agent definition cannot be imported. The choice
+// and the preview both name the keys that an install takes from it.
+func TestImportNamesTheKeysThatARuntimeLoses(t *testing.T) {
+	cfg, home := importHome(t)
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    agents: all\n  codex:\n    agents: all\n")
+	write(t, filepath.Join(home, ".claude", "agents", "helper.md"), "---\nname: helper\ndescription: Helps.\n---\nHelp.\n")
+	write(t, filepath.Join(home, ".codex", "agents", "helper.toml"), "name = \"helper\"\ndescription = \"Helps.\"\nmodel = \"o9\"\ndeveloper_instructions = \"\"\"\nHelp.\n\"\"\"\n")
+	out, err := importOutput(t, cfg, home, "agents/helper")
+	if err == nil {
+		t.Error("an import took a copy while another is not the same")
+	}
+	mustSay(t, "the refusal", out, `✗ agents/helper is not the same everywhere, pick one
+
+  claude
+  codex    in its own form, which would lose model
+
+→ dotcrate import agents/helper --from claude
+`)
+	mustSay(t, "the preview", previewOf(t, cfg, home, "agents/helper --from claude"), `Preview of agents/helper from claude, nothing is written yet
+
+  import    copies 1 file to ~/config/agents/helper.md
+  install   then manages the equal copies in claude
+            then replaces helper.toml in codex, after a backup: its own form loses model
+
+→ dotcrate import agents/helper --from claude --apply ID
+`)
+}
+
+// A file that takes the place of a link says so, since what the link leads
+// to stays and is no longer read.
+func TestImportPreviewNamesALinkThatAFileReplaces(t *testing.T) {
+	cfg, home := importHome(t)
+	theirs := filepath.Join(home, "theirs.md")
+	write(t, theirs, "---\nname: tidy\ndescription: Another one.\n---\n")
+	at := filepath.Join(home, ".codex", "skills", "tidy", "SKILL.md")
+	if err := os.MkdirAll(filepath.Dir(at), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link(t, theirs, at)
+	mustHave(t, "the preview", previewOf(t, cfg, home, "skills/tidy --from claude"),
+		"\n            then replaces SKILL.md in codex, after a backup: a link to ~/theirs.md, which stays as it is\n")
+}
+
+// A directory name is text of other people too, and never gets into a command
+// when a shell would read more than one plain word.
+func TestImportNamesNoUnsafeComponentInACommand(t *testing.T) {
+	cfg, home := importHome(t)
+	if err := os.Rename(filepath.Join(home, ".claude", "skills", "tidy"), filepath.Join(home, ".claude", "skills", "a;touch pwned")); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"import"}, {"import", "-v"}, {"import", "skills/a;touch pwned"}} {
+		out, _ := do(cfg, home, args...)
+		for _, cmd := range commandLines(out) {
+			if strings.Contains(cmd, "pwned") {
+				t.Errorf("%q shows the command %q", args, cmd)
+			}
+		}
 	}
 }
 
@@ -162,35 +306,46 @@ func TestImportFailsOnACheckError(t *testing.T) {
 	cfg, home := importHome(t)
 	write(t, filepath.Join(home, ".claude", "skills", "tidy", "SKILL.md"), "no frontmatter\n")
 	out, err := importOutput(t, cfg, home, "skills/tidy")
-	m := applyLine.FindStringSubmatch(out)
-	if err != nil || m == nil {
+	if err != nil {
 		t.Fatalf("preview = %v\n%s", err, out)
 	}
-	out, err = importOutput(t, cfg, home, strings.TrimPrefix(m[1], "import "))
-	if err == nil || !strings.Contains(err.Error(), "new error(s)") || !strings.Contains(out, "error|structural|") || !strings.Contains(out, "to undo: delete") {
-		t.Errorf("import = %v\n%s", err, out)
+	mustHave(t, "the preview", out, "✗ skills/tidy would block every install, fix it first\n\n  ✗ ~/.claude/skills/tidy/SKILL.md   ", "\n  install   would then ", "\n  To import it anyway, add --apply ")
+	m := anyway.FindStringSubmatch(out)
+	if m == nil {
+		t.Fatalf("the preview names no way to import it anyway:\n%s", out)
 	}
+	out, err = importOutput(t, cfg, home, "skills/tidy "+m[1])
+	if !errors.Is(err, errReported) {
+		t.Errorf("import = %v", err)
+	}
+	mustHave(t, "the import", out, "✓ Imported skills/tidy, 2 files\n\n  ✗ skills/tidy   SKILL.md   ", " to fix before dotcrate install, or delete ~/config/skills/tidy\n")
 }
 
 // A name with a line break cannot add a line of its own to an error.
 func TestImportErrorStaysOnOneLine(t *testing.T) {
 	cfg, home := importHome(t)
-	err := importCommand(importArgs{typ: "skills", name: "x\nimported skills/x"})(cfg, home)
-	if err == nil || strings.Contains(errorLine(err), "\n") || !strings.Contains(errorLine(err), "imported skills/x") {
-		t.Errorf("err = %q", errorLine(err))
+	out, err := do(cfg, home, "import", "skills/x\nimported skills/x")
+	if err == nil {
+		t.Error("imported what is not there")
 	}
+	mustSay(t, "the refusal", out, `✗ skills/x\nimported skills/x cannot be imported
+
+  no runtime has such a component
+
+→ dotcrate import   lists what can
+`)
 }
 
 // The preview prints what install deletes as deleted, what it takes from
 // another tool as replaced, and what stops it, and never a hook command.
 func TestImportPreviewPrintsTheForecast(t *testing.T) {
 	cfg, home := importHome(t)
-	if err := runInstall(cfg, home); err != nil {
+	if _, err := do(cfg, home, "install"); err != nil {
 		t.Fatal(err)
 	}
 	gone := filepath.Join(home, ".codex", "skills", "gone")
 	write(t, filepath.Join(cfg.RepoRoot, "skills", "gone", "SKILL.md"), "---\nname: gone\ndescription: d\n---\n")
-	if err := runInstall(cfg, home); err != nil || !exists(gone) {
+	if _, err := do(cfg, home, "install"); err != nil || !exists(gone) {
 		t.Fatal(err)
 	}
 	if err := os.RemoveAll(filepath.Join(cfg.RepoRoot, "skills", "gone")); err != nil {
@@ -198,12 +353,10 @@ func TestImportPreviewPrintsTheForecast(t *testing.T) {
 	}
 	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    hooks: all\n  pi:\n    skills: all\n")
 	write(t, filepath.Join(home, ".pi", "agent", "skills", "gone", "SKILL.md"), "---\nname: gone\ndescription: d\n---\n")
-	out, err := importOutput(t, cfg, home, "skills/gone --from pi")
-	if err != nil || !strings.Contains(out, gone+": DELETED (") || !strings.Contains(out, "DELETED, an earlier install placed it: SKILL.md") {
-		t.Errorf("preview = %v\n%s", err, out)
-	}
-	if _, stays, _ := strings.Cut(out, "What stays as it is:"); strings.Contains(stays, gone) {
-		t.Errorf("a path that install deletes is listed as staying:\n%s", out)
+	out := previewOf(t, cfg, home, "skills/gone --from pi")
+	mustHave(t, "the preview", out, "\n            then deletes it from claude and codex, where nothing selects it any more\n")
+	if out := previewOf(t, cfg, home, "skills/gone --from pi -v"); !strings.Contains(out, "does not select it for antigravity, freehand and opencode, which stay as they are.") {
+		t.Errorf("a copy that install deletes is listed as staying:\n%s", out)
 	}
 
 	hook := filepath.Join(home, ".claude", "hooks", "guard")
@@ -211,14 +364,16 @@ func TestImportPreviewPrintsTheForecast(t *testing.T) {
 	write(t, filepath.Join(hook, "g.sh"), "exit 0\n")
 	settings := filepath.Join(home, ".claude", "settings.json")
 	write(t, settings, `{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "tool --token SECRET-VALUE"}]}]}}`)
-	out, err = importOutput(t, cfg, home, "hooks/guard")
-	if err != nil || !strings.Contains(out, settings+": changed") || !strings.Contains(out, "/hooks/Stop REPLACES what the user or another tool registered there") || strings.Contains(out, "SECRET-VALUE") {
-		t.Errorf("preview = %v\n%s", err, out)
+	out = previewOf(t, cfg, home, "hooks/guard -v")
+	mustHave(t, "the preview of a hook", out, "\n            then changes settings.json in claude\n", "              hooks.Stop replaces what the user or another tool registered there")
+	if strings.Contains(out, "SECRET-VALUE") {
+		t.Errorf("the preview shows a hook command:\n%s", out)
 	}
 	write(t, settings, "{SECRET-VALUE")
-	out, err = importOutput(t, cfg, home, "hooks/guard")
-	if err != nil || !strings.Contains(out, "INSTALL REFUSES TO RUN") || !strings.Contains(out, "not valid JSON") || strings.Contains(out, "SECRET-VALUE") {
-		t.Errorf("preview = %v\n%s", err, out)
+	out = previewOf(t, cfg, home, "hooks/guard -v")
+	mustHave(t, "the preview beside a broken settings file", out, "✗ hooks/guard would block every install, fix it first\n\n  ✗ ~/.claude/settings.json   not valid JSON at line 1\n")
+	if strings.Contains(out, "SECRET-VALUE") {
+		t.Errorf("the preview shows what is in the settings file:\n%s", out)
 	}
 }
 
@@ -234,15 +389,16 @@ func TestImportPreviewNamesALinkToNothing(t *testing.T) {
 	if err := os.Symlink(gone, at); err != nil {
 		t.Fatal(err)
 	}
-	out, err := importOutput(t, cfg, home, "skills/tidy --from claude")
-	if err != nil || !strings.Contains(out, "NO BACKUP   "+at+" is a link to "+gone+",") || strings.Contains(out, "added: SKILL.md") {
-		t.Errorf("preview = %v\n%s", err, out)
+	out := previewOf(t, cfg, home, "skills/tidy --from claude")
+	mustHave(t, "the preview", out, "\n            then replaces ~/.codex/skills/tidy/SKILL.md, a link to ~/gone.md which does not exist: no backup, so note where it leads\n")
+	if strings.Contains(out, "adds SKILL.md") {
+		t.Errorf("the preview names the link as an added file too:\n%s", out)
 	}
 }
 
 // A hook that is registered by hand exactly as planned changes hands
-// without a write. The preview and the dry run both say so, and that an
-// uninstall then removes it, without printing the command.
+// without a write. The preview and the dry run both say so, without printing
+// the command, and an uninstall then removes it.
 // matrix: proceed
 func TestAdoptedRegistrationIsNamed(t *testing.T) {
 	cfg, home := importHome(t)
@@ -252,55 +408,49 @@ func TestAdoptedRegistrationIsNamed(t *testing.T) {
 	settings := filepath.Join(home, ".claude", "settings.json")
 	write(t, settings, `{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "echo SECRET-VALUE"}]}]}}`)
 	out, err := importOutput(t, cfg, home, "hooks/guard")
-	if err != nil || !strings.Contains(out, settings+": taken over (") || !strings.Contains(out, "/hooks/Stop keeps its value, which equals the planned one, and becomes DotCrate's: a later dotcrate uninstall removes it") || strings.Contains(out, "SECRET-VALUE") {
-		t.Errorf("preview = %v\n%s", err, out)
+	if err != nil {
+		t.Fatalf("preview = %v\n%s", err, out)
+	}
+	mustHave(t, "the preview", out, "\n            then manages hooks.Stop in settings.json of claude, which is equal already\n")
+	if strings.Contains(out, "SECRET-VALUE") {
+		t.Errorf("the preview shows a hook command:\n%s", out)
 	}
 	m := applyLine.FindStringSubmatch(out)
 	if m == nil {
 		t.Fatal("no command to apply it")
 	}
-	if _, err := importOutput(t, cfg, home, strings.TrimPrefix(m[1], "import ")); err != nil {
+	if _, err := importOutput(t, cfg, home, m[1]); err != nil {
 		t.Fatal(err)
 	}
-	for _, verbose := range []bool{false, true} {
-		out, err = stdoutOf(t, func() error { return dryRunCommand(verbose)(cfg, home) })
-		if err != nil || !strings.Contains(out, "settings "+settings+"\n  = /hooks/Stop taken over as it is") ||
-			!strings.Contains(out, "uninstall then removes them)\n  = "+filepath.Join(hook, "HOOK.md")+"\n") || strings.Contains(out, "  = "+core.StateDir(home)) {
-			t.Errorf("dry run, verbose %v = %v\n%s", verbose, err, out)
-		}
-	}
-	if err := runInstall(cfg, home); err != nil {
-		t.Fatal(err)
-	}
-	if out, err = stdoutOf(t, func() error { return dryRunCommand(false)(cfg, home) }); err != nil || strings.Contains(out, "  = ") {
-		t.Errorf("after the install nothing changes hands: %v\n%s", err, out)
-	}
-	if err := runUninstall(cfg, home); err != nil || strings.Contains(read(t, settings), "SECRET-VALUE") {
+	mustSay(t, "the dry run", mustDo(t, cfg, home, "install", "--dry-run"), `Nothing to write, DotCrate would start managing 1 component
+
+  = hooks/guard   claude   equal already
+
+→ dotcrate install
+`)
+	mustHave(t, "the dry run -v", mustDo(t, cfg, home, "install", "--dry-run", "-v"), "= ~/.claude/hooks/guard/HOOK.md\n", "= ~/.claude/settings.json#/hooks/Stop\n")
+	mustDo(t, cfg, home, "install")
+	mustSay(t, "a dry run after it", mustDo(t, cfg, home, "install", "--dry-run"), "✓ Nothing to change, 1 component in place\n")
+	if _, err := do(cfg, home, "uninstall"); err != nil || strings.Contains(read(t, settings), "SECRET-VALUE") {
 		t.Errorf("uninstall = %v, settings = %s", err, read(t, settings))
 	}
 }
 
-// What the next install creates in any case is one line with a number, since
-// a new config waits with thousands of files. What it changes or deletes is
-// still named.
+// What the next install does in any case is one line with numbers, since a new
+// config waits with thousands of files.
 func TestImportPreviewCountsWhatWaitsAnyway(t *testing.T) {
 	cfg, home := npxHome(t, nil)
 	write(t, filepath.Join(home, ".claude", "skills", "tidy", "SKILL.md"), skillText("tidy"))
 	write(t, filepath.Join(home, ".claude", "skills", "old", "SKILL.md"), "another text\n")
 	write(t, filepath.Join(cfg.RepoRoot, "skills", "old", "SKILL.md"), skillText("old"))
 	write(t, filepath.Join(cfg.RepoRoot, "skills", "other", "SKILL.md"), skillText("other"))
-	out, err := importOutput(t, cfg, home, "skills/tidy")
-	if err != nil {
-		t.Fatal(err)
-	}
-	// other in both runtimes, old in Codex
-	if want := "  also        3 files created, also without this import: dotcrate install --dry-run lists them\n"; !strings.Contains(out, want) {
-		t.Errorf("the preview lacks %q:\n%s", want, out)
-	}
-	if p := filepath.Join("skills", "other", "SKILL.md"); strings.Contains(out, p) {
-		t.Errorf("the preview still names %s:\n%s", p, out)
-	}
-	if want := "  also        " + filepath.Join(home, ".claude", "skills", "old", "SKILL.md") + ": replaced"; !strings.Contains(out, want) {
-		t.Errorf("the preview lacks %q:\n%s", want, out)
-	}
+	mustSay(t, "the preview", previewOf(t, cfg, home, "skills/tidy"), `Preview of skills/tidy from claude, nothing is written yet
+
+  import    copies 1 file to ~/config/skills/tidy
+  install   then manages the equal copies in claude
+            then puts it in codex
+            also does what waits already, 3 files to add and 1 to replace   → dotcrate install --dry-run
+
+→ dotcrate import skills/tidy --from claude --apply ID
+`)
 }

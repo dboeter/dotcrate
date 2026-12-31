@@ -1,50 +1,88 @@
 package main
 
 import (
+	"slices"
+
 	"github.com/dboeter/dotcrate/internal/app"
-	"github.com/dboeter/dotcrate/internal/textfmt"
 )
 
-// initNext is what follows dotcrate init: the new config is empty, so the
-// facade has nothing to report yet.
-const initNext = "next: add a skill as skills/<name>/SKILL.md, vendor one with dotcrate add <git-url>, or see with dotcrate import which ones you have already"
-
-// nextLine names the command to run after verb (with its argument: the
-// source of dotcrate update, or install's --dry-run), read fresh from the config, or is empty when
-// nothing needs the operator. It goes to
-// stderr so stdout stays the verb's machine-readable output. A config
-// that does not load gets no line: the verb's own error says why.
-func nextLine(verb, arg, repo, home string) string {
-	switch verb {
-	case "tui", "import": // import says itself what can follow
-		return ""
-	case "init":
-		return initNext
-	}
+// nextAfter names the command to run after a verb, read fresh from the
+// config, or nothing when nothing needs the user. A config that does not
+// load gets none: the verb's own error says why.
+func nextAfter(inv invocation, repo, home string) []hint {
 	s, err := app.Load(repo, home)
 	if err != nil {
-		return ""
+		return nil
 	}
-	return nextFor(verb, arg, s.Needs())
+	needs := s.Needs()
+	if installsNothing(s) { // it only lacks DotCrate's own list of the skills
+		needs = slices.DeleteFunc(slices.Clone(needs), func(n app.Need) bool { return n.Kind == app.NeedDrift })
+	}
+	if h := nextFor(inv.verb, inv.part, needs); h.command != "" {
+		return []hint{h}
+	}
+	return nil
 }
 
-// printsFindings names the verbs whose output already holds check's
-// findings, or an error naming the fix (install's missing lock).
-var printsFindings = map[string]bool{"check": true, "install": true, "add": true, "status": true}
+// installsNothing reports whether the config installs nothing, and nothing
+// of an earlier install is left to remove.
+func installsNothing(s *app.Session) bool {
+	return !slices.ContainsFunc(s.Status(), func(v app.VerdictView) bool { return v.Owner != "shared" })
+}
 
-// nextFor names the most urgent need's command. It stays silent when
-// that need has no command (the verb already failed on it), is the verb
-// just run, or is check after a verb that printed the findings: the
-// output above already says what is wrong. dotcrate update with a source
-// moved one pin, and dotcrate install --dry-run applied nothing, so either
-// can still be followed by itself.
-func nextFor(verb, arg string, needs []app.Need) string {
+// saysErrors names the verbs whose own output holds the errors of the
+// checks, or names the fix.
+var saysErrors = map[string]bool{"check": true, "install": true, "add": true, "status": true}
+
+// saysWhy names the verbs whose output does not show what is left to do, so
+// that the next step needs its reason.
+var saysWhy = map[string]bool{"check": true, "history": true}
+
+// nextFor names the most urgent need's command. It stays silent when that
+// need has no command (the verb already failed on it), is the verb just
+// run, or is check after a verb that showed the errors. part: the verb did
+// not do all it can (one source of several, a dry run), so it can still be
+// followed by itself.
+func nextFor(verb string, part bool, needs []app.Need) hint {
 	if len(needs) == 0 {
-		return ""
+		return hint{}
 	}
 	n := needs[0]
-	if n.Command == "" || (n.Command == "dotcrate "+verb && arg == "") || (n.Kind == app.NeedCheck && printsFindings[verb]) {
-		return ""
+	if n.Kind == app.NeedCheck && saysErrors[verb] {
+		// a source without a pin is an error too, with a command that solves it
+		for _, m := range needs {
+			if m.Kind == app.NeedUnpinned {
+				return hint{m.Command, ""}
+			}
+		}
+		return hint{}
 	}
-	return "next: " + n.Command + " (" + textfmt.EscapeLine(n.Text) + ")"
+	if n.Command == "" || n.Command == "dotcrate "+verb && !part {
+		return hint{}
+	}
+	switch {
+	case n.Kind == app.NeedDrift && n.Command == "dotcrate import":
+		return hint{n.Command, whoseLinks}
+	case saysWhy[verb]:
+		return hint{n.Command, reason(n)}
+	}
+	return hint{n.Command, ""}
+}
+
+// whoseLinks: install does not write through a link, and only the list of
+// dotcrate import tells whose it is.
+const whoseLinks = "says whose the links are"
+
+func reason(n app.Need) string {
+	switch n.Kind {
+	case app.NeedCheck:
+		return plural(n.Count, "error") + " " + agree(n.Count, "stops", "stop") + " the install"
+	case app.NeedReview:
+		return plural(n.Count, "component") + " " + agree(n.Count, "waits", "wait") + " for your approval"
+	case app.NeedDrift:
+		return plural(n.Count, "installed file") + " " + agree(n.Count, "differs", "differ") + " from the config"
+	case app.NeedUnpinned:
+		return plural(n.Count, "source") + " " + agree(n.Count, "is", "are") + " not pinned"
+	}
+	return n.Text
 }

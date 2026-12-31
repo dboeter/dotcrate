@@ -49,7 +49,7 @@ func minimalRepo(t *testing.T) (plan.Config, string) {
 func TestInstallFailsWhenInstalledStateDisagreesWithPlan(t *testing.T) {
 	cfg, home := minimalRepo(t)
 	write(t, filepath.Join(cfg.RepoRoot, "unstable", "src.txt"), "x\n")
-	err := runInstall(cfg, home)
+	_, err := do(cfg, home, "install")
 	if err == nil {
 		t.Fatal("install exited zero although status reports a non-OK verdict")
 	}
@@ -59,19 +59,12 @@ func TestInstallFailsWhenInstalledStateDisagreesWithPlan(t *testing.T) {
 	}
 }
 
-func TestCleanInstallPassesVerificationSilently(t *testing.T) {
+func TestCleanInstallPassesVerification(t *testing.T) {
 	cfg, home := minimalRepo(t)
 	write(t, filepath.Join(cfg.RepoRoot, "skills", "alpha", "SKILL.md"),
 		"---\nname: alpha\ndescription: alpha\n---\n")
 	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills: all\n")
-	out := captureStdout(t, func() {
-		if err := runInstall(cfg, home); err != nil {
-			t.Fatal(err)
-		}
-	})
-	if out != "" {
-		t.Fatalf("clean install printed %q, want nothing", out)
-	}
+	mustSay(t, "install", mustDo(t, cfg, home, "install"), "✓ Installed, 1 component changed\n\n  + skills/alpha   claude\n")
 	if !exists(filepath.Join(home, ".claude", "skills", "alpha", "SKILL.md")) {
 		t.Fatal("install placed nothing")
 	}

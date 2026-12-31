@@ -294,7 +294,7 @@ func TestImportPreviewNamesTheHandover(t *testing.T) {
 	write(t, at(".claude/agents/helper.md"), "---\nname: helper\ndescription: d\n---\n\nHelp.\n")
 	link(t, filepath.Join(outside, "helper.md"), at(".config/opencode/agents/helper.md"))
 	p = mustPreview(t, load(t, repo, home), Agents, "helper", "claude")
-	if x := targetOf(t, p, "opencode"); x.Effect != EffectReplace || !strings.Contains(x.Reason, "replaces the link") {
+	if x := targetOf(t, p, "opencode"); x.Effect != EffectReplace || x.Reason != "a link to "+filepath.Join(outside, "helper.md")+", which stays as it is" {
 		t.Errorf("opencode = %+v", x)
 	}
 }

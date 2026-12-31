@@ -2,12 +2,10 @@ package main
 
 import (
 	"context"
-	"errors"
-	"flag"
 	"fmt"
-	"io"
 	"os"
 	"os/signal"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -23,43 +21,32 @@ import (
 type addArgs struct {
 	url, ref, name string
 	picks          []string
+	verbose        bool
 }
 
-// parseAdd reads the arguments after "add"; flags may come before or
-// after the URL.
-func parseAdd(args []string) (addArgs, error) {
+func parseAdd(args []string, interactive bool) (invocation, error) {
+	a, err := readAddArgs(args)
+	return invocation{part: true, run: addCommand(a, interactive)}, err
+}
+
+func readAddArgs(args []string) (addArgs, error) {
 	var a addArgs
-	fs := flag.NewFlagSet("add", flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
-	fs.StringVar(&a.ref, "ref", "", "")
-	fs.StringVar(&a.name, "name", "", "")
-	pick := fs.String("pick", "", "")
-	var rest []string
-	for len(args) > 0 {
-		if err := fs.Parse(args); err != nil {
-			return a, err
-		}
-		if fs.NArg() == 0 {
-			break
-		}
-		rest = append(rest, fs.Arg(0))
-		args = fs.Args()[1:]
+	f := newFlags("add")
+	f.StringVar(&a.ref, "ref", "", "")
+	f.StringVar(&a.name, "name", "", "")
+	pick := f.String("pick", "", "")
+	url, err := f.parse(args, "one git address or source")
+	if err == nil && url == "" && (a.ref != "" || a.name != "" || *pick != "") {
+		err = f.misuse("--ref, --name and --pick need a git address or a source")
 	}
-	if len(rest) > 1 {
-		return a, errors.New("takes one repository URL or source name")
-	}
-	if len(rest) == 1 {
-		a.url = rest[0]
-	}
-	if a.url == "" && (a.ref != "" || a.name != "" || *pick != "") {
-		return a, errors.New("--ref, --name and --pick need a repository URL or source name")
-	}
+	a.url = url
 	for _, p := range strings.Split(*pick, ",") {
 		if p = strings.TrimSpace(p); p != "" {
 			a.picks = append(a.picks, p)
 		}
 	}
-	return a, nil
+	a.verbose = f.verbose
+	return a, err
 }
 
 // addCommand browses a repository and vendors the picked components
@@ -70,27 +57,26 @@ func parseAdd(args []string) (addArgs, error) {
 // picks it opens the TUI's add overlay on a terminal and lists the
 // candidates otherwise.
 func addCommand(a addArgs, interactive bool) command {
-	return func(cfg plan.Config, home string) error {
+	return func(cfg plan.Config, home string) (screen, error) {
 		s, err := app.Load(cfg.RepoRoot, home)
 		if err != nil {
-			return err
+			return screen{}, err
 		}
 		if a.url == "" {
-			printLines(sourceLines(s))
-			return nil
+			return sourcesScreen(s, a.verbose), nil
 		}
 		source := ""
 		if slices.ContainsFunc(s.Sources(), func(src app.SourceView) bool { return src.Name == a.url }) {
 			if a.ref != "" {
-				return fmt.Errorf("%s is a declared source, browsed at its pin; move its pin with dotcrate update %s --ref %s, then browse it again", a.url, a.url, a.ref)
+				return screen{}, misuse("dotcrate add does not move a source that you have", hint{"dotcrate update " + word(a.url, "<source>") + " --ref " + word(a.ref, "<ref>"), "does"})
 			}
 			source = a.url
 		}
 		if len(a.picks) == 0 && interactive {
 			if source != "" {
-				return tui.RunAddSource(s, tui.Options{Approval: interactive}, source, a.name)
+				return screen{}, tui.RunAddSource(s, tui.Options{Approval: interactive}, source, a.name)
 			}
-			return tui.RunAdd(s, tui.Options{Approval: interactive}, a.url, a.ref, a.name)
+			return screen{}, tui.RunAdd(s, tui.Options{Approval: interactive}, a.url, a.ref, a.name)
 		}
 		var b app.BrowseView
 		if source != "" {
@@ -99,51 +85,59 @@ func addCommand(a addArgs, interactive bool) command {
 			b, err = s.Browse(context.Background(), a.url, a.ref)
 		}
 		if err != nil {
-			return err
+			return screen{}, err
 		}
 		if len(a.picks) == 0 {
-			printLines(candidateLines(b))
-			return nil
+			return candidatesScreen(b, a.verbose), nil
 		}
 		paths, err := pickPaths(b, a.picks)
 		if err != nil {
-			return err
+			return screen{}, err
 		}
-		plan, err := s.PlanAdd(b, a.name, paths)
+		lines, err := s.PlanAdd(b, a.name, paths)
 		if err != nil {
-			return err
-		}
-		for _, l := range plan {
-			how := "new source " + l.Source
-			if l.Extends {
-				how = "extends " + l.Source
-			}
-			fmt.Println(textfmt.EscapeLine(l.Path + ": " + how))
+			return screen{}, err
 		}
 		// the first Ctrl-C undoes the add and cleans up, a second one kills
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 		defer stop()
 		context.AfterFunc(ctx, stop)
 		rep, err := s.Add(ctx, b, a.name, paths)
-		for _, c := range rep.Changes {
-			fmt.Println(textfmt.EscapeLine(changeLine(c)))
-		}
 		if err != nil {
-			return err
+			return screen{}, err
 		}
-		for _, f := range rep.Findings {
-			fmt.Println(textfmt.EscapeLine(strings.Join([]string{f.Level, f.Gate, f.Path, f.Message}, "|")))
+		f, err := finderFor(cfg, home)
+		if err != nil {
+			return screen{}, err
 		}
-		errs := rep.Errors()
-		fmt.Printf("added %d component(s) from %s at %s\n", len(paths), textfmt.EscapeLine(b.URL), textfmt.Short(b.Commit))
-		if errs > 0 {
-			// the source is added; the operator fixes the gate (an
-			// override, say) rather than redoing the add
-			return fmt.Errorf("check reports %d error(s) above; fix them before dotcrate install", errs)
-		}
-		fmt.Println("review and approve each new component with dotcrate review, then run dotcrate install")
-		return nil
+		return addedScreen(f, b, lines, rep, a.verbose)
 	}
+}
+
+// addedScreen says what an add brought, and what of it stops an install:
+// the source is there then, and the user fixes that (an override, say)
+// rather than doing the add again.
+func addedScreen(f finder, b app.BrowseView, lines []app.AddLine, rep app.Report, verbose bool) (screen, error) {
+	s := screen{head: answer(fine, "Added "+plural(len(lines), "component")+" from "+repository(b.URL)) + "   " + dim(b.Ref+" @ "+short(b.Commit))}
+	var items []item
+	for _, l := range lines {
+		c := b.Candidates[slices.IndexFunc(b.Candidates, func(c app.CandidateView) bool { return c.Path == l.Path })]
+		it := item{kind: string(c.Type), name: l.Path, what: component(string(c.Type), c.Name), where: l.Source, mark: added}
+		for _, ch := range rep.Changes {
+			if strings.HasPrefix(ch.Path, "upstream/"+l.Source+"/"+string(c.Type)+"/"+c.Name) {
+				it.files = append(it.files, mark(added)+" "+plain(ch.Path))
+			}
+		}
+		items = append(items, it)
+	}
+	s.list(items, verbose)
+	errs := f.errors(rep.Findings)
+	if len(errs) == 0 {
+		return s, nil
+	}
+	s.add(table(merged(errs), verbose)...)
+	s.add("  " + bold(plural(len(errs), "error")+" to fix before dotcrate install"))
+	return s, errReported
 }
 
 // pickPaths maps each pick, a candidate path or a candidate name that
@@ -167,79 +161,127 @@ func pickPaths(b app.BrowseView, picks []string) ([]string, error) {
 		case 1:
 			i := slices.IndexFunc(b.Candidates, func(c app.CandidateView) bool { return c.Path == match[0] })
 			if v := b.Candidates[i].Vendored; v != "" {
-				return nil, fmt.Errorf("%s is already vendored in %s", textfmt.EscapeLine(match[0]), v)
+				return nil, misuse("You have "+match[0]+" already, from "+v, hint{"dotcrate update " + word(v, "<source>"), whatIsNew})
 			}
 			if !slices.Contains(out, match[0]) {
 				out = append(out, match[0])
 			}
 		default:
-			return nil, fmt.Errorf("%q names %s; pick by path", p, textfmt.EscapeLine(strings.Join(match, " and ")))
+			return nil, misuse(strconv.Quote(p)+" can be "+joined(match, "or")+", pick one by its path", hint{"dotcrate add " + addressOf(b) + " --pick " + word(match[0], "<path>"), ""})
 		}
 	}
 	if len(missing) > 0 {
-		return nil, fmt.Errorf("%s has no candidate %s; dotcrate add %s lists them", b.URL, strings.Join(missing, ", "), b.URL)
+		return nil, misuse(repository(b.URL)+" has no "+joined(missing, "or"), hint{"dotcrate add " + addressOf(b), "lists what it has"})
 	}
 	return out, nil
 }
 
-// candidateLines is the listing dotcrate add prints when nothing is picked.
-func candidateLines(b app.BrowseView) []string {
-	out := []string{fmt.Sprintf("%s at %s (%s); picks that fit no existing source become source %s", b.URL, b.Ref, textfmt.Short(b.Commit), b.Name)}
-	if b.Source != "" {
-		out[0] = fmt.Sprintf("%s (%s) at its pin %s; run dotcrate update first to see newer upstream components; picks that fit no existing entry become source %s",
-			b.Source, b.URL, textfmt.Short(b.Commit), b.Name)
-	} else if len(b.Vendored) > 0 {
-		out = append(out, "already vendored from this URL as: "+strings.Join(b.Vendored, ", ")+"; picks that fit them extend them")
-	}
+// candidatesScreen is what dotcrate add shows when nothing is picked.
+func candidatesScreen(b app.BrowseView, verbose bool) screen {
+	s := screen{head: bold(plural(len(b.Candidates), "component")+" in "+repository(b.URL)) + "   " + dim(b.Ref+" @ "+short(b.Commit))}
 	if len(b.Candidates) == 0 {
-		return append(out, "no "+app.ComponentKinds+" found")
+		s.head = answer(attention, "No "+app.ComponentKinds+" in "+repository(b.URL)) + "   " + dim(b.Ref+" @ "+short(b.Commit))
+		return s
 	}
+	var rows []row
+	example := ""
 	for _, c := range b.Candidates {
-		line := fmt.Sprintf("%-7s %s", c.Type, c.Path)
-		if c.Path != c.Name && !strings.HasSuffix(c.Path, "/"+c.Name) && !strings.HasSuffix(c.Path, "/"+c.Name+".md") {
-			line += " (" + c.Name + ")"
+		r := row{mark: unmarked, what: component(string(c.Type), c.Name), where: dim(cut(textfmt.FirstLine(c.Description, 0), 48))}
+		if verbose {
+			r.where = dim(textfmt.FirstLine(c.Description, 0))
 		}
-		if c.Problem != "" {
-			line += "  ✗ " + c.Problem
-		} else if c.Vendored != "" {
-			line += "  (vendored in " + c.Vendored + ")"
-		} else if c.Description != "" {
-			line += "  " + textfmt.FirstLine(c.Description, 80)
+		if c.Path != "." && c.Path != string(c.Type)+"/"+c.Name {
+			r.more = []text{plain(c.Path)}
 		}
-		out = append(out, line)
+		switch {
+		case c.Problem != "":
+			r.mark, r.where = stopped, plain(c.Problem)
+		case c.Vendored != "":
+			r.mark, r.where = fine, dim("you have it, from "+c.Vendored)
+		case example == "":
+			example = c.Name
+			if twice := slices.ContainsFunc(b.Candidates, func(o app.CandidateView) bool { return o.Name == c.Name && o.Path != c.Path }); twice {
+				example = c.Path
+			}
+		}
+		rows = append(rows, r)
 	}
-	arg := b.URL
-	if b.Source != "" {
-		arg = b.Source
+	s.add(table(rows, verbose)...)
+	if example != "" {
+		s.next = append(s.next, hint{"dotcrate add " + addressOf(b) + " --pick " + word(example, "<name>"), ""})
 	}
-	return append(out, fmt.Sprintf("vendor some with: dotcrate add %s --pick <path>[,<path>...]", arg))
+	if b.Source != "" { // it is browsed at its pin
+		s.next = append(s.next, hint{"dotcrate update " + addressOf(b), whatIsNew})
+	}
+	return s
 }
 
-// sourceLines lists the declared sources: what bare dotcrate add prints.
-func sourceLines(s *app.Session) []string {
-	count := map[string]int{}
-	for _, c := range s.Components() {
-		count[c.Origin]++
+const whatIsNew = "gets what is new there"
+
+// addressOf is what dotcrate add takes to browse b again.
+func addressOf(b app.BrowseView) string {
+	if b.Source != "" {
+		return word(b.Source, "<source>")
 	}
-	var out []string
+	return word(b.URL, "<git-url>")
+}
+
+// sourcesScreen lists the declared sources: what bare dotcrate add prints.
+func sourcesScreen(s *app.Session, verbose bool) screen {
+	count := map[string]int{}
+	total := 0
+	for _, c := range s.Components() {
+		if c.Vendored {
+			count[c.Origin]++
+			total++
+		}
+	}
+	var rows []row
 	seen := map[string]bool{}
+	w := 0
+	for _, src := range s.Sources() {
+		w = max(w, len(strconv.Itoa(count[src.Name])))
+	}
 	for _, src := range s.Sources() {
 		if seen[src.Name] {
 			continue
 		}
 		seen[src.Name] = true
-		out = append(out, fmt.Sprintf("%-32s %s  %s @ %s  %s", src.Name, src.URL, src.Ref, textfmt.Short(src.Pin), textfmt.Plural(count[src.Name], "component")))
+		pin := "not pinned yet"
+		if src.Pin != "" {
+			pin = src.Ref + " @ " + short(src.Pin)
+		}
+		rows = append(rows, row{what: plain(src.Name), where: plain(fmt.Sprintf("%*d", w, count[src.Name])), why: dim(pin), more: []text{plain(withoutPassword(src.URL) + " @ " + src.Pin)}})
 	}
-	if len(out) == 0 {
-		return []string{"no sources yet: dotcrate add <git-url> lists a repository's components"}
+	if len(rows) == 0 {
+		return screen{head: answer("", "No sources yet"), next: []hint{{"dotcrate add <git-url>", "shows what a repository holds"}}}
 	}
-	return append(out, "browse one again to vendor more: dotcrate add <source>")
+	out := screen{head: answer("", plural(len(rows), "source")+", "+plural(total, "component")), next: []hint{{"dotcrate add <source or git-url>", "see what it holds"}}}
+	out.add(table(rows, verbose)...)
+	return out
 }
 
-// changeLine prints a change report line as fetch and lock do.
-func changeLine(c app.ChangeView) string {
-	if c.Kind == "pin" {
-		return strings.Join([]string{c.Kind, c.Path, c.Old, c.New}, "|")
+// repository is the short name of an address, as owner/name.
+func repository(url string) string {
+	parts := strings.FieldsFunc(strings.TrimSuffix(strings.TrimRight(withoutPassword(url), "/"), ".git"), func(r rune) bool { return r == '/' || r == ':' })
+	if len(parts) < 3 || !strings.Contains(url, ":") {
+		return withoutPassword(url)
 	}
-	return c.Kind + "|" + c.Path
+	return strings.Join(parts[len(parts)-2:], "/")
+}
+
+var userInfo = regexp.MustCompile(`//[^/@]*@`)
+
+func withoutPassword(url string) string { return userInfo.ReplaceAllString(url, "//") }
+
+var plainWord = regexp.MustCompile(`^[A-Za-z0-9_./][A-Za-z0-9_./:@+-]*$`)
+
+// word is s when every shell takes it as one plain word and it holds no
+// password, else what stands for it. People paste the commands that
+// dotcrate names, and the names in them come from other people.
+func word(s, otherwise string) string {
+	if plainWord.MatchString(s) && withoutPassword(s) == s {
+		return s
+	}
+	return otherwise
 }

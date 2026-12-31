@@ -201,7 +201,9 @@ func (s *Session) install(ctx context.Context, rep *Report, progress func(string
 	notes := adapters.InstallNotes(s.home)
 	lines, err := core.ApplyInstall(cfg, s.home, records)
 	rep.Lines = append(rep.Lines, lines...)
-	rep.Lines = append(rep.Lines, notes()...)
+	for _, n := range notes() {
+		rep.Lines = append(rep.Lines, n.String())
+	}
 	return err
 }
 

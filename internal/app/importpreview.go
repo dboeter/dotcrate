@@ -75,8 +75,10 @@ type ImportFile struct {
 
 // ImportRefusal is one reason why the next install would stop.
 type ImportRefusal struct {
-	Reason  string
-	Already bool // install stops for it without the import too
+	Reason string
+	// Path and Message are Reason apart, when it is about one path.
+	Path, Message string
+	Already       bool // install stops for it without the import too
 }
 
 // ImportEffect is what the next install does at one runtime's path.

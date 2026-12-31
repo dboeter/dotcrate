@@ -85,7 +85,8 @@ flowchart TD
   is recorded in the install state. Install reports `OVERWROTE <dest>`
   when it replaced something that dotcrate did not write: a file it
   never placed, one edited since, or a link, which it names with its
-  target. It says nothing about its own file that nobody edited.
+  target. It says nothing about its own file that nobody edited. The CLI
+  has its own words for this, from the [forecast](#forecast).
 - **seed** copies only when the destination is absent. The entry is
   flagged as seeded, and nothing ever compares, overwrites, or removes it
   after that.
@@ -286,7 +287,7 @@ every merge destination the plan or the state names: `add`, `change`
 dotcrate created that the removal leaves empty), or `adopt` (the value is
 equal, so nothing is written, but install records it as its own, and an
 uninstall then removes it). Neither writes nor
-locks. `dotcrate install --dry-run` prints them, and fails
+locks. `dotcrate install --dry-run` names them, and fails
 when a planned destination cannot be merged, since install refuses it.
 
 ### Status
@@ -298,18 +299,20 @@ key, from the functions install itself uses: an unedited one is deleted, an
 edited one stays and is no longer managed. A `DRIFTED` verdict on a file that
 install placed says what changed since: the installed file (`Edited`), what
 the plan renders there (`Moved`), or both. An `INVALID` verdict on a
-destination below a linked directory names that link (`Link`). The printed
-line leaves these out.
-A `merge` destination gets one verdict per owned path, printed
-`<code>|<owner>|<dest>#<path>`, or a single
-`INVALID|<owner>|<dest>|<reason>` when the destination is a symlink,
+destination below a linked directory names that link (`Link`).
+A `merge` destination gets one verdict per owned path (`Key`), or a single
+`INVALID` one when the destination is a symlink,
 malformed, or holds a non-object where an owned path needs an object.
-`dotcrate status` prints only the non-`OK` verdicts, under the heading
-"Installed files that differ from the plan:", after the check errors
-that block install and the vendored components waiting for review
-(read from the facade, `cmd/dotcrate/status.go`). A clean, approved install
-is silent. It exits zero whatever it reports; `dotcrate status --strict`
-prints the same and exits 1 when that is anything. Whether a runtime
+A verdict's line, as in the error when verify fails, is
+`<code>|<owner>|<dest>[#<path>][|<reason>]`, without the action, the link
+and what changed.
+`dotcrate status` lists the non-`OK` verdicts per component and runtime,
+after the check errors that block install and the vendored components
+waiting for review (read from the facade, `cmd/dotcrate/status.go`). What a
+component with an error or without an approval lacks is left out, since
+that comes after it. For a clean, approved install it counts what is
+installed. It exits zero whatever it reports; `dotcrate status --strict`
+says the same and exits 1 when something needs attention. Whether a runtime
 reads an installed file is not core's question: `dotcrate status
 --runtimes` asks the adapters ([planning.md](planning.md#adapters)).
 
@@ -494,7 +497,7 @@ step.
   lost; an order-preserving encoder only matters if someone diffs the
   file.
 - `dotcrate status` exits zero whatever it reports; `dotcrate status --strict`
-  exits 1 when it reports anything, for scripts and CI.
+  exits 1 when something needs attention, for scripts and CI.
 - A failed install is not rolled back. Earlier records stay applied and
   recorded, and rerunning install converges.
 - Managed destinations must live under `$HOME`, outside secret-shaped

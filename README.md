@@ -66,7 +66,7 @@ other repositories you also need git and
 | `dotcrate add <git-url> --pick <path>` | takes the pieces you want |
 | `dotcrate review` | shows each new piece, for you to read and approve |
 | `dotcrate install` | installs everything into your runtimes |
-| `dotcrate status` | prints nothing when all is in place |
+| `dotcrate status` | says what needs attention, or that all is in place |
 
 Write your own skills in `skills/<name>/SKILL.md` and they install the
 same way. Do your runtimes hold skills already? `dotcrate import` shows

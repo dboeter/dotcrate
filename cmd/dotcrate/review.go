@@ -5,122 +5,262 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/dboeter/dotcrate/internal/app"
+	"github.com/dboeter/dotcrate/internal/check"
 	"github.com/dboeter/dotcrate/internal/plan"
-	"github.com/dboeter/dotcrate/internal/textfmt"
 )
 
-// reviewCommand is dotcrate review [<origin>/<name>] (ADR 0012). It goes through
+func parseReview(args []string, interactive bool) (invocation, error) {
+	f := newFlags("review")
+	key, err := f.parse(args, "one component")
+	return invocation{part: key != "", run: reviewCommand(key, interactive, f.verbose)}, err
+}
+
+// reviewCommand is dotcrate review [<type>/<name>] (ADR 0012). It goes through
 // the facade, which takes the repo lock itself: shared while it shows a
 // component, exclusive while it appends an approval, and none while the
 // operator reads. It approves only on a terminal, after showing each
 // component; off a terminal it shows and approves nothing, so no path
 // approves content nobody saw.
-func reviewCommand(key string, interactive bool) command {
-	return func(cfg plan.Config, home string) error {
+func reviewCommand(key string, interactive, verbose bool) command {
+	return func(cfg plan.Config, home string) (screen, error) {
 		s, err := app.Load(cfg.RepoRoot, home)
 		if err != nil {
-			return err
+			return screen{}, err
 		}
-		return reviewRun(s, key, os.Stdin, os.Stdout, interactive)
+		return reviewRun(s, key, os.Stdin, printer{os.Stdout, takesColor(os.Stdout)}, interactive, verbose)
 	}
 }
 
-func reviewRun(s *app.Session, key string, in io.Reader, out io.Writer, interactive bool) error {
-	views, err := s.Vet(key)
+// printer writes a review as it goes, and keeps the first write error, so
+// that nothing is approved which was not shown.
+type printer struct {
+	w     io.Writer
+	color bool
+}
+
+func (p printer) print(t text) error {
+	out := string(t)
+	if !p.color {
+		out = ansi.Strip(out)
+	}
+	_, err := io.WriteString(p.w, out)
+	return err
+}
+
+func (p printer) lines(ls []text) error {
+	var b strings.Builder
+	for _, l := range ls {
+		b.WriteString(string(l) + "\n")
+	}
+	return p.print(text(b.String()))
+}
+
+func reviewRun(s *app.Session, key string, in io.Reader, out printer, interactive, verbose bool) (screen, error) {
+	views, names, err := vetViews(s, key)
 	if err != nil {
-		return err
+		return screen{}, err
 	}
 	if len(views) == 0 {
-		_, err := fmt.Fprintln(out, "nothing to review: every selected vendored component is approved")
-		return err
+		return screen{head: answer(fine, nothingToReview(s))}, nil
 	}
-	w := &errWriter{w: out}
 	answers := bufio.NewReader(in)
-	left := 0
-	for _, v := range views {
-		printVet(w, v)
-		if w.err != nil {
-			return w.err
+	approved, left := 0, 0
+	for i, v := range views {
+		if i > 0 {
+			if err := out.print("\n"); err != nil {
+				return screen{}, err
+			}
 		}
-		switch {
-		case v.Refused != "":
-			left++
-			continue
-		case v.Approved:
-			w.printf("%s is already approved\n\n", textfmt.EscapeLine(v.Key))
-			continue
-		case !interactive:
-			left++
+		if err := out.lines(vetScreen(names[i], v, verbose).lines()); err != nil {
+			return screen{}, err
+		}
+		if v.Approved {
 			continue
 		}
-		w.printf("Approve %s (%s)? [y/N] ", textfmt.EscapeLine(v.Key), v.Type)
+		if v.Refused != "" || !interactive {
+			left++
+			continue
+		}
+		if err := out.print("\nApprove " + plain(names[i]) + "? " + dim("[y/N]") + " "); err != nil {
+			return screen{}, err
+		}
 		line, err := answers.ReadString('\n')
 		if err != nil && line == "" {
-			w.printf("\n")
-			return fmt.Errorf("no answer for %s: %w", textfmt.EscapeLine(v.Key), err)
+			_ = out.print("\n")
+			return screen{}, fmt.Errorf("no answer for %s: %w", names[i], err)
 		}
 		if a := strings.ToLower(strings.TrimSpace(line)); a != "y" && a != "yes" {
-			w.printf("%s not approved\n\n", textfmt.EscapeLine(v.Key))
 			left++
 			continue
 		}
 		if err := s.Approve(v.ID); err != nil {
-			return err
+			return screen{}, err
 		}
-		w.printf("approved %s\n\n", textfmt.EscapeLine(v.Key))
+		approved++
+	}
+	if err := out.print("\n"); err != nil {
+		return screen{}, err
+	}
+	return reviewed(s, approved, left, interactive)
+}
+
+// reviewed is the end of a review. It fails while something is left that
+// it showed, since install refuses that.
+func reviewed(s *app.Session, approved, left int, interactive bool) (screen, error) {
+	if left > 0 {
+		words := plural(left, "component") + " not approved, install refuses " + agree(left, "it", "them")
+		if !interactive {
+			words = plural(left, "component") + " to approve, which takes a terminal and your yes"
+		}
+		return screen{head: answer(attention, words), next: []hint{{"dotcrate review", ""}}}, errReported
+	}
+	waiting := 0
+	for _, n := range s.Needs() {
+		if n.Kind == app.NeedReview {
+			waiting = n.Count
+		}
 	}
 	switch {
-	case left == 0:
-		return nil
-	case !interactive:
-		return fmt.Errorf("%d component(s) not approved: dotcrate review approves only on a terminal, after showing each one", left)
+	case approved == 0:
+		return screen{head: answer(fine, "Approved already")}, nil
+	case waiting > 0:
+		return screen{head: answer(fine, "Approved, "+plural(waiting, "component")+" left to review"), next: []hint{{"dotcrate review", ""}}}, nil
 	}
-	return fmt.Errorf("%d component(s) not approved; install refuses them until they are", left)
+	return screen{head: answer(fine, "Approved, nothing left to review")}, nil
 }
 
-// printVet writes what the operator reviews: where the component comes
-// from, what the diff starts at, the content gates' findings, every
-// changed file, and the digest an approval records.
-func printVet(w *errWriter, v app.VetView) {
-	w.printf("== %s (%s)", textfmt.EscapeLine(v.Key), v.Type)
-	if v.Source != "" {
-		w.printf(" from upstream/%s", textfmt.EscapeLine(v.Source))
+func nothingToReview(s *app.Session) string {
+	n := 0
+	for _, c := range s.Components() {
+		if c.Vendored && c.Selected {
+			n++
+		}
 	}
-	w.printf("\n")
+	switch n {
+	case 0:
+		return "Nothing to review, no runtime selects a borrowed component"
+	case 1:
+		return "Nothing to review, your borrowed component is approved"
+	}
+	return "Nothing to review, all " + plural(n, "borrowed component") + " are approved"
+}
+
+// vetViews finds what to review, and how the other commands name it: by its
+// type and installed name. key can be that name, or origin/name.
+func vetViews(s *app.Session, key string) (views []app.VetView, names []string, err error) {
+	installed, asked := map[string]string{}, key
+	var typ app.ComponentType
+	found, own := key == "", false
+	for _, c := range s.Components() {
+		name := string(c.Type) + "/" + c.Installed
+		installed[string(c.Type)+"/"+c.Origin+"/"+c.Name] = name
+		if !found && (key == c.Origin+"/"+c.Name || key == name) {
+			found, own = true, !c.Vendored
+			if key == name {
+				typ = c.Type
+			}
+			key = c.Origin + "/" + c.Name
+		}
+	}
+	switch {
+	case !found:
+		err := fmt.Errorf("no component %s", key)
+		return nil, nil, failure{screen{head: answer(stopped, "Your config has no component "+key), next: []hint{{"dotcrate status -v", "names them all"}}}, err}
+	case own:
+		return nil, nil, failure{screen{head: answer(stopped, asked+" is your own, only what you borrowed is reviewed")}, fmt.Errorf("%s is not vendored", key)}
+	}
+	all, err := s.Vet(key)
+	for _, v := range all {
+		if typ == "" || v.Type == typ {
+			views = append(views, v)
+			names = append(names, installed[string(v.Type)+"/"+v.Key])
+		}
+	}
+	return views, names, err
+}
+
+// vetScreen is what the operator reads before an approval: whose the
+// component is, what the checks found in it, and every change.
+func vetScreen(name string, v app.VetView, verbose bool) screen {
+	about := map[bool]string{true: "changed since you approved it", false: "shown in full"}[v.Base != ""]
+	switch {
+	case v.Refused != "":
+		about = "cannot be approved"
+	case v.Approved:
+		about = "approved already"
+	}
+	s := screen{head: bold(name) + "   " + dim(v.Source+", "+about)}
 	if v.Refused != "" {
-		w.printf("cannot be approved: %s\n\n", textfmt.EscapeLine(v.Refused))
-		return
+		s.head = mark(stopped) + " " + s.head
+		s.add("  " + plain(v.Refused))
+		return s
 	}
-	if v.Base == "" {
-		w.printf("no approved snapshot of this component on this machine: showing every file\n")
-	} else {
-		w.printf("changes since snapshot %s, the newest this ledger approves\n", textfmt.EscapeLine(v.Base))
-	}
+	var found []text
 	for _, f := range v.Findings {
-		w.printf("%s\n", textfmt.EscapeLine(f.Level+"|"+f.Gate+"|"+f.Path+"|"+f.Message))
+		m := attention
+		if f.Level == check.LevelError {
+			m = stopped
+		}
+		found = append(found, "  "+mark(m)+" "+plain(filepath.Base(f.Path))+"   "+dim(f.Message))
+	}
+	s.add(found...)
+	for _, f := range v.Files {
+		s.add(diff(f)...)
 	}
 	if len(v.Files) == 0 {
-		w.printf("no file changed\n")
+		s.add(dim("  No file changed"))
 	}
-	for _, f := range v.Files {
-		w.printf("%s", f.Unified(3))
+	if verbose {
+		since := "nothing, no approved copy of it is on this computer"
+		if v.Base != "" {
+			since = v.BaseLabel
+		}
+		s.add(dim("  digest          "+v.Digest), dim("  compared with   "+since))
 	}
-	w.printf("digest %s\n", v.Digest)
+	return s
 }
 
-// errWriter keeps the first write error, so a long report checks once.
-// It escapes everything it writes: component names and content reach
-// the terminal only as visible characters.
-type errWriter struct {
-	w   io.Writer
-	err error
-}
-
-func (e *errWriter) printf(format string, args ...any) {
-	if e.err == nil {
-		_, e.err = io.WriteString(e.w, textfmt.Escape(fmt.Sprintf(format, args...)))
+// diff shows every changed line of a file, with three lines around each. A
+// new file has only new lines, so they need no mark.
+func diff(f app.FileDiff) []text {
+	out := []text{"  " + dim(f.Path)}
+	switch f.Change {
+	case "added":
+		out[0] = "  " + mark(added) + " " + dim(f.Path)
+	case "removed":
+		out[0] = "  " + mark(gone) + " " + dim(f.Path)
 	}
+	for _, n := range f.BinaryNotes() {
+		out = append(out, "    "+plain(n))
+	}
+	for i, h := range f.Hunks(3) {
+		if f.Change == "changed" && (i > 0 || h.NewStart > 1) {
+			out = append(out, dim(fmt.Sprintf("    line %d", h.NewStart)))
+		}
+		for _, l := range h.Lines {
+			shown := l.Text
+			switch {
+			case l.EOL == "\r\n":
+				shown += "\u240d" // so that a change of the line ending alone shows
+			case l.EOL == "" && f.Change == "changed":
+				shown += "  (no line break after this)"
+			}
+			switch {
+			case l.Op == '-':
+				out = append(out, "  "+content("31", "- "+shown))
+			case l.Op == '+' && f.Change != "added":
+				out = append(out, "  "+content("32", "+ "+shown))
+			case shown == "":
+				out = append(out, "")
+			default:
+				out = append(out, "    "+content("", shown))
+			}
+		}
+	}
+	return out
 }

@@ -18,6 +18,9 @@ const (
 	Env  = "DOTCRATE_CONFIG"
 )
 
+// ErrNone: no config is in any of the places where one can be.
+var ErrNone = errors.New("no config")
+
 // Resolve picks the config directory of every verb but init: the one the
 // environment names, else cwd when it holds a manifest, else the default
 // directory. It fails when none of those is a config.
@@ -35,7 +38,7 @@ func Resolve(getenv func(string) string, cwd, userConfigDir string) (string, err
 	if hasManifest(def) {
 		return def, nil
 	}
-	return "", fmt.Errorf("no config in %s or %s: run `dotcrate init`, or set %s", cwd, def, Env)
+	return "", fmt.Errorf("%w in %s or %s: run `dotcrate init`, or set %s", ErrNone, cwd, def, Env)
 }
 
 // ForInit picks the directory dotcrate init writes to: arg, else the one

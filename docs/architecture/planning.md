@@ -258,7 +258,7 @@ list and a hash of that entry. dotcrate never writes those approvals: a
 changed entry, or one shifted by a hook added before it in name order,
 waits for the user to trust it with `/hooks` in Codex. An adapter can
 register an install note for such a step: `dotcrate install` (and install
-from the TUI) prints `NOTE <file> <message>` when the named file
+from the TUI) names the file and the step when that file
 changed during the run.
 The planner calls the same function, so each of these fails the plan
 before any mutation, naming the hook:
@@ -377,7 +377,7 @@ not by planning.
   runtime's settings fragment and instruction file. On Claude Code,
   Codex and Freehand a hook registration owns each event's list whole, so an entry
   added by hand to an event a hook uses is overwritten after a backup and
-  reported `OVERWROTE`; on Antigravity it owns only its own hook's
+  reported; on Antigravity it owns only its own hook's
   groups. OpenCode and Pi take no hooks. Include lists (with `exclude`) are the only selection
   mechanism, and a preset is a named one. Presets hold skills only, and do
   not compose ([ADR 0022](../adr/0022-a-preset-names-one-skill-selection-that-runtimes-share.md)).

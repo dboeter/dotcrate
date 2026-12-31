@@ -4,13 +4,16 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/dboeter/dotcrate/internal/adapters"
 	"github.com/dboeter/dotcrate/internal/components"
 	"github.com/dboeter/dotcrate/internal/manifest"
+	"github.com/dboeter/dotcrate/internal/plan"
 )
 
 //go:embed scaffold/sources.yml
@@ -19,6 +22,57 @@ var sourcesYML string
 // configPaths mark a directory that already holds a config; init
 // refuses to write into one.
 var configPaths = []string{"skills", "agents", "hooks", "upstream", "sources.yml", "install.yml", manifest.LockName, manifest.LedgerName}
+
+func parseInit(args []string, _ bool) (invocation, error) {
+	f := newFlags("init")
+	dir, err := f.parse(args, "one directory")
+	return invocation{arg: dir, run: initCommand(f.verbose)}, err
+}
+
+func initCommand(verbose bool) command {
+	return withRepoLock(func(cfg plan.Config, home string) (screen, error) {
+		at := tilde(home, cfg.RepoRoot)
+		if err := initRepo(cfg.RepoRoot, home); err != nil {
+			if errors.Is(err, errConfigThere) {
+				s := screen{head: answer(stopped, "Nothing created, "+at+" has a config already")}
+				if verbose {
+					s.add("  " + plain(err.Error()))
+				}
+				s.next = []hint{{"dotcrate status", "what it installs"}, {"dotcrate init <directory>", "start one elsewhere"}}
+				return screen{}, failure{s, err}
+			}
+			return screen{}, err
+		}
+		var found []string
+		for _, rt := range adapters.Runtimes() {
+			if rt.Installed(home) {
+				found = append(found, rt.Name)
+			}
+		}
+		s := screen{next: []hint{
+			{"dotcrate import", "copy in what they already have"},
+			{"dotcrate add <git-url>", "borrow from a repository"},
+		}}
+		if len(found) > 0 {
+			s.head = answer(fine, "Created "+at+" for "+list(found))
+		} else {
+			s.head = answer(fine, "Created "+at)
+			s.add("  " + mark(attention) + " " + plain("No runtime found on this computer, name yours in install.yml"))
+			s.next = s.next[1:]
+		}
+		if verbose {
+			var files []text
+			for _, name := range slices.Sorted(maps.Keys(scaffold(home))) {
+				files = append(files, "  "+mark(added)+" "+plain(filepath.Join(at, filepath.FromSlash(name))))
+			}
+			s.add(files...)
+		}
+		return s, nil
+	})
+}
+
+// errConfigThere: init does not write into a config.
+var errConfigThere = errors.New("refusing to overwrite")
 
 // initRepo scaffolds the smallest config `dotcrate install` accepts in dir: it
 // installs nothing until the user adds a component or a source.
@@ -32,25 +86,30 @@ func initRepo(dir, home string) error {
 		}
 	}
 	if len(present) > 0 {
-		return fmt.Errorf("init: %s already exists; refusing to overwrite", strings.Join(present, ", "))
+		return fmt.Errorf("%s already exists; %w", strings.Join(present, ", "), errConfigThere)
 	}
 	for _, t := range components.Types {
 		if err := os.MkdirAll(filepath.Join(dir, t.Dir()), 0o755); err != nil {
 			return err
 		}
 	}
-	for name, content := range map[string]string{
-		"skills/.gitkeep": "",
-		"agents/.gitkeep": "",
-		"hooks/.gitkeep":  "",
-		"sources.yml":     sourcesYML,
-		"install.yml":     installYML(home),
-	} {
+	for name, content := range scaffold(home) {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// scaffold is the content of each file of a new config.
+func scaffold(home string) map[string]string {
+	return map[string]string{
+		"skills/.gitkeep": "",
+		"agents/.gitkeep": "",
+		"hooks/.gitkeep":  "",
+		"sources.yml":     sourcesYML,
+		"install.yml":     installYML(home),
+	}
 }
 
 // installYML targets the runtimes installed under home, selecting all

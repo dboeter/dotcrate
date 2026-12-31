@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -29,6 +30,26 @@ func vendoredRepo(t *testing.T) (plan.Config, string) {
 	return plan.Config{RepoRoot: repo}, home
 }
 
+// reviewWith reviews with these answers and returns all that it prints.
+func reviewWith(s *app.Session, key, answers string, interactive bool) (string, error) {
+	var out bytes.Buffer
+	end, err := reviewRun(s, key, strings.NewReader(answers), printer{w: &out}, interactive, false)
+	out.WriteString(seen(end))
+	if err != nil && !errors.Is(err, errReported) {
+		out.WriteString(seen(explain(err)))
+	}
+	return out.String(), err
+}
+
+func mustLoad(t *testing.T, cfg plan.Config, home string) *app.Session {
+	t.Helper()
+	s, err := app.Load(cfg.RepoRoot, home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
 func assertRefused(t *testing.T, err error, home string) {
 	t.Helper()
 	if err == nil || !strings.Contains(err.Error(), "src-a/gamma") || strings.Contains(err.Error(), "own/alpha") {
@@ -46,19 +67,28 @@ func assertRefused(t *testing.T, err error, home string) {
 func TestInstallRefusesUnapprovedVendoredComponent(t *testing.T) {
 	t.Run("install", func(t *testing.T) {
 		cfg, home := vendoredRepo(t)
-		assertRefused(t, commands["install"](cfg, home), home)
+		out, err := do(cfg, home, "install")
+		assertRefused(t, err, home)
+		mustSay(t, "install", out, "✗ Nothing installed, skills/gamma is not approved\n→ dotcrate review\n")
 	})
 	t.Run("dry run", func(t *testing.T) {
 		cfg, home := vendoredRepo(t)
-		captureStdout(t, func() { assertRefused(t, dryRun(t)(cfg, home), home) })
+		out, err := do(cfg, home, "install", "--dry-run")
+		if !errors.Is(err, errReported) || exists(filepath.Join(home, ".claude", "skills")) {
+			t.Fatalf("err = %v; want a failure that writes nothing", err)
+		}
+		mustSay(t, "the dry run", out, `✗ Install would stop, skills/gamma is not approved
+
+  Otherwise it would change
+  + skills/alpha   claude
+  + skills/gamma   claude
+
+→ dotcrate review
+`)
 	})
 	t.Run("facade run", func(t *testing.T) {
 		cfg, home := vendoredRepo(t)
-		s, err := app.Load(cfg.RepoRoot, home)
-		if err != nil {
-			t.Fatal(err)
-		}
-		rep, err := s.Run("install")
+		rep, err := mustLoad(t, cfg, home).Run("install")
 		assertRefused(t, err, home)
 		if !rep.Failed {
 			t.Fatal("refused run not marked failed")
@@ -66,11 +96,11 @@ func TestInstallRefusesUnapprovedVendoredComponent(t *testing.T) {
 	})
 	t.Run("check warns, approval lets install through", func(t *testing.T) {
 		cfg, home := vendoredRepo(t)
-		if err := commands["check"](cfg, home); err != nil {
+		if _, err := do(cfg, home, "check"); err != nil {
 			t.Fatalf("check blocked on an unapproved component: %v", err)
 		}
 		vettest.Approve(cfg.RepoRoot)
-		if err := commands["install"](cfg, home); err != nil {
+		if _, err := do(cfg, home, "install"); err != nil {
 			t.Fatal(err)
 		}
 		if !exists(filepath.Join(home, ".claude", "skills", "gamma", "SKILL.md")) {
@@ -82,69 +112,87 @@ func TestInstallRefusesUnapprovedVendoredComponent(t *testing.T) {
 func TestVetCommandApprovesOnlyWhatTheOperatorAccepts(t *testing.T) {
 	cfg, home := vendoredRepo(t)
 	write(t, filepath.Join(cfg.RepoRoot, "upstream", "src-a", "skills", "delta", "SKILL.md"), "---\nname: delta\ndescription: delta skill for tests\n---\n")
-	load := func() *app.Session {
-		s, err := app.Load(cfg.RepoRoot, home)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return s
-	}
 
 	// off a terminal: shows every pending component, approves nothing
-	var out bytes.Buffer
-	err := reviewRun(load(), "", strings.NewReader("y\ny\n"), &out, false)
-	if err == nil || !strings.Contains(err.Error(), "only on a terminal") {
-		t.Fatalf("non-interactive vet = %v", err)
+	out, err := reviewWith(mustLoad(t, cfg, home), "", "y\ny\n", false)
+	if !errors.Is(err, errReported) {
+		t.Fatalf("a review off a terminal = %v", err)
 	}
-	for _, want := range []string{"== src-a/delta (skills) from upstream/src-a", "== src-a/gamma (skills)", "+# Gamma", "showing every file", "digest sha256-v1:"} {
-		if !strings.Contains(out.String(), want) {
-			t.Fatalf("output lacks %q:\n%s", want, out.String())
-		}
-	}
+	mustSay(t, "a review off a terminal", out, `skills/delta   src-a, shown in full
+
+  + SKILL.md
+    ---
+    name: delta
+    description: delta skill for tests
+    ---
+
+skills/gamma   src-a, shown in full
+
+  + SKILL.md
+    ---
+    name: gamma
+    description: gamma skill for tests
+    ---
+
+    # Gamma
+
+! 2 components to approve, which takes a terminal and your yes
+→ dotcrate review
+`)
 	if exists(filepath.Join(cfg.RepoRoot, "dotcrate.vetted")) {
-		t.Fatal("non-interactive vet wrote the ledger")
+		t.Fatal("a review off a terminal wrote the ledger")
 	}
 
 	// on a terminal: approve delta, decline gamma
-	out.Reset()
-	err = reviewRun(load(), "", strings.NewReader("y\nn\n"), &out, true)
-	if err == nil || !strings.Contains(err.Error(), "1 component(s) not approved") {
-		t.Fatalf("interactive vet = %v\n%s", err, out.String())
+	out, err = reviewWith(mustLoad(t, cfg, home), "", "y\nn\n", true)
+	if !errors.Is(err, errReported) {
+		t.Fatalf("a declined review = %v\n%s", err, out)
 	}
+	mustHave(t, "a declined review", out, "\nApprove skills/delta? [y/N] ", "\nApprove skills/gamma? [y/N] ", "\n! 1 component not approved, install refuses it\n→ dotcrate review\n")
 	ledger := read(t, filepath.Join(cfg.RepoRoot, "dotcrate.vetted"))
 	if !strings.Contains(ledger, " src-a/delta aaaa ") || strings.Contains(ledger, "gamma") {
 		t.Fatalf("ledger %q; want delta only", ledger)
 	}
-	if err := commands["install"](cfg, home); err == nil || !strings.Contains(err.Error(), "src-a/gamma") {
+	if _, err := do(cfg, home, "install"); err == nil || !strings.Contains(err.Error(), "src-a/gamma") {
 		t.Fatalf("install = %v; want gamma still refused", err)
 	}
 
 	// named, then nothing left
-	out.Reset()
-	if err := reviewRun(load(), "src-a/gamma", strings.NewReader("yes\n"), &out, true); err != nil {
-		t.Fatalf("vet src-a/gamma = %v\n%s", err, out.String())
+	if out, err := reviewWith(mustLoad(t, cfg, home), "skills/gamma", "yes\n", true); err != nil || !strings.HasSuffix(out, "\n✓ Approved, nothing left to review\n") {
+		t.Fatalf("a review of skills/gamma = %v\n%s", err, out)
 	}
-	out.Reset()
-	if err := reviewRun(load(), "", strings.NewReader(""), &out, true); err != nil || !strings.Contains(out.String(), "nothing to review") {
-		t.Fatalf("vet with nothing pending = %v, %q", err, out.String())
+	if out, err := reviewWith(mustLoad(t, cfg, home), "", "", true); err != nil || out != "✓ Nothing to review, all 2 borrowed components are approved\n" {
+		t.Fatalf("a review with nothing pending = %v, %q", err, out)
 	}
-	if err := commands["install"](cfg, home); err != nil {
+	// the name of the source works too, as in the ledger
+	if out, err := reviewWith(mustLoad(t, cfg, home), "src-a/gamma", "", true); err != nil || !strings.HasSuffix(out, "\n✓ Approved already\n") {
+		t.Fatalf("a review of src-a/gamma = %v\n%s", err, out)
+	}
+	for key, want := range map[string]string{
+		"skills/nope":  "✗ Your config has no component skills/nope\n→ dotcrate status -v   names them all\n",
+		"skills/alpha": "✗ skills/alpha is your own, only what you borrowed is reviewed\n",
+	} {
+		if out, err := reviewWith(mustLoad(t, cfg, home), key, "", true); err == nil || out != want {
+			t.Errorf("a review of %s = %v\n%s", key, err, out)
+		}
+	}
+	if _, err := do(cfg, home, "install"); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestReviewRoutes(t *testing.T) {
-	for _, args := range [][]string{{"dotcrate", "review"}, {"dotcrate", "review", "src-a/gamma"}} {
-		if run, verb, _, err := route(args, false); run == nil || verb != "review" || err != nil {
-			t.Errorf("route(%v) = %v, %q, %v", args, run != nil, verb, err)
+	for _, args := range [][]string{{"review"}, {"review", "skills/gamma"}} {
+		if inv, err := route(args, false); inv.run == nil || inv.verb != "review" || err != nil {
+			t.Errorf("route(%v) = %v, %q, %v", args, inv.run != nil, inv.verb, err)
 		}
 	}
-	if run, _, _, _ := route([]string{"dotcrate", "review", "a", "b"}, false); run != nil {
+	if inv, err := route([]string{"review", "a", "b"}, false); inv.run != nil || err == nil {
 		t.Error("route accepted two review arguments")
 	}
 	// the old name says what replaced it
-	if run, _, _, err := route([]string{"dotcrate", "vet"}, false); run != nil || err == nil || err.Error() != "dotcrate vet is gone: use dotcrate review" {
-		t.Errorf("dotcrate vet: run %v, err %v", run != nil, err)
+	if out, err := do(plan.Config{}, "", "vet"); err == nil || out != "✗ dotcrate vet is gone\n→ dotcrate review\n" {
+		t.Errorf("dotcrate vet: %v\n%s", err, out)
 	}
 }
 
@@ -154,17 +202,11 @@ func TestReviewRoutes(t *testing.T) {
 func TestVetEscapesControlCharacters(t *testing.T) {
 	cfg, home := vendoredRepo(t)
 	write(t, filepath.Join(cfg.RepoRoot, "upstream", "src-a", "skills", "gamma", "notes.md"), "do-bad-thing\x1b[2K\rharmless\u202enote\r\nnext\n")
-	s, err := app.Load(cfg.RepoRoot, home)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var out bytes.Buffer
-	_ = reviewRun(s, "", strings.NewReader(""), &out, false)
-	got := out.String()
+	got, _ := reviewWith(mustLoad(t, cfg, home), "", "", false)
 	if strings.ContainsAny(got, "\x1b\u202e") || strings.Contains(got, "\rharmless") {
 		t.Fatalf("raw control characters reached the output:\n%q", got)
 	}
-	if !strings.Contains(got, `+do-bad-thing\x1b[2K\rharmless\u202enote`) || !strings.Contains(got, "+next\n") {
+	if !strings.Contains(got, `    do-bad-thing\x1b[2K\rharmless\u202enote`) || !strings.Contains(got, "\n    next\n") {
 		t.Fatalf("escaped line missing:\n%s", got)
 	}
 }
@@ -174,17 +216,11 @@ func TestVetEscapesControlCharacters(t *testing.T) {
 func TestVetMarksCRLF(t *testing.T) {
 	cfg, home := vendoredRepo(t)
 	write(t, filepath.Join(cfg.RepoRoot, "upstream", "src-a", "skills", "gamma", "notes.md"), "one\r\ntwo\n")
-	s, err := app.Load(cfg.RepoRoot, home)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var out bytes.Buffer
-	_ = reviewRun(s, "", strings.NewReader(""), &out, false)
-	got := out.String()
+	got, _ := reviewWith(mustLoad(t, cfg, home), "", "", false)
 	if strings.Contains(got, "\r") {
 		t.Fatalf("raw CR reached the output:\n%q", got)
 	}
-	if !strings.Contains(got, "+one␍\n+two\n") {
+	if !strings.Contains(got, "\n    one␍\n    two\n") {
 		t.Fatalf("CRLF line not marked:\n%s", got)
 	}
 }
@@ -199,26 +235,17 @@ func TestVetEscapesComponentNamesInEveryMessage(t *testing.T) {
 	name := "ev\x1b[8mil"
 	write(t, filepath.Join(cfg.RepoRoot, "upstream", "src-a", "skills", name, "SKILL.md"), "---\nname: evil\ndescription: d\n---\n")
 	for _, answers := range []string{"n\nn\n", "y\ny\n"} {
-		s, err := app.Load(cfg.RepoRoot, home)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var out bytes.Buffer
-		err = reviewRun(s, "", strings.NewReader(answers), &out, true)
-		msg := out.String()
-		if err != nil {
-			msg += errorLine(err)
-		}
-		if strings.Contains(msg, "\x1b") {
-			t.Fatalf("raw escape in vet output for answers %q:\n%q", answers, msg)
+		msg, _ := reviewWith(mustLoad(t, cfg, home), "", answers, true)
+		if strings.Contains(msg, "\x1b") || !strings.Contains(msg, `Approve skills/ev\x1b[8mil? `) {
+			t.Fatalf("raw escape in the review for answers %q:\n%q", answers, msg)
 		}
 	}
 	if err := os.Remove(filepath.Join(cfg.RepoRoot, "dotcrate.vetted")); err != nil {
 		t.Fatal(err)
 	}
-	err := commands["install"](cfg, home)
-	if err == nil || strings.Contains(errorLine(err), "\x1b") || !strings.Contains(errorLine(err), `ev\x1b[8mil`) {
-		t.Fatalf("install refusal = %q; want the name escaped", errorLine(err))
+	out, err := do(cfg, home, "install")
+	if err == nil || strings.Contains(out, "\x1b") || !strings.Contains(out, `skills/ev\x1b[8mil`) {
+		t.Fatalf("install refusal = %q; want the name escaped", out)
 	}
 }
 
@@ -226,14 +253,15 @@ func TestVetEscapesComponentNamesInEveryMessage(t *testing.T) {
 // and the snapshot store, so a newline in either cannot fake a line of
 // the review either.
 func TestVetKeepsSourceAndBaseOnOneLine(t *testing.T) {
-	var out bytes.Buffer
-	w := &errWriter{w: &out}
-	printVet(w, app.VetView{Key: "o/n", Type: "skill", Source: "src\nfake", Base: "snap\nfake", Digest: "d"})
-	if w.err != nil {
-		t.Fatal(w.err)
-	}
-	got := out.String()
-	if !strings.Contains(got, `from upstream/src\nfake`+"\n") || !strings.Contains(got, `snapshot snap\nfake,`) {
+	got := seen(vetScreen("skills/n", app.VetView{Source: "src\nfake", Base: "b", BaseLabel: "snap\nfake", Digest: "d"}, true))
+	want := `skills/n   src\nfake, changed since you approved it
+
+  No file changed
+
+  digest          d
+  compared with   snap\nfake
+`
+	if got != want {
 		t.Fatalf("source or base not escaped onto one line:\n%s", got)
 	}
 }
@@ -247,18 +275,17 @@ func TestInstallRefusalKeepsANameOnOneLine(t *testing.T) {
 	if err := os.Rename(filepath.Join(cfg.RepoRoot, "upstream", "src-a", "skills", "gamma"), filepath.Join(cfg.RepoRoot, "upstream", "src-a", "skills", "x\n  forged line")); err != nil {
 		t.Fatal(err)
 	}
-	err := commands["install"](cfg, home)
-	if err == nil || strings.Contains(errorLine(err), "\n  forged line") {
-		t.Fatalf("install refusal = %q; want the name on one line", errorLine(err))
+	out, err := do(cfg, home, "install")
+	if err == nil || strings.Contains(out, "\n  forged line") || !strings.Contains(out, `x\n  forged line`) {
+		t.Fatalf("install refusal = %q; want the name on one line", out)
 	}
 }
 
 // The reason for a refusal names a file of the component. A line break in that
 // name does not end the line, so it cannot pass for the next component.
 func TestReviewKeepsARefusalOnOneLine(t *testing.T) {
-	var out strings.Builder
-	printVet(&errWriter{w: &out}, app.VetView{Key: "a/x", Type: app.Skills, Refused: "x/l\napproved a/x is not a regular file"})
-	if want := "== a/x (skills)\ncannot be approved: x/l\\napproved a/x is not a regular file\n\n"; out.String() != want {
-		t.Errorf("got %q, want %q", out.String(), want)
+	got := seen(vetScreen("skills/x", app.VetView{Source: "a", Refused: "x/l\napproved a/x is not a regular file"}, false))
+	if want := "✗ skills/x   a, cannot be approved\n\n  x/l\\napproved a/x is not a regular file\n"; got != want {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }

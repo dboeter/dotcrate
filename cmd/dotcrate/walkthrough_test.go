@@ -87,24 +87,19 @@ func TestWalkthrough(t *testing.T) {
 		if line == "dotcrate install" {
 			before = homeFiles(t, home)
 		}
-		run, verb, arg, err := route(args, true)
-		if run == nil {
-			t.Fatalf("%s: not a dotcrate command: %v", line, err)
-		}
-		out, err := stdoutOf(t, func() error { _, err := runResolved(run, verb, arg); return err })
+		out, err := asTyped(t, true, args[1:]...)
 		if err != nil {
 			t.Fatalf("%s: %v\n%s", line, err, out)
 		}
 		ran = append(ran, strings.Join(args[:min(len(args), 2)], " "))
 		switch line {
 		case "dotcrate install --dry-run":
-			got := filepath.ToSlash(strings.ReplaceAll(out, home, "~"))
-			if want := fences(doc, "text"); len(want) != 1 || got != want[0] {
-				t.Errorf("the preview prints\n%s\nthe document shows\n%s", got, strings.Join(want, "\n"))
+			if want := fences(doc, "text"); len(want) != 1 || out != want[0] {
+				t.Errorf("the preview prints\n%s\nthe document shows\n%s", out, strings.Join(want, "\n"))
 			}
 		case "dotcrate install", "dotcrate status --strict":
-			if out != "" {
-				t.Errorf("%s printed %q, the document says it prints nothing", line, out)
+			if first, _, _ := strings.Cut(out, "\n"); !strings.HasPrefix(first, "✓ ") || !strings.Contains(doc, "`"+first+"`") {
+				t.Errorf("%s answers %q, which the document does not show", line, first)
 			}
 		}
 		for _, rt := range []string{".claude", ".codex"} {
@@ -142,11 +137,7 @@ func TestWalkthrough(t *testing.T) {
 		if _, err := stdin.Seek(0, 0); err != nil {
 			t.Fatal(err)
 		}
-		run, verb, arg, err := route(append([]string{"dotcrate"}, args...), true)
-		if run == nil {
-			t.Fatalf("dotcrate %v: %v", args, err)
-		}
-		return stdoutOf(t, func() error { _, err := runResolved(run, verb, arg); return err })
+		return asTyped(t, true, args...)
 	}
 	must := func(args ...string) {
 		t.Helper()
@@ -164,7 +155,7 @@ func TestWalkthrough(t *testing.T) {
 		installed := filepath.Join(home, ".claude", "skills", skill, "SKILL.md")
 		old := read(t, installed)
 		must(append([]string{"update"}, args...)...)
-		if out, err := dotcrate("install"); err == nil || !strings.Contains(err.Error(), "install refused") {
+		if out, err := dotcrate("install"); err == nil || !strings.Contains(out, "Nothing installed, skills/"+skill+" is not approved\n") {
 			t.Fatalf("install of an update nobody reviewed: %v\n%s", err, out)
 		}
 		if read(t, installed) != old {

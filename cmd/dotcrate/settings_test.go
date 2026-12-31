@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dboeter/dotcrate/internal/core"
 	"github.com/dboeter/dotcrate/internal/plan"
 )
 
@@ -38,26 +37,21 @@ func TestSettingsRoundTripPerRuntime(t *testing.T) {
 			write(t, filepath.Join(repo, "settings", "s.json"), `{"theme": "dark", "nested": {"a": 1}}`)
 			write(t, dest, `{"runtimeKey": "mine", "nested": {"b": 2}}`)
 
-			if err := commands["install"](cfg, home); err != nil {
+			if _, err := do(cfg, home, "install"); err != nil {
 				t.Fatal(err)
 			}
 			want := map[string]any{"runtimeKey": "mine", "theme": "dark", "nested": map[string]any{"a": 1.0, "b": 2.0}}
 			if got := decodeFile(t, dest); !reflect.DeepEqual(got, want) {
 				t.Fatalf("installed %v", got)
 			}
-			if out := captureStdout(t, func() { _ = runStatus(cfg, home) }); out != "" {
-				t.Fatalf("status after install:\n%s", out)
-			}
-			// the runtime edits an owned key: status names it
+			mustDo(t, cfg, home, "status", "--strict")
+			// the runtime edits an owned key: status names it, and no other
 			write(t, dest, `{"runtimeKey": "mine2", "theme": "light", "nested": {"a": 1, "b": 2}}`)
-			out := captureStdout(t, func() { _ = runStatus(cfg, home) })
-			if !strings.Contains(out, core.StatusDrifted+"|"+runtime+"|"+dest+"#/theme") || strings.Contains(out, "runtimeKey") {
-				t.Fatalf("status after edit:\n%s", out)
-			}
-			if err := commands["install"](cfg, home); err != nil {
+			mustSay(t, "status after edit", mustDo(t, cfg, home, "status"), "! 1 setting needs attention\n\n  ~ "+filepath.Base(dest)+"   "+runtime+"   theme, not as in the config\n\n→ dotcrate install\n")
+			if _, err := do(cfg, home, "install"); err != nil {
 				t.Fatal(err)
 			}
-			if err := commands["uninstall"](cfg, home); err != nil {
+			if _, err := do(cfg, home, "uninstall"); err != nil {
 				t.Fatal(err)
 			}
 			want = map[string]any{"runtimeKey": "mine2", "nested": map[string]any{"b": 2.0}}
@@ -82,41 +76,38 @@ func TestCodexSettingsRoundTripKeepsMachineTables(t *testing.T) {
 	machine := "# mine\nmodel = \"gpt-5\"\n\n[projects.\"/home/u/code\"]\ntrust_level = \"trusted\"\n\n[tui]\ntheme = \"dark\"\n\n[hooks.state.\"guard:0\"]\nenabled = true\ntrusted_hash = \"abc\"\n"
 	write(t, dest, machine)
 
-	var err error
-	out := captureStdout(t, func() { err = dryRun(t)(cfg, home) })
-	if err != nil || !strings.Contains(out, "settings "+dest+"\n") ||
-		!strings.Contains(out, "  + /model_reasoning_effort = \"high\"") || !strings.Contains(out, "  + /tui/animations = false") {
-		t.Fatalf("dry run err %v:\n%s", err, out)
-	}
-	if err := commands["install"](cfg, home); err != nil {
+	mustSay(t, "dry run", mustDo(t, cfg, home, "install", "--dry-run"), `2 settings would change
+
+  + config.toml   codex   model_reasoning_effort: "high"
+  + config.toml   codex   tui.animations: false
+
+→ dotcrate install
+`)
+	if _, err := do(cfg, home, "install"); err != nil {
 		t.Fatal(err)
 	}
 	installed := "# mine\nmodel = \"gpt-5\"\nmodel_reasoning_effort = \"high\"\n\n[projects.\"/home/u/code\"]\ntrust_level = \"trusted\"\n\n[tui]\ntheme = \"dark\"\nanimations = false\n\n[hooks.state.\"guard:0\"]\nenabled = true\ntrusted_hash = \"abc\"\n"
 	if got := read(t, dest); got != installed {
 		t.Fatalf("installed:\n%s\nwant:\n%s", got, installed)
 	}
-	if out := captureStdout(t, func() { _ = runStatus(cfg, home) }); out != "" {
-		t.Fatalf("status after install:\n%s", out)
-	}
+	mustDo(t, cfg, home, "status", "--strict")
 	// Codex trusts another project and the user edits an owned key
 	edited := strings.Replace(installed, "animations = false", "animations = true", 1) + "\n[projects.\"/home/u/other\"]\ntrust_level = \"trusted\"\n"
 	write(t, dest, edited)
-	out = captureStdout(t, func() { _ = runStatus(cfg, home) })
-	if !strings.Contains(out, "DRIFTED|codex|"+dest+"#/tui/animations") || strings.Contains(out, "projects") {
-		t.Fatalf("status after edit:\n%s", out)
-	}
+	mustSay(t, "status after edit", mustDo(t, cfg, home, "status"), "! 1 setting needs attention\n\n  ~ config.toml   codex   tui.animations, not as in the config\n\n→ dotcrate install\n")
 	// the fragment moves on: install updates only dotcrate's lines, and leaves
-	// the dropped key the user edited (reported DRIFTED ... left in place)
+	// the dropped key the user edited, and says so
 	write(t, frag, "model_reasoning_effort = \"medium\"\n")
-	out = captureStdout(t, func() { err = commands["install"](cfg, home) })
-	if err != nil || !strings.Contains(out, "DRIFTED "+dest+"#/tui/animations left in place") {
-		t.Fatalf("install err %v:\n%s", err, out)
-	}
+	mustSay(t, "install", mustDo(t, cfg, home, "install"), `✓ Installed, 1 setting changed
+
+  ~ config.toml   codex   model_reasoning_effort: "high" → "medium"
+  ! config.toml   codex   tui.animations: true, left there, you edited it
+`)
 	if got := read(t, dest); !strings.Contains(got, "model_reasoning_effort = \"medium\"") || !strings.Contains(got, "animations = true") ||
 		!strings.Contains(got, "[projects.\"/home/u/other\"]") || !strings.Contains(got, "trusted_hash = \"abc\"") {
 		t.Fatalf("after update:\n%s", got)
 	}
-	if err := commands["uninstall"](cfg, home); err != nil {
+	if _, err := do(cfg, home, "uninstall"); err != nil {
 		t.Fatal(err)
 	}
 	want := strings.Replace(machine, "theme = \"dark\"\n", "theme = \"dark\"\nanimations = true\n", 1) + "\n[projects.\"/home/u/other\"]\ntrust_level = \"trusted\"\n"
@@ -135,26 +126,22 @@ func TestComposedInstructionsRoundTrip(t *testing.T) {
 	write(t, filepath.Join(repo, "instructions", "shared.md"), "# Shared\n")
 	write(t, filepath.Join(repo, "instructions", "claude.md"), "# Claude\n")
 	dest := filepath.Join(home, ".claude", "CLAUDE.md")
-	if err := commands["install"](cfg, home); err != nil {
+	if _, err := do(cfg, home, "install"); err != nil {
 		t.Fatal(err)
 	}
 	if got := read(t, dest); got != "# Shared\n\n# Claude\n" {
 		t.Fatalf("installed %q", got)
 	}
-	if out := captureStdout(t, func() { _ = runStatus(cfg, home) }); out != "" {
-		t.Fatalf("status after install:\n%s", out)
-	}
+	mustDo(t, cfg, home, "status", "--strict")
 	write(t, filepath.Join(repo, "instructions", "shared.md"), "# Shared v2\n")
-	if out := captureStdout(t, func() { _ = runStatus(cfg, home) }); !strings.Contains(out, "DRIFTED|claude|"+dest) {
-		t.Fatalf("status after a source edit:\n%s", out)
-	}
-	if err := commands["install"](cfg, home); err != nil {
+	mustHave(t, "status after a source edit", mustDo(t, cfg, home, "status"), "  ~ CLAUDE.md   claude   out of date\n")
+	if _, err := do(cfg, home, "install"); err != nil {
 		t.Fatal(err)
 	}
 	if got := read(t, dest); got != "# Shared v2\n\n# Claude\n" {
 		t.Fatalf("reinstalled %q", got)
 	}
-	if err := commands["uninstall"](cfg, home); err != nil {
+	if _, err := do(cfg, home, "uninstall"); err != nil {
 		t.Fatal(err)
 	}
 	if exists(dest) {
@@ -171,32 +158,24 @@ func TestCodexInstructionsRoundTrip(t *testing.T) {
 	write(t, filepath.Join(repo, "install.yml"), "runtimes:\n  codex:\n    instructions: instructions/codex.md\n")
 	write(t, filepath.Join(repo, "instructions", "codex.md"), "# Codex\n")
 	dest := filepath.Join(home, ".codex", "AGENTS.md")
-	if err := commands["install"](cfg, home); err != nil {
+	if _, err := do(cfg, home, "install"); err != nil {
 		t.Fatal(err)
 	}
 	if got := read(t, dest); got != "# Codex\n" {
 		t.Fatalf("installed %q", got)
 	}
-	if out := captureStdout(t, func() { _ = runStatus(cfg, home) }); out != "" {
-		t.Fatalf("status after install:\n%s", out)
-	}
+	mustDo(t, cfg, home, "status", "--strict")
 	write(t, dest, "# Codex, edited\n")
-	if out := captureStdout(t, func() { _ = runStatus(cfg, home) }); !strings.Contains(out, "DRIFTED|codex|"+dest) {
-		t.Fatalf("status after an edit:\n%s", out)
-	}
-	out := captureStdout(t, func() {
-		if err := commands["uninstall"](cfg, home); err != nil {
-			t.Fatal(err)
-		}
-	})
-	if !strings.Contains(out, "DRIFTED "+dest+" left in place (backed up)") || read(t, dest) != "# Codex, edited\n" {
-		t.Fatalf("uninstall:\n%s", out)
+	mustHave(t, "status after an edit", mustDo(t, cfg, home, "status"), "  ~ AGENTS.md   codex   edited there\n")
+	mustHave(t, "uninstall", mustDo(t, cfg, home, "uninstall"), "  ! AGENTS.md   codex   left there, you edited it\n")
+	if read(t, dest) != "# Codex, edited\n" {
+		t.Fatal("uninstall changed the edited file")
 	}
 	write(t, dest, "# Codex\n")
-	if err := commands["install"](cfg, home); err != nil {
+	if _, err := do(cfg, home, "install"); err != nil {
 		t.Fatal(err)
 	}
-	if err := commands["uninstall"](cfg, home); err != nil {
+	if _, err := do(cfg, home, "uninstall"); err != nil {
 		t.Fatal(err)
 	}
 	if exists(dest) {

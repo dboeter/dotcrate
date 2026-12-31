@@ -71,7 +71,7 @@ func TestHermeticRoundTrip(t *testing.T) {
 
 	// clone → dotcrate install, through the repo-lock wrapper: core takes the
 	// machine lock inside it
-	if err := commands["install"](cfg, home); err != nil {
+	if _, err := do(cfg, home, "install"); err != nil {
 		t.Fatal(err)
 	}
 	claudeSkill := filepath.Join(home, ".claude", "skills", "alpha", "SKILL.md")
@@ -87,44 +87,34 @@ func TestHermeticRoundTrip(t *testing.T) {
 		t.Fatalf("index content %q", got)
 	}
 
-	assertSilent := func() {
+	assertClean := func() {
 		t.Helper()
-		lines, err := statusLines(cfg, home)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(lines) != 0 {
-			t.Fatalf("status not silent: %v", lines)
+		if out, err := do(cfg, home, "status", "--strict"); err != nil {
+			t.Fatalf("status not clean: %v\n%s", err, out)
 		}
 	}
-	assertSilent()
+	assertClean()
 
-	// hand-edit an installed file → status reports DRIFTED
+	// hand-edit an installed file → status names it, and no other
 	orig := read(t, claudeSkill)
 	write(t, claudeSkill, "hacked\n")
-	lines, err := statusLines(cfg, home)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(lines) != 2 || lines[0] != "Installed files that differ from the plan:" || !strings.HasPrefix(lines[1], "  DRIFTED|claude|") {
-		t.Fatalf("status = %v, want exactly one DRIFTED verdict under its heading", lines)
-	}
+	mustSay(t, "status", mustDo(t, cfg, home, "status"), "! 1 component needs attention\n\n  ~ skills/alpha   claude   edited there\n\n→ dotcrate install\n")
 
 	// reinstall restores
-	if err := runInstall(cfg, home); err != nil {
+	if _, err := do(cfg, home, "install"); err != nil {
 		t.Fatal(err)
 	}
 	if got := read(t, claudeSkill); got != orig {
 		t.Fatalf("reinstall did not restore: %q", got)
 	}
-	assertSilent()
+	assertClean()
 
 	// the user takes ownership of the seeded file; status never compares
 	write(t, seeded, "user-owned\n")
-	assertSilent()
+	assertClean()
 
 	// uninstall: no owned files remain; foreign and seeded survive
-	if err := runUninstall(cfg, home); err != nil {
+	if _, err := do(cfg, home, "uninstall"); err != nil {
 		t.Fatal(err)
 	}
 	for _, p := range []string{claudeSkill, codexSkill, index} {
@@ -140,14 +130,14 @@ func TestHermeticRoundTrip(t *testing.T) {
 	}
 
 	// second install and uninstall are safe
-	if err := runInstall(cfg, home); err != nil {
+	if _, err := do(cfg, home, "install"); err != nil {
 		t.Fatal(err)
 	}
 	if got := read(t, seeded); got != "user-owned\n" {
 		t.Fatalf("re-seed overwrote the user-owned file: %q", got)
 	}
-	assertSilent()
-	if err := runUninstall(cfg, home); err != nil {
+	assertClean()
+	if _, err := do(cfg, home, "uninstall"); err != nil {
 		t.Fatal(err)
 	}
 	if exists(claudeSkill) || exists(codexSkill) || exists(index) {

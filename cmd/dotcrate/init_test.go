@@ -17,7 +17,8 @@ import (
 
 func runInit(t *testing.T, repo, home string) error {
 	t.Helper()
-	return commands["init"](plan.Config{RepoRoot: repo}, home)
+	_, err := do(plan.Config{RepoRoot: repo}, home, "init")
+	return err
 }
 
 func installedRuntimes(t *testing.T, repo string) []string {
@@ -66,8 +67,13 @@ func TestInitThenUpInstallsNothing(t *testing.T) {
 		}
 	}
 	cfg := plan.Config{RepoRoot: repo}
-	if err := commands["install"](cfg, home); err != nil {
-		t.Fatalf("install on a fresh init: %v", err)
+	const nothing = `Nothing to install yet, no runtime selects a component
+
+→ dotcrate import          copy in what your runtimes already have
+→ dotcrate add <git-url>   borrow from a repository
+`
+	for _, args := range [][]string{{"status"}, {"install", "--dry-run"}, {"install"}, {"install"}, {"install", "--dry-run"}} {
+		mustSay(t, strings.Join(args, " "), mustDo(t, cfg, home, args...), nothing)
 	}
 	if entries, err = os.ReadDir(repo); err != nil || len(entries) != 5 {
 		t.Fatalf("install wrote into the config dir: %v %v", entries, err)
@@ -87,13 +93,9 @@ func TestInitThenUpInstallsNothing(t *testing.T) {
 			t.Fatalf("up on an empty config created ~/.claude/%s", dir)
 		}
 	}
-	lines, err := statusLines(cfg, home)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(lines) != 0 {
-		t.Fatalf("status not silent after init + up: %v", lines)
-	}
+	mustSay(t, "status", mustDo(t, cfg, home, "status", "--strict"), nothing)
+	mustSay(t, "check", mustDo(t, cfg, home, "check"), "✓ No problems found\n")
+	mustSay(t, "uninstall", mustDo(t, cfg, home, "uninstall"), "✓ Nothing to remove, DotCrate has nothing installed\n")
 }
 
 // matrix: block

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -41,9 +40,13 @@ func TestCLIUpdateIsRecorded(t *testing.T) {
 	if added != 1 || !maps.Equal(before, after) {
 		t.Errorf("%d history files; the other files are unchanged: %v", added, maps.Equal(before, after))
 	}
-	out, err := run("history")
-	if err != nil || !strings.Contains(out, "update failed") || !strings.Contains(out, `reason: newer\nskills`) || !strings.Contains(out, "pin unchanged") || !strings.Contains(out, "vendir") {
-		t.Errorf("history = %v\n%s", err, out)
+	out, err := run("history", "-v")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustHave(t, "history -v", out, "1 change to your sources\n\n", "   acme   failed, stays at "+strings.Repeat("a", 40)+"\n", `"newer\nskills"`, "vendir")
+	if out, _ := run("history"); strings.Contains(out, "vendir") || !strings.Contains(out, "   acme   failed, stays at aaaaaaa\n") {
+		t.Errorf("history says\n%s", out)
 	}
 	if _, err := run("history", "nosuch"); err == nil {
 		t.Error("history of an undeclared source")
@@ -51,47 +54,47 @@ func TestCLIUpdateIsRecorded(t *testing.T) {
 }
 
 func TestParseUpdate(t *testing.T) {
-	source, ref, note, err := parseUpdate([]string{"acme", "--ref", "v2", "--note", "why not"})
-	if source != "acme" || ref != "v2" || note != "why not" || err != nil {
-		t.Error(source, ref, note, err)
+	if a, err := readUpdateArgs([]string{"acme", "--ref", "v2", "--note", "why not"}); err != nil || a != (updateArgs{source: "acme", ref: "v2", note: "why not"}) {
+		t.Error(a, err)
 	}
-	if _, _, _, err := parseUpdate([]string{"--ref", "v2"}); err == nil {
+	if _, err := readUpdateArgs([]string{"--ref", "v2"}); err == nil {
 		t.Error("--ref without a source")
 	}
-	if _, _, note, err := parseUpdate([]string{"--note", "all of them"}); note != "all of them" || err != nil {
-		t.Error(note, err)
+	if a, err := readUpdateArgs([]string{"--note", "all of them", "-v"}); err != nil || a != (updateArgs{note: "all of them", verbose: true}) {
+		t.Error(a, err)
 	}
-	if run, _, _, err := route([]string{"dotcrate", "history", "a", "b"}, false); run != nil {
+	if inv, err := route([]string{"history", "a", "b"}, false); inv.run != nil || err == nil {
 		t.Error("history of two sources", err)
 	}
 }
 
-func TestPrintHistoryShowsPinsComponentsAndWarnings(t *testing.T) {
+func TestHistoryShowsPinsComponentsAndWarnings(t *testing.T) {
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.Local)
 	one := func(sha string) []app.PinView { return []app.PinView{{Path: "acme", SHA: sha}} }
-	var out, warn bytes.Buffer
-	err := printHistory(&out, &warn, []app.HistoryView{{
+	views := []app.HistoryView{{
 		Source: "acme", Untracked: true, Unreadable: 2,
 		Entries: []app.HistoryEntry{
-			{At: time.Date(2026, 12, 17, 10, 4, 0, 0, time.UTC), Kind: "update", Outcome: "partial", From: one("aaaa"), To: one("bbbb"),
-				Components: []app.HistoryComponent{{ID: "skills/acme/x\x1b[2J", Change: "changed", Approved: true}}, Note: "why", Error: "line one\nline two"},
-			{Kind: "postpone", From: one("bbbb"), Proposed: one("eeee")},
-			{Kind: "add", Outcome: "applied", To: []app.PinView{{Path: "acme/skills", SHA: "cccc"}, {Path: "acme/agents", SHA: "dddd"}}},
+			{At: time.Date(2026, 12, 17, 10, 4, 0, 0, time.Local), Kind: "update", Outcome: "partial", From: one("aaaaaaaaaa"), To: one("bbbbbbbbbb"),
+				Components: []app.HistoryComponent{{ID: "skills/acme/x\x1b[2J", Change: "changed", Approved: true}, {ID: "agents/acme/y", Change: "removed"}}, Note: "why", Error: "line one\nline two"},
+			{At: time.Date(2026, 12, 16, 9, 0, 0, 0, time.Local), Kind: "postpone", From: one("bbbbbbbbbb"), Proposed: one("eeeeeeeeee")},
+			{At: time.Date(2025, 12, 15, 9, 0, 0, 0, time.Local), Kind: "add", Outcome: "applied", To: []app.PinView{{Path: "acme/skills", SHA: "cccccccccc"}, {Path: "acme/agents", SHA: "dddddddddd"}}},
 		},
-	}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{
-		"2026-12-17 10:04Z  acme  update partial  aaaa -> bbbb\n", `  changed skills/acme/x\x1b[2J (approved)` + "\n",
-		"  postponed, not applied  bbbb -> eeee\n", "  reason: why\n", "  error: line one\n    line two\n", "add applied  unpinned -> acme/skills@cccc,acme/agents@dddd\n",
-	} {
-		if !strings.Contains(out.String(), want) {
-			t.Errorf("missing %q in\n%s", want, out.String())
-		}
-	}
-	if !strings.Contains(warn.String(), "2 lines") || !strings.Contains(warn.String(), "outside this history") {
-		t.Errorf("warnings %s", warn.String())
-	}
+	}}
+	const warnings = `
+  ! 2 lines of the history cannot be read and are left out
+  ! acme is not where its last change left it, something else moved it, such as a git pull
+`
+	mustSay(t, "history", seen(historyScreen("", views, now, false)), `3 changes to your sources
+
+  17 Dec 10:04   acme                aaaaaaa → bbbbbbb, stopped halfway
+                 ~ skills/x\x1b[2J   "why"
+                 - agents/y
+  16 Dec 09:00   acme                put off: bbbbbbb → eeeeeee
+  15 Dec 2025    acme                added at ccccccc, ddddddd
+`+warnings)
+	mustHave(t, "history -v", seen(historyScreen("acme", views, now, true)), "3 changes to acme\n", " aaaaaaaaaa → bbbbbbbbbb, stopped halfway\n",
+		"\n                 line one\n                 line two\n", "added at acme/skills@cccccccccc, acme/agents@dddddddddd\n")
+	mustSay(t, "an empty history", seen(historyScreen("", nil, now, false)), "✓ No changes recorded yet\n")
 }
 
 // The whole way, against a server that refuses: what dotcrate update
@@ -130,7 +133,7 @@ func TestRefusedUpdateKeepsNoCredential(t *testing.T) {
 		write(t, filepath.Join(repo, "sources.yml"), "apiVersion: vendir.k14s.io/v1alpha1\nkind: Config\ndirectories:\n  - path: elsewhere\n    contents:\n      - path: other\n        git: {url: \"http://eve:0THERS3CRET@"+host+"/y.git\", ref: main}\n"+
 			"  - path: upstream\n    contents:\n      - path: acme\n        git: {url: \""+tc.url+"\", ref: main}\n")
 		write(t, filepath.Join(repo, "dotcrate.lock"), "apiVersion: vendir.k14s.io/v1alpha1\nkind: LockConfig\ndirectories:\n  - path: upstream\n    contents:\n      - path: acme\n        git: {sha: "+strings.Repeat("a", 40)+"}\n")
-		if err := updateCommand("acme", "", "")(plan.Config{RepoRoot: repo}, home); err == nil {
+		if _, err := do(plan.Config{RepoRoot: repo}, home, "update", "acme"); err == nil {
 			t.Fatal("updated from a server that refuses")
 		}
 		log, err := history.Load(core.HistoryPath(home, repo))

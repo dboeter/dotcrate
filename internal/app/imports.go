@@ -104,6 +104,9 @@ type ImportConfig struct {
 // ImportNote is one thing that an import does not cover.
 type ImportNote struct {
 	Runtime, Kind, Path, Text string
+	Target                    string // where Path leads, when it is a link over a whole directory
+	Unread                    bool   // nothing below Path was looked at
+	InTheWay                  bool   // install refuses to run because of it
 }
 
 // Imports lists what an import could bring into the config. It follows no
@@ -126,6 +129,7 @@ func (s *Session) imports(ctx context.Context) (ImportListing, error) {
 	for i, n := range out.Notes {
 		if s.inTheWay(n.Path) {
 			out.Notes[i].Text += inTheWayNote
+			out.Notes[i].InTheWay = true
 		}
 	}
 	listed, err := npxSkills(s.home)
@@ -195,7 +199,7 @@ func (s *Session) noteOtherLinks(l *ImportListing) {
 		}
 		named[v.Link] = true
 		to, _ := os.Readlink(v.Link)
-		l.Notes = append(l.Notes, ImportNote{Runtime: v.Owner, Path: v.Link, Text: "a link to " + to + inTheWayNote})
+		l.Notes = append(l.Notes, ImportNote{Runtime: v.Owner, Path: v.Link, Text: "a link to " + to + inTheWayNote, Target: to, InTheWay: true})
 	}
 }
 
@@ -602,8 +606,10 @@ func importNotes(view InventoryView) []ImportNote {
 			case FoundOK, FoundAbsent:
 			case FoundLinked:
 				note(l.Link, "a link to "+l.Target+", not followed; another installer or the user manages what it leads to")
+				out[len(out)-1].Target, out[len(out)-1].Unread = l.Target, true
 			default:
 				note(l.Path, l.Reason)
+				out[len(out)-1].Unread = true
 			}
 			for _, it := range l.Items {
 				switch {

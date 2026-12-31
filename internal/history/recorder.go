@@ -29,6 +29,9 @@ type Recorder struct {
 	// Approved names the components, by ID, whose approval the run wrote
 	// to the ledger.
 	Approved map[string]bool
+	// Records is what Finish found the run did, also when it could not
+	// write that down: one for each source it changed or failed for.
+	Records []Record
 
 	repo, path, note string
 	kind             Kind
@@ -79,7 +82,6 @@ func (r *Recorder) Finish(runErr error) (n int, err error) {
 		}
 	}
 	slices.Sort(names)
-	var recs []Record
 	for _, name := range slices.Compact(names) {
 		old, was := r.before[name]
 		cur, is := after[name]
@@ -100,9 +102,9 @@ func (r *Recorder) Finish(runErr error) (n int, err error) {
 			rec.Outcome, rec.Error = Failed, cause(r.Step, runErr)
 		}
 		rec.Components = diff(old.comps, cur.comps, r.Approved)
-		recs = append(recs, rec)
+		r.Records = append(r.Records, rec)
 	}
-	return len(recs), Append(r.path, recs...)
+	return len(r.Records), Append(r.path, r.Records...)
 }
 
 // guard turns a panic while recording into an error. The run goes on and

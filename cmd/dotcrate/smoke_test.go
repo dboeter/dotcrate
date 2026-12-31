@@ -190,10 +190,10 @@ func smokeInstall(t *testing.T) string {
     instructions: instructions/shared.md
     settings: settings/freehand.json
 `)
-	if err := commands["install"](cfg, home); err != nil {
+	if _, err := do(cfg, home, "install"); err != nil {
 		t.Fatalf("dotcrate install: %v", err)
 	}
-	if out := captureStdout(t, func() { _ = runStatus(cfg, home) }); out != "" {
+	if out, err := do(cfg, home, "status", "--strict"); err != nil {
 		t.Fatalf("dotcrate status after install:\n%s", out)
 	}
 	return home

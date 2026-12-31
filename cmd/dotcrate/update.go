@@ -3,89 +3,178 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
-	"io"
 	"os"
 	"os/signal"
+	"slices"
+	"strings"
 
+	"github.com/dboeter/dotcrate/internal/app"
 	"github.com/dboeter/dotcrate/internal/core"
 	"github.com/dboeter/dotcrate/internal/fetch"
 	"github.com/dboeter/dotcrate/internal/history"
+	"github.com/dboeter/dotcrate/internal/manifest"
 	"github.com/dboeter/dotcrate/internal/plan"
 	"github.com/dboeter/dotcrate/internal/textfmt"
 )
 
+// updateArgs is dotcrate update's command line: update [<source>] [--ref R]
+// [--note N].
+type updateArgs struct {
+	source, ref, note string
+	verbose           bool
+}
+
+func parseUpdate(args []string, _ bool) (invocation, error) {
+	a, err := readUpdateArgs(args)
+	return invocation{part: a.source != "", run: updateCommand(a)}, err
+}
+
+func readUpdateArgs(args []string) (updateArgs, error) {
+	var a updateArgs
+	f := newFlags("update")
+	f.StringVar(&a.ref, "ref", "", "")
+	f.StringVar(&a.note, "note", "", "")
+	source, err := f.parse(args, "one source")
+	if err == nil && source == "" && a.ref != "" {
+		err = f.misuse("--ref needs a source")
+	}
+	a.source, a.verbose = source, f.verbose
+	return a, err
+}
+
 // updateCommand is dotcrate update: it moves every pin, or with a source only
-// that source's (after writing ref into its entries), and prints the
-// change report. note is the operator's reason, kept with the outcome in
-// the source history, which holds a failed run too. Ctrl-C stops vendir and returns, so a --ref the sync
-// did not apply is put back in sources.yml.
-func updateCommand(source, ref, note string) command {
-	return func(cfg plan.Config, home string) error {
-		if _, err := history.CleanNote(note); err != nil {
-			return err
+// that source's (after writing the ref into its entries), and says which
+// components that changed. The note is the operator's reason, kept with the
+// outcome in the source history, which holds a failed run too. Ctrl-C stops
+// vendir and returns, so a --ref the sync did not apply is put back in
+// sources.yml.
+func updateCommand(a updateArgs) command {
+	return withRepoLock(func(cfg plan.Config, home string) (screen, error) {
+		if _, err := history.CleanNote(a.note); err != nil {
+			return screen{}, err
+		}
+		names, err := manifest.LoadSourceNames(cfg.RepoRoot)
+		if err != nil {
+			return screen{}, err
+		}
+		if len(names) == 0 && a.source == "" {
+			return screen{head: answer(fine, "No sources to update yet"), next: []hint{{"dotcrate add <git-url>", "borrow from a repository"}}}, nil
 		}
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 		defer stop()
 		snapshots := core.SnapshotDir(home, cfg.RepoRoot)
 		var only []string
-		if source != "" {
-			only = []string{source}
+		if a.source != "" {
+			only = []string{a.source}
 		}
-		rec := history.Start(cfg.RepoRoot, core.HistoryPath(home, cfg.RepoRoot), history.Update, note, only...)
+		rec := history.Start(cfg.RepoRoot, core.HistoryPath(home, cfg.RepoRoot), history.Update, a.note, only...)
 		var report []fetch.Change
-		var err error
-		if source == "" {
+		if a.source == "" {
 			report, err = fetch.UpdateContext(ctx, cfg.RepoRoot, snapshots)
 		} else {
-			report, err = fetch.UpdateSource(ctx, cfg.RepoRoot, snapshots, source, ref)
+			report, err = fetch.UpdateSource(ctx, cfg.RepoRoot, snapshots, a.source, a.ref)
 		}
-		for _, c := range report {
-			fmt.Println(textfmt.EscapeLine(c.String()))
+		warnings := recorded(rec, err, a.note)
+		slices.Sort(names)
+		s := updated(a.source, len(slices.Compact(names)), rec, report, a.verbose)
+		s.add(warnings...)
+		if err != nil {
+			f := failure{explain(err), err}
+			if errors.Is(err, fetch.ErrNoLock) {
+				f.says.next = []hint{{"dotcrate update", "pins every source"}}
+			}
+			if len(report) > 0 { // it stopped after it had changed something
+				f.says.add(dim("  What changed before that"))
+				f.says.blocks = append(f.says.blocks, s.blocks...)
+			} else {
+				f.says.add(warnings...)
+			}
+			return screen{}, f
 		}
-		finishRecord(rec, err, note)
-		return err
-	}
+		return s, nil
+	})
 }
 
-// finishRecord writes a run's history record. A history that cannot be
-// written changes nothing about the run, so it is a warning.
-func finishRecord(rec *history.Recorder, runErr error, note string) {
-	n, err := rec.Finish(runErr)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "warning: not recorded in the source history: "+textfmt.EscapeError(err))
-	} else if n == 0 && note != "" {
-		fmt.Fprintln(os.Stderr, "note: no source changed, so the reason was not recorded")
-	}
-}
-
-// parseUpdate reads dotcrate update's arguments: an optional source, and
-// --ref, which needs one, and --note.
-func parseUpdate(args []string) (source, ref, note string, err error) {
-	fs := flag.NewFlagSet("update", flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
-	fs.StringVar(&ref, "ref", "", "")
-	fs.StringVar(&note, "note", "", "")
-	var rest []string
-	for len(args) > 0 {
-		if err := fs.Parse(args); err != nil {
-			return "", "", "", err
-		}
-		if fs.NArg() == 0 {
-			break
-		}
-		rest = append(rest, fs.Arg(0))
-		args = fs.Args()[1:]
-	}
+// updated shows each source that moved, with the components that changed.
+func updated(source string, sources int, rec *history.Recorder, report []fetch.Change, verbose bool) screen {
+	var s screen
+	moved := rec.Records
 	switch {
-	case len(rest) > 1:
-		return "", "", "", errors.New("takes one source")
-	case len(rest) == 1:
-		source = rest[0]
+	case len(report) == 0 && len(moved) == 0 && source != "":
+		s.head = answer(fine, source+" is up to date")
+	case len(report) == 0 && len(moved) == 0 && sources == 1:
+		s.head = answer(fine, "Your source is up to date")
+	case len(report) == 0 && len(moved) == 0:
+		s.head = answer(fine, "All "+plural(sources, "source")+" are up to date")
+	case source != "":
+		s.head = answer(fine, "Updated "+source)
+	default:
+		s.head = answer(fine, "Updated "+plural(len(moved), "source"))
+		if n := len(moved); n < sources {
+			s.head = answer(fine, fmt.Sprintf("Updated %d of %s", n, plural(sources, "source")))
+		}
 	}
-	if source == "" && ref != "" {
-		return "", "", "", errors.New("--ref needs a source")
+	w := 0
+	for _, r := range moved {
+		w = max(w, width(plain(r.Source)))
 	}
-	return source, ref, note, nil
+	for _, r := range moved {
+		e := app.HistoryEntry{Kind: string(r.Kind), Outcome: string(r.Outcome), Ref: r.Ref, RefFrom: r.RefFrom, From: pinViews(r.From), To: pinViews(r.To)}
+		block := []text{"  " + pad(plain(r.Source), w+3) + pinMove(e, verbose)}
+		block = append(block, changedComponents(r.Components, verbose)...)
+		if verbose {
+			for _, c := range report {
+				if strings.HasPrefix(c.Path, "upstream/"+r.Source+"/") {
+					block = append(block, "      "+changeMark(c.Kind)+" "+plain(c.Path))
+				}
+			}
+		}
+		s.add(block...)
+	}
+	for _, c := range report {
+		if c.Kind == fetch.ChangeNoSnapshot {
+			s.add("  " + mark(attention) + " " + plain(strings.TrimPrefix(c.Path, "upstream/")+": its old files were not kept, so the review shows every file"))
+		}
+	}
+	return s
+}
+
+// changedComponents lists what a run changed in one source.
+func changedComponents(comps []history.Component, verbose bool) []text {
+	var out []text
+	if verbose || len(comps) <= foldAbove {
+		for _, c := range comps {
+			out = append(out, "  "+changedComponent(c.ID, c.Change))
+		}
+		if len(comps) == 0 {
+			out = append(out, dim("  no component changed"))
+		}
+		return out
+	}
+	for _, did := range []string{fetch.ChangeAdded, fetch.ChangeChanged, fetch.ChangeRemoved} {
+		var items []item
+		for _, c := range comps {
+			if typ, name, _ := strings.Cut(c.ID, "/"); c.Change == did {
+				items = append(items, item{kind: typ, name: name})
+			}
+		}
+		if len(items) > 0 {
+			out = append(out, "  "+changeMark(did)+" "+plain(perKind(items)))
+		}
+	}
+	return append(out, dim("  -v names each of them"))
+}
+
+// recorded writes a run's history record. A history that cannot be written
+// changes nothing about the run, so it is a warning.
+func recorded(rec *history.Recorder, runErr error, note string) []text {
+	n, err := rec.Finish(runErr)
+	switch {
+	case err != nil:
+		return []text{"  " + mark(attention) + " " + plain("This is not in the history: "+textfmt.EscapeError(err))}
+	case n == 0 && note != "":
+		return []text{"  " + mark(attention) + " " + "No source changed, so your reason is not kept"}
+	}
+	return nil
 }

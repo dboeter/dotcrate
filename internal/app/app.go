@@ -179,6 +179,7 @@ type VerdictView struct {
 	Type                         ComponentType
 	Origin, Component, Installed string
 	Edited                       bool // a DRIFTED file that somebody edited where it is installed
+	Moved                        bool // a DRIFTED file for which the config has other content since the last install
 	Adoptable                    bool // an Edited one whose edit Adopt can take back into the config
 }
 
@@ -654,7 +655,7 @@ func (s *Session) Status() []VerdictView {
 			Code: v.Code, Owner: v.Owner, Destination: v.Destination, Key: v.Key, Reason: v.Reason, Link: v.Link, Action: v.Action,
 			ComponentID: attributionID(from), Type: ComponentType(from.Type),
 			Origin: from.Origin, Component: from.Component, Installed: from.Installed,
-			Edited: v.Edited, Adoptable: v.Edited && !v.Moved && adoptable(rec),
+			Edited: v.Edited, Moved: v.Moved, Adoptable: v.Edited && !v.Moved && adoptable(rec),
 		}
 		switch v.Owner {
 		case "":

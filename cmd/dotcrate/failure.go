@@ -1,0 +1,64 @@
+package main
+
+import (
+	"errors"
+	"path/filepath"
+	"strings"
+
+	"github.com/dboeter/dotcrate/internal/configdir"
+	"github.com/dboeter/dotcrate/internal/fetch"
+	"github.com/dboeter/dotcrate/internal/textfmt"
+)
+
+// failure is an error with the screen that words it.
+type failure struct {
+	says screen
+	err  error
+}
+
+func (f failure) Error() string { return f.err.Error() }
+func (f failure) Unwrap() error { return f.err }
+
+// misuse is a command line that dotcrate does not understand.
+func misuse(words string, next hint) error {
+	return failure{screen{head: answer(stopped, words), next: []hint{next}}, errors.New(words)}
+}
+
+// explain is the screen of an error. One that no command worded shows its
+// own text: the first line as the answer, the others below it.
+func explain(err error) screen {
+	if f := (failure{}); errors.As(err, &f) {
+		return f.says
+	}
+	if e := (*fetch.SyncError)(nil); errors.As(err, &e) {
+		s := screen{head: answer(stopped, "The download failed")}
+		s.add(errorLines(textfmt.EscapeError(err))...)
+		return s
+	}
+	first, rest, _ := strings.Cut(textfmt.EscapeError(err), "\n")
+	s := screen{head: answer(stopped, first)}
+	if rest != "" {
+		s.add(errorLines(rest)...)
+	}
+	return s
+}
+
+func errorLines(s string) []text {
+	var out []text
+	for _, l := range strings.Split(s, "\n") {
+		out = append(out, "  "+plain(strings.TrimPrefix(l, "  ")))
+	}
+	return out
+}
+
+// noConfig says where dotcrate looked for a config.
+func noConfig(err error, home, userConfig string) error {
+	next := []hint{{"dotcrate init", ""}}
+	if errors.Is(err, configdir.ErrNone) {
+		at := tilde(home, filepath.Join(userConfig, configdir.Name))
+		return failure{screen{head: answer(stopped, "No config in this folder or in "+at), next: next}, err}
+	}
+	s := explain(err)
+	s.next = next
+	return failure{s, err}
+}

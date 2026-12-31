@@ -6,8 +6,8 @@
 [tui.md](tui.md), the GUI's API server in [gui.md](gui.md)) drives. It exposes plain functions over plain structs, with no terminal
 or HTTP types, and its own view types, so an interface imports none of
 `manifest`, `components`, `plan`, `check`, `core`, or `fetch`. `cmd/dotcrate`
-uses it for `dotcrate tui`, `dotcrate add`, `dotcrate import`, `dotcrate review`, `dotcrate status`, and the
-next-step line every verb prints; every other verb calls those packages
+uses it for `dotcrate tui`, `dotcrate add`, `dotcrate import`, `dotcrate review`, `dotcrate history`, `dotcrate status`, `dotcrate check`, and the
+next step that a verb names; every other verb calls those packages
 directly, and `TestFacadeAgreesWithCLI` keeps the two in step on one
 fixture (plan, check, install, status, uninstall).
 
@@ -31,7 +31,7 @@ flowchart LR
 | --- | --- |
 | `Components`, `Runtimes`, `Records`, `Findings`, `PlanError`, `Status`, `Overrides`, `Sources` | read the derived state; a component reads `included`, `excluded`, `not-selected`, or `unsupported` per runtime; a record carries its renderer; a content finding in a component no runtime selects is marked `Unselected`, since it blocks no install |
 | `Components` (description) | `Description` is the frontmatter's `description` on one line, read from the first 64 KiB of the preview file on every rescan, with the readers `Search` uses, so a link is not followed and a FIFO does not block. It is empty when the file has none or cannot be read: the content gates report that file |
-| `Status` (attribution) | a verdict carries the component, the type and the runtime of the record that planned its destination. No record plans a `STALE` one, so it has no `Owner`, `Origin` or `Component`. Its `Runtime`, `Type` and `Installed` come from the path ([known locations](planning.md#known-locations)), and `ComponentID` is the one component that has that name now, or empty when there is none or more than one. `Edited` marks a `DRIFTED` file that somebody edited in its runtime, and `Adoptable` one whose edit `Adopt` takes: the plan did not move, the file comes from an own component, and its renderer can be reversed |
+| `Status` (attribution) | a verdict carries the component, the type and the runtime of the record that planned its destination. No record plans a `STALE` one, so it has no `Owner`, `Origin` or `Component`. Its `Runtime`, `Type` and `Installed` come from the path ([known locations](planning.md#known-locations)), and `ComponentID` is the one component that has that name now, or empty when there is none or more than one. `Edited` marks a `DRIFTED` file that somebody edited in its runtime, `Moved` one for which the config has other content since the last install, and `Adoptable` one whose edit `Adopt` takes: the plan did not move, the file comes from an own component, and its renderer can be reversed |
 | `Components` (approval) | each component also carries its identity `ID` (`<type>/<origin>/<name>`, unique where `origin/name` is not), `Selected`, and for the files in the config now `Vendored`, `Source`, `Pins` (of the `sources.yml` entry that provides it, since the entries of one source can differ), `Digest` and `Approval`: `own`, `approved`, `needs-review` or `refused` (with `Refused`). The digests and the ledger are read under the lock on every rescan and after an approval, never by the view. `Update` is `available` or `reviewed` while a staged update changes the component |
 | `PlanDigest` | a fingerprint of the complete install plan: every record, the bytes it places (a merge or seed by its source file), and every status verdict; empty when the plan does not compose |
 | `RunInstall(ctx, digest, progress)` | `RunProgress("install")` that refuses with `ErrPlanChanged`, after the fetch and checks and before the approval gate and any runtime mutation, when the plan it would apply has another `PlanDigest` than `digest` (an empty digest installs as `RunProgress` does) |
@@ -48,7 +48,7 @@ flowchart LR
 | `History(source)` | the recorded changes of one source, or with an empty name of every declared one, newest first, read from disk under the shared lock ([source history](vendoring-and-checks.md#source-history)); `Untracked` when the pin is not the one the newest record left, `Unreadable` and `Problem` when the file is damaged. Never an input to a gate |
 | `Close` | removes the staged updates' files (dotcrate-ui calls it when it stops) |
 | `Needs` | what the operator has to do next, most urgent first: unsaved edits, a plan that does not compose, check errors, components waiting for approval, drift, unpinned sources; each with a count, a sentence that names no command or key, and the CLI command that does it (empty for a save or a manifest fix). `NeedsOf` computes the same list from views a front end already holds |
-| `Diagnose` | per runtime of the staged plan, whether it reads what dotcrate installs (`ignored`, `read`, `failed`, `unavailable`, `untested`), with evidence and next step; reads files at the call, starts no runtime, and stays out of `Status` and `Needs`; fails when the plan does not compose |
+| `Diagnose` | per runtime of the staged plan, whether it reads what dotcrate installs (`ignored`, `read`, `failed`, `unavailable`, `untested`), with evidence and next step, and what is left without an answer (`Contents`); reads files at the call, starts no runtime, and stays out of `Status` and `Needs`; fails when the plan does not compose |
 | `ConfigDir`, `Home` | the config directory and the home directory the session targets |
 | `File(path)` | one file inside the config directory, absolute or relative to it (a preview, a finding's path); anything outside it after symlinks are resolved, or a directory, is refused |
 | `Search(ctx, query)` | the components whose name, description or text files hold the query, with each match's file, line and excerpt; reads the files anew on every call, within fixed limits ([Search](#search)) |
@@ -194,7 +194,9 @@ verdicts say (`Verdict.Link`).
 
 **Notes** are what no import covers: a link over a whole directory, an
 entry that is no component, an instruction file, settings keys, and
-hooks that another tool registered. A component of which DotCrate placed
+hooks that another tool registered. `Unread` marks a place that was not
+looked in, `InTheWay` a link that stops an install, and `Target` says where
+a link leads. A component of which DotCrate placed
 every copy is only counted (`Managed`). When a link stops an install, core
 sends the user to this listing. So the notes also name each such link that
 no copy names: one inside a component, or one outside the runtimes'
@@ -275,7 +277,8 @@ import causes from what waits for an install anyway (`Already`).
 over many setups and compares every file of the home with the preview.
 
 `Refused` names every reason that install checks before it writes: links,
-files it cannot read or place, and failed gates. While there is one,
+files it cannot read or place, and failed gates. A reason about one path
+also comes apart, as `Path` and `Message`. While there is one,
 install changes nothing, and the rest says what it does once the
 reasons are gone. When the plan of one runtime does not compose, the
 others are composed one by one, so their forecast still shows.
@@ -796,8 +799,8 @@ new sentinel is not in it.
   that no sync on this machine has changed has none, and every file
   reads as added. Only sources `sources.yml` still declares are
   snapshotted, so removing a source keeps no copy of its tree.
-- `cmd/dotcrate` is not routed through the facade, except `dotcrate add`.
-  Whether every verb should be, for one code path, is open.
+- `cmd/dotcrate` runs `init`, `update`, `install` and `uninstall` without the
+  facade. Whether every verb should go through it, for one code path, is open.
 - Deferred: each edit still composes the plan twice (once in
   `check.Config`'s plan gate, once for the records) and validates it
   three times (`check`, `recompute`, `core.Status`). On the author's config (39

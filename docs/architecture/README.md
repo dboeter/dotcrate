@@ -120,7 +120,7 @@ into the config as an own component ([facade.md](facade.md#import), ADRs
 0021 and 0026). For a skill that `npx skills` installed, the listing also
 prints the `dotcrate add` command that borrows it from its repository.
 
-`dotcrate review [<origin>/<name>]` is the review step. It shows each selected
+`dotcrate review [<type>/<name>]` is the review step. It shows each selected
 vendored component that `dotcrate.vetted` does not approve: its diff
 since the newest upstream snapshot whose content the ledger approves,
 and check's content findings. On a terminal the operator approves it,
@@ -139,19 +139,28 @@ a pulled bump, therefore installs without network. It then runs the manifest
 gates and the content gates over the components `install.yml` selects
 (`check.ForInstall`), so a broken component nothing selects blocks no
 install; then the approval gate, and compose, validate, apply, verify.
-`dotcrate install --dry-run` lists what install would change and fetches
-nothing (ADR 0024). It names each file that install would create, replace,
-remove, leave behind or take over as it is, and what stops it
-(`core.Forecast`). Per `merge` destination it lists each owned key install
-would add, change, remove, leave in place or take over as it is
-(`core.MergeChanges`, built on `core.MergePreview`), so a settings change is
-reviewed by value, not by file name. `--verbose` prints the whole plan first.
+`dotcrate install --dry-run` says what install would change and fetches
+nothing (ADR 0024). `core.Forecast` names each file that install would
+create, replace, remove, leave behind or take over as it is, and what stops
+it. `core.MergeChanges`, built on `core.MergePreview`, names the same for
+each owned key of a `merge` destination. `cmd/dotcrate/changes.go` sums both
+up per component and runtime. A settings change shows the old and the new
+value, unless one is long or the name of the key suggests a secret.
+`--verbose` prints the whole plan first. `install` and `uninstall` say what
+they did in the same words, from the same forecast, made just before they
+write.
 
-After each verb but `tui`, `cmd/dotcrate` loads the config through the
-facade and prints the command of the most urgent `Needs` item on stderr
-(`next: dotcrate review (…)`), so stdout stays machine-readable. It prints
-nothing when that item has no command, is the verb just run, or is
-check after `check`, `install` or `add`, which print the findings.
+A verb returns one screen (`cmd/dotcrate/screen.go`): the plan when
+`--verbose` asks for it, the answer in one line, what it is about, and what
+to type next. `dotcrate` prints it on stdout, and an error without a screen
+on stderr. Only `review` prints as it goes, since it waits for answers. Text
+from outside is escaped when it becomes part of a screen, and color goes
+when stdout is no terminal or `NO_COLOR` is set. When a verb names no next
+step of its own, `cmd/dotcrate/next.go` loads the config through the facade
+and names the command of the most urgent `Needs` item. It names none when
+that item has no command, is the verb just run, or is check after `check`,
+`install`, `add` or `status`, which name the errors. The
+[guide](../guide.md#what-you-see) says what a script can rely on.
 
 Commits record state changes of the source of truth: a ref bump that
 changed `upstream/`, or an edit to own components or manifests. Install
@@ -355,14 +364,14 @@ assertion, its marker, and this row together.
 | check, install, uninstall, status | a `settings:` fragment owns a key its runtime writes per machine (Codex `projects`, `hooks`, `notice`; Pi `lastChangelogVersion`; agy `trustedWorkspaces`, `gcp`; Freehand `projects`, `web_projects`, `project_scripts`) | block, before any mutation, naming the key | `TestSettingsRefuseMachineKeys` |
 | check, install, uninstall, status | two `merge` records of one destination name different formats | block, before any mutation | `TestValidateRefusesMixedMergeFormatsAtOneDestination` |
 | check, install, uninstall, status | an `instructions:` list names a missing file, a file twice, or a vendored file | block, before any mutation, naming the file | `TestInstructionsListRefusals` |
-| `install --dry-run` | a planned settings file cannot be merged (malformed, a symlink or below one, an uneditable TOML shape) | block, after the changes and the reason are printed, as install would refuse | `TestDryRunRefusesAnUnmergeableSettingsFile` |
+| `install --dry-run` | a planned settings file cannot be merged (malformed, a symlink or below one, an uneditable TOML shape) | block, naming the reason and what else would change, as install would refuse | `TestDryRunRefusesAnUnmergeableSettingsFile` |
 | `status --strict` | status reports anything: a check error that blocks install, a vendored component waiting for review, or a file that differs from the plan | block, after the report; plain `dotcrate status` exits zero | `TestStatusStrictFailsOnDrift` |
 | check, install, `install --dry-run`, restore | a destination is secret-shaped: under a secret store in `$HOME` (`.ssh`, `.cache`, ...), in or at a path named for credentials, auth, caches, sessions or history, or a credential, session-database or history file name | block, before any mutation, naming the path and the way out (an override, or excluding the component); uninstall and status still take the plan (`TestUninstallAndStatusTakeASecretShapedPlan`) | `TestValidateRefusesSecretShapedDestinations` |
 | install, uninstall, status | `state.json` unreadable, or it names a file outside the home that it was written for | block, before any mutation | `TestCorruptStateFailsClosed` |
 | install, uninstall, status | the home directory was copied or renamed with its `state.json` | proceed: the records count for the files in this home, and the original's stay as they are | `TestACopiedHomeLeavesTheOriginalAlone` |
 | install, uninstall | machine lock held by another dotcrate | block, before any mutation | `TestApplyFailsWhileAnotherProcessHoldsTheMachineLock` |
 | install, status, `install --dry-run` | a file that install must compare, back up or remove cannot be read (no read access, a link to itself), or a named pipe or other special file is in a destination's place | block, before any mutation and without waiting, naming it; status reads `INVALID` | `TestInstallRefusesADestinationItCannotRead` |
-| import preview, `install --dry-run` | a file or a settings key that DotCrate did not place equals the planned one | proceed: install writes nothing and starts to manage it; both name it and say that uninstall then removes it | `TestAdoptedRegistrationIsNamed` |
+| import preview, `install --dry-run` | a file or a settings key that DotCrate did not place equals the planned one | proceed: install writes nothing and starts to manage it, so an uninstall then removes it; both name it | `TestAdoptedRegistrationIsNamed` |
 | import preview | a link that leads to nothing stands where install writes a file | proceed: install replaces it without a backup, and the preview names the link and where it led | `TestImportPreviewNamesALinkToNothing` |
 | install, status | a file stands where a destination needs a directory, or a directory where it needs a file | block, before any mutation, naming it; status reads `INVALID` | `TestInstallRefusesADestinationThatCannotStandThere` |
 | install (prune), uninstall | a directory stands in place of a file an install placed, or a file in place of a directory above it, or a special file | leave: it is not dotcrate's | `TestRemovalLeavesWhatReplacedAFile` |
@@ -393,7 +402,7 @@ assertion, its marker, and this row together.
 | facade install with a plan digest | the plan differs from the one previewed | block, before any runtime mutation (after install's fetch, when it fetched); preview again | `TestRunInstallRefusesAChangedPlan` |
 | install | a record fails mid-apply | block; earlier records stay applied and stated | `TestFailedRendererLeavesDestinationAndRecordsPriorState` |
 | install | installed state disagrees with plan after apply | block; placed files stay | `TestInstallFailsWhenInstalledStateDisagreesWithPlan` |
-| install | a file dotcrate never placed, one edited since, or a link stands where a `render` record goes | proceed: replaced and reported `OVERWROTE`; a file is backed up first, and what a link leads to stays | `TestInstallReportsWhatItOverwrites` |
+| install | a file dotcrate never placed, one edited since, or a link stands where a `render` record goes | proceed: replaced and reported; a file is backed up first, and what a link leads to stays | `TestInstallReportsWhatItOverwrites` |
 | install | seeded destination already exists | leave | `TestSeedIsUserOwned` |
 | install, uninstall | a `merge` destination is a symlink or malformed; owned paths overlap; a fragment does not parse, is a JSON value other than an object, or holds an empty object or table; for install also a non-object, other than an unedited value dotcrate wrote, where an owned path needs an object | block, before any mutation | `TestMergeRefusesBeforeAnyWrite` |
 | install, uninstall, status | a `toml` merge destination does not parse, or defines a parent of an owned path as an inline table or an array of tables | block, before any mutation; status reads `INVALID` with the reason | `TestTOMLMergeRefusesWhatItCannotEditInPlace` |

@@ -88,7 +88,7 @@ func TestCodexHooksInstallKeepsOtherKeysAndNotesApproval(t *testing.T) {
 	hooksJSON := filepath.Join(home, ".codex", "hooks.json")
 	write(t, hooksJSON, `{"description":"mine","hooks":{"Stop":[{"hooks":[{"type":"command","command":"true"}]}]}}`)
 
-	apply := func() []string {
+	apply := func() []Note {
 		t.Helper()
 		notes := InstallNotes(home)
 		records, err := CodexPlan(cfg, home)
@@ -101,7 +101,7 @@ func TestCodexHooksInstallKeepsOtherKeysAndNotesApproval(t *testing.T) {
 		return notes()
 	}
 	got := apply()
-	if len(got) != 1 || !strings.Contains(got[0], hooksJSON) || !strings.Contains(got[0], "/hooks") {
+	if len(got) != 1 || got[0].Path != hooksJSON || !strings.Contains(got[0].Message, "/hooks") {
 		t.Fatalf("notes after first install = %q, want one naming %s and /hooks", got, hooksJSON)
 	}
 	data, err := os.ReadFile(hooksJSON)

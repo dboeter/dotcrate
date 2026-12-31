@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"io/fs"
 	"maps"
 	"os"
@@ -35,7 +36,8 @@ func homeFiles(t *testing.T, home string) map[string]string {
 }
 
 // asUser points the process at home, as a shell there would, and runs
-// args as dotcrate does: config discovery, then the verb.
+// args as dotcrate does: config discovery, then the verb. It returns what a
+// person sees.
 func asUser(t *testing.T, home string) func(args ...string) (string, error) {
 	t.Helper()
 	t.Setenv("HOME", home)
@@ -47,13 +49,25 @@ func asUser(t *testing.T, home string) func(args ...string) (string, error) {
 	t.Chdir(t.TempDir())
 	return func(args ...string) (string, error) {
 		t.Helper()
-		run, verb, arg, err := route(append([]string{"dotcrate"}, args...), false)
-		if run == nil {
-			t.Fatalf("route %v: %v", args, err)
-		}
-		out := captureStdout(t, func() { _, err = runResolved(run, verb, arg) })
-		return out, err
+		return asTyped(t, false, args...)
 	}
+}
+
+// asTyped runs args as dotcrate does, from finding the config to the text
+// that it prints, on a terminal when interactive.
+func asTyped(t *testing.T, interactive bool, args ...string) (string, error) {
+	t.Helper()
+	inv, err := route(args, interactive)
+	if err != nil {
+		t.Fatalf("dotcrate %v: %v", args, err)
+	}
+	var s screen
+	out := captureStdout(t, func() { s, err = inv.start() }) // what review shows on the way
+	out += seen(s)
+	if err != nil && !errors.Is(err, errReported) {
+		out += seen(explain(err))
+	}
+	return out, err
 }
 
 func mustRun(t *testing.T, run func(...string) (string, error), args ...string) {
@@ -65,7 +79,7 @@ func mustRun(t *testing.T, run func(...string) (string, error), args ...string) 
 
 func mustBeClean(t *testing.T, run func(...string) (string, error)) {
 	t.Helper()
-	if out, err := run("status", "--strict"); err != nil || out != "" {
+	if out, err := run("status", "--strict"); err != nil || !strings.Contains(out, " installed, nothing to do\n") {
 		t.Fatalf("status --strict: %v\n%s", err, out)
 	}
 }

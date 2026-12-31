@@ -1,0 +1,376 @@
+package main
+
+import (
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/dboeter/dotcrate/internal/app"
+	"github.com/dboeter/dotcrate/internal/components"
+	"github.com/dboeter/dotcrate/internal/core"
+	"github.com/dboeter/dotcrate/internal/plan"
+)
+
+// The screens here are the format that every command shares: the answer in
+// one line, what it is about, and what to type next.
+
+func TestOverviewNamesEveryCommand(t *testing.T) {
+	mustSay(t, "dotcrate --help", mustDo(t, plan.Config{}, "", "--help"), `One config of skills, agent definitions and hooks, for every runtime you use
+
+  Set up    init        create an empty config
+            import      copy in what your runtimes already have
+  Borrow    add         take components from a git repository
+            review      read and approve them
+            update      get newer versions
+            history     what changed in each source, and why
+  Install   status      what needs attention, and what is installed where
+            check       find problems in the config
+            install     write the config to your runtimes
+            uninstall   remove what DotCrate placed
+
+→ dotcrate <command> --help   flags and examples
+→ dotcrate                    all of this in one screen
+`)
+	if got, want := slices.Sorted(maps.Keys(helps)), slices.Sorted(maps.Keys(parsers)); !slices.Equal(got, want) {
+		t.Errorf("help for %v, but the commands are %v", got, want)
+	}
+}
+
+// Each command explains itself, exits 0 for it, and names no flag that it
+// does not have.
+func TestHelpOfACommand(t *testing.T) {
+	mustSay(t, "dotcrate review --help", mustDo(t, plan.Config{}, "", "review", "--help"), `dotcrate review, read borrowed components and approve them
+
+  dotcrate review              every borrowed component that waits for you
+  dotcrate review skills/tdd   only this one
+
+  -v, --verbose   add every file, path and reason
+`)
+	for verb, h := range helps {
+		out := mustDo(t, plan.Config{}, "", verb, "-h")
+		if out != mustDo(t, plan.Config{}, "", "help", verb) {
+			t.Errorf("dotcrate %s -h and dotcrate help %s differ", verb, verb)
+		}
+		for _, f := range h.flags {
+			args := []string{verb}
+			for _, w := range strings.Fields(f.typed) {
+				if strings.HasPrefix(w, "<") {
+					w = "x"
+				}
+				args = append(args, w)
+			}
+			// some need an argument too: the parser says that, not that the flag is unknown
+			if _, err := route(args, false); err != nil && strings.Contains(err.Error(), "is not a flag") {
+				t.Errorf("the help of %s names %q: %v", verb, f.typed, err)
+			}
+		}
+	}
+}
+
+func TestMistakesNameTheWayOut(t *testing.T) {
+	for args, want := range map[string]string{
+		"installl":                   "✗ \"installl\" is not a command\n→ dotcrate --help\n",
+		"up":                         "✗ dotcrate up is gone\n→ dotcrate install\n",
+		"help fetch":                 "✗ dotcrate fetch is gone\n→ dotcrate install   fetches when upstream/ is out of sync\n",
+		"status now":                 "✗ dotcrate status takes no \"now\"\n→ dotcrate status --help\n",
+		"status --strict --runtimes": "✗ --strict and --runtimes are two reports, ask for one\n→ dotcrate status --help\n",
+		"update --ref v2":            "✗ --ref needs a source\n→ dotcrate update --help\n",
+		"import tdd":                 "✗ \"tdd\" is not skills/<name>, agents/<name> or hooks/<name>\n→ dotcrate import --help\n",
+		"x\x1b[2J":                   "✗ \"x\\x1b[2J\" is not a command\n→ dotcrate --help\n",
+	} {
+		out, err := do(plan.Config{}, "", strings.Fields(args)...)
+		if err == nil {
+			t.Errorf("%q was accepted", args)
+		}
+		mustSay(t, args, out, want)
+	}
+}
+
+// What a command says goes to stdout, what stops it to stderr. A script reads
+// the exit code: 2 for a command line that makes no sense, 1 for a command
+// that did not do it.
+func TestExitCodesAndStreams(t *testing.T) {
+	home := t.TempDir()
+	run := asUser(t, home) // also isolates the process
+	exec := func(args ...string) (code int, stdout, stderr string) {
+		stderr = capture(t, &os.Stderr, func() { stdout = captureStdout(t, func() { code = dotcrate(args, false) }) })
+		return code, stdout, stderr
+	}
+	const none = "✗ No config in this folder or in ~/.config/dotcrate\n→ dotcrate init\n"
+	for _, c := range []struct {
+		args           string
+		code           int
+		stdout, stderr string
+	}{
+		{"--help", 0, seen(overview()), ""},
+		{"", 2, "", seen(overview())},
+		{"installl", 2, "", "✗ \"installl\" is not a command\n→ dotcrate --help\n"},
+		{"status", 1, "", none},
+	} {
+		if code, stdout, stderr := exec(strings.Fields(c.args)...); code != c.code || stdout != c.stdout || filepath.ToSlash(stderr) != c.stderr {
+			t.Errorf("dotcrate %s: exit %d\nstdout\n%s\nstderr\n%s", c.args, code, stdout, stderr)
+		}
+	}
+	helloConfig(t, filepath.Join(home, ".config", "dotcrate"))
+	const missing = "! 1 component needs attention\n\n  + skills/hello   claude   missing\n\n→ dotcrate install\n"
+	for args, want := range map[string]int{"status": 0, "status --strict": 1} {
+		if code, stdout, stderr := exec(strings.Fields(args)...); code != want || stdout != missing || stderr != "" {
+			t.Errorf("dotcrate %s: exit %d, want %d\nstdout\n%s\nstderr\n%s", args, code, want, stdout, stderr)
+		}
+	}
+	mustRun(t, run, "install")
+}
+
+// Off a terminal there is no color, and the marks still say the same.
+func TestAPipeGetsNoColors(t *testing.T) {
+	s := screen{head: answer(stopped, "a\x1b[31mb"), next: []hint{{"dotcrate check", "why"}}}
+	s.add(table([]row{{mark: changed, what: component("skills", "x"), why: yellow("edited there")}}, false)...)
+	if !strings.Contains(string(s.head), "\x1b[") {
+		t.Fatal("the screen has no color: the test proves nothing")
+	}
+	out := captureStdout(t, func() {
+		if err := show(os.Stdout, s); err != nil {
+			t.Error(err)
+		}
+	})
+	mustSay(t, "show", out, "✗ a\\x1b[31mb\n\n  ~ skills/x   edited there\n\n→ dotcrate check   why\n")
+}
+
+func TestInitSaysWhatItMadeAndWhatIsNext(t *testing.T) {
+	home := t.TempDir()
+	for _, rt := range []string{".claude", ".codex"} {
+		if err := os.MkdirAll(filepath.Join(home, rt), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := plan.Config{RepoRoot: filepath.Join(home, ".config", "dotcrate")}
+	mustSay(t, "init", mustDo(t, cfg, home, "init"), `✓ Created ~/.config/dotcrate for claude and codex
+
+→ dotcrate import          copy in what they already have
+→ dotcrate add <git-url>   borrow from a repository
+`)
+	out, err := do(cfg, home, "init")
+	if err == nil {
+		t.Error("a second init succeeded")
+	}
+	mustSay(t, "a second init", out, `✗ Nothing created, ~/.config/dotcrate has a config already
+
+→ dotcrate status             what it installs
+→ dotcrate init <directory>   start one elsewhere
+`)
+	home = t.TempDir()
+	mustSay(t, "init without a runtime", mustDo(t, plan.Config{RepoRoot: filepath.Join(home, "c")}, home, "init"), `✓ Created ~/c
+
+  ! No runtime found on this computer, name yours in install.yml
+
+→ dotcrate add <git-url>   borrow from a repository
+`)
+}
+
+// manyHome has n skills of the user, selected for two runtimes.
+func manyHome(t *testing.T, n int) (plan.Config, string) {
+	t.Helper()
+	cfg, home := minimalRepo(t)
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude: {skills: all}\n  codex: {skills: all}\n")
+	for i := range n {
+		name := fmt.Sprintf("s%02d", i+1)
+		write(t, filepath.Join(cfg.RepoRoot, "skills", name, "SKILL.md"), skillText(name))
+	}
+	return cfg, home
+}
+
+// A list that nobody reads becomes a line for each runtime. What concerns the
+// user's own work keeps a line of its own.
+func TestALongListFoldsButKeepsWhatIsTheUsers(t *testing.T) {
+	cfg, home := manyHome(t, foldAbove)
+	if out := mustDo(t, cfg, home, "install", "--dry-run"); strings.Count(out, "claude, codex\n") != foldAbove {
+		t.Errorf("a list of %d is not shown in full:\n%s", foldAbove, out)
+	}
+	cfg, home = manyHome(t, foldAbove+1)
+	mustSay(t, "install", mustDo(t, cfg, home, "install"), `✓ Installed, 16 components changed
+
+  + claude   16 skills
+  + codex    16 skills
+  -v names each of them
+`)
+	mustSay(t, "status", mustDo(t, cfg, home, "status"), `✓ 16 components installed, nothing to do
+
+  claude   16 skills
+  codex    16 skills
+`)
+	write(t, filepath.Join(home, ".claude", "skills", "s03", "SKILL.md"), "my edit\n")
+	for i := range foldAbove + 1 {
+		name := fmt.Sprintf("s%02d", i+1)
+		write(t, filepath.Join(cfg.RepoRoot, "skills", name, "SKILL.md"), skillText(name)+"more\n")
+	}
+	mustSay(t, "status after a change", mustDo(t, cfg, home, "status"), `! 16 components need attention
+
+  ~ claude   15 skills   out of date
+  ~ codex    16 skills   out of date
+  -v names each of them
+
+  ~ skills/s03   claude   edited there
+
+→ dotcrate install
+`)
+	mustSay(t, "the dry run", mustDo(t, cfg, home, "install", "--dry-run"), `16 components would change
+
+  ~ claude   15 skills
+  ~ codex    16 skills
+  -v names each of them
+
+  ~ skills/s03   claude   replaces your edit, after a backup
+
+→ dotcrate install
+`)
+	mustHave(t, "the dry run -v", mustDo(t, cfg, home, "install", "--dry-run", "-v"), `
+  ~ skills/s03   claude          replaces your edit, after a backup
+      ~ ~/.claude/skills/s03/SKILL.md
+  ~ skills/s03   codex
+      ~ ~/.codex/skills/s03/SKILL.md
+  ~ skills/s04   claude, codex
+`)
+}
+
+func TestUninstallSaysWhatWentAndWhatStays(t *testing.T) {
+	cfg, home := manyHome(t, 3)
+	mustDo(t, cfg, home, "install")
+	write(t, filepath.Join(home, ".claude", "skills", "s02", "SKILL.md"), "my edit\n")
+	for _, rt := range []string{".claude", ".codex"} { // removed by hand, so not by uninstall
+		if err := os.RemoveAll(filepath.Join(home, rt, "skills", "s03")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mustSay(t, "uninstall", mustDo(t, cfg, home, "uninstall"), `✓ Removed 2 components from claude and codex
+
+  ! skills/s02   claude   left there, you edited it
+
+→ dotcrate install   puts everything back
+`)
+	mustSay(t, "a second uninstall", mustDo(t, cfg, home, "uninstall"), "✓ Nothing to remove, DotCrate has nothing installed\n→ dotcrate install\n")
+}
+
+// An error comes once: what the same component lacks follows from it.
+func TestStatusNamesABrokenComponentOnce(t *testing.T) {
+	cfg, home := manyHome(t, 2)
+	write(t, filepath.Join(cfg.RepoRoot, "skills", "s01", "SKILL.md"), "no front matter\n")
+	mustSay(t, "status", mustDo(t, cfg, home, "status"), `! 1 error and 1 component need attention
+
+  ✗ skills/s01   SKILL.md        frontmatter: missing opening delimiter
+  + skills/s02   claude, codex   missing
+`)
+	for verb, head := range map[string]string{
+		"check":   "✗ 1 error\n",
+		"install": "✗ Nothing installed, 1 error to fix first\n",
+	} {
+		out, err := do(cfg, home, verb)
+		if err == nil {
+			t.Errorf("%s succeeded", verb)
+		}
+		mustSay(t, verb, out, head+"\n  ✗ skills/s01   SKILL.md   frontmatter: missing opening delimiter\n")
+	}
+}
+
+// dotcrate check gives each problem a line, and counts what is none.
+func TestCheckScreen(t *testing.T) {
+	at := func(typ components.Type, origin, name string) components.Component {
+		dir := filepath.Join("/r", typ.Dir(), name)
+		if origin != components.OriginOwn {
+			dir = filepath.Join("/r", "upstream", origin, typ.Dir(), name)
+		}
+		return components.Component{Type: typ, Origin: origin, Name: name, Path: dir}
+	}
+	guard, tdd := at(components.Hook, components.OriginOwn, "guard"), at(components.Skill, "acme", "tdd")
+	f := finder{repo: "/r", home: "/h", comps: []components.Component{guard, tdd}}
+	in := func(c components.Component, file string) string { return filepath.Join(c.Path, file) }
+	warnings := []app.FindingView{
+		{Gate: "vetted", Level: "warning", Path: tdd.Path, Message: "acme/tdd is not approved"},
+		{Gate: "injection", Level: "warning", Path: in(guard, "HOOK.md"), Message: "line 17: eval"},
+		{Gate: "injection", Level: "warning", Path: in(guard, "HOOK.md"), Message: "line 18: base64 decode"},
+		{Gate: "static", Level: "warning", Path: in(guard, "g.sh"), Message: "code file flagged for review"},
+		{Gate: "static", Level: "warning", Path: in(guard, "h.sh"), Message: "code file flagged for review"},
+	}
+	mustSay(t, "warnings", seen(checkScreen(f, warnings, false)), `✓ No errors, 5 warnings
+
+  ! skills/tdd   acme   not approved yet
+
+  Suspicious lines, read them once
+  ! hooks/guard   HOOK.md:17, 18   eval, base64 decode
+
+  2 code files in 1 component, -v lists them
+`)
+	mustHave(t, "warnings -v", seen(checkScreen(f, warnings, true)), "\n  2 code files in 1 component\n    hooks/guard   g.sh\n    hooks/guard   h.sh\n")
+	errs := append(warnings[:1:1],
+		app.FindingView{Gate: "plan", Level: "error", Path: "compose", Message: "planner codex: hook guard: bad \x1b[2J event"},
+		app.FindingView{Gate: "static", Level: "error", Path: in(tdd, "SKILL.md"), Message: "no name", Unselected: true})
+	mustSay(t, "errors", seen(checkScreen(f, errs, false)), `✗ 2 errors, 1 warning
+
+  ✗ config       codex      hook guard: bad \x1b[2J event
+  ✗ skills/tdd   SKILL.md   no name (no runtime selects it)
+
+  ! skills/tdd   acme   not approved yet
+`)
+	mustSay(t, "nothing", seen(checkScreen(f, nil, false)), "✓ No problems found\n")
+}
+
+// An install can run where others read along, so a value that can be a secret
+// is never shown, and a long one is left out: the ends of two can differ.
+func TestSettingsValuesThatAreShown(t *testing.T) {
+	for _, c := range []struct {
+		key, old, new, want string
+	}{
+		{"/model", `"opus"`, `"sonnet"`, `: "opus" → "sonnet"`},
+		{"/model", "", `"opus"`, `: "opus"`},
+		{"/tui/theme", `"dark"`, "", `: "dark"`},
+		{"/env/GITHUB", "", `"ghp_x"`, ""},
+		{"/mcp/x/headers/X-Auth", "", `"x"`, ""},
+		{"/apiKeyHelper", "", `"x"`, ""},
+		{"/provider/x/options/apiKey", "", `"x"`, ""},
+		{"/hooks/Stop", "", `[]`, ""},
+		{"/statusLine/command", "", `"x"`, ""},
+		{"/permissions/allow", `["a"]`, `["a","` + strings.Repeat("b", 40) + `"]`, ""},
+		{"/name", "", "\"a\x1b[2J\"", `: "a\x1b[2J"`},
+	} {
+		if got := values(core.KeyChange{Key: c.key, Old: c.old, New: c.new}); got != c.want {
+			t.Errorf("%s: %q, want %q", c.key, got, c.want)
+		}
+	}
+	if got := keyName("/projects/~1home~1me/a~0b"); got != "projects./home/me.a~b" {
+		t.Errorf("keyName = %q", got)
+	}
+}
+
+// People paste the commands that dotcrate shows, and the words in them come
+// from other people.
+func TestAShownCommandHoldsOnlyPlainWords(t *testing.T) {
+	for s, want := range map[string]string{
+		"https://github.com/acme/skills.git": "https://github.com/acme/skills.git",
+		"git@github.com:acme/skills":         "git@github.com:acme/skills",
+		"skills/tdd":                         "skills/tdd",
+		"https://me:pw@example.com/x":        "<url>",
+		"https://token@example.com/x":        "<url>",
+		"x;touch pwned":                      "<url>",
+		"$(touch pwned)":                     "<url>",
+		"--upload-pack=pwned":                "<url>",
+		"a b":                                "<url>",
+		"":                                   "<url>",
+	} {
+		if got := word(s, "<url>"); got != want {
+			t.Errorf("word(%q) = %q, want %q", s, got, want)
+		}
+	}
+	for url, want := range map[string]string{
+		"https://github.com/acme/skills.git": "acme/skills",
+		"git@github.com:acme/skills.git":     "acme/skills",
+		"https://me:pw@example.com/a/b":      "a/b",
+		"https://me:pw@example.com":          "https://example.com",
+	} {
+		if got := repository(url); got != want {
+			t.Errorf("repository(%q) = %q, want %q", url, got, want)
+		}
+	}
+}

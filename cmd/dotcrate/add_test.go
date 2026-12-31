@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -21,6 +22,7 @@ func TestParseAdd(t *testing.T) {
 		ok   bool
 	}{
 		{[]string{"https://x/a"}, addArgs{url: "https://x/a"}, true},
+		{[]string{"https://x/a", "-v"}, addArgs{url: "https://x/a", verbose: true}, true},
 		{[]string{"https://x/a", "--ref", "v1", "--pick", "skills/a, b"}, addArgs{url: "https://x/a", ref: "v1", picks: []string{"skills/a", "b"}}, true},
 		{[]string{"--name", "acme", "https://x/a"}, addArgs{url: "https://x/a", name: "acme"}, true},
 		{[]string{}, addArgs{}, true},
@@ -28,27 +30,20 @@ func TestParseAdd(t *testing.T) {
 		{[]string{"a", "b"}, addArgs{}, false},
 		{[]string{"https://x/a", "--bogus"}, addArgs{}, false},
 	} {
-		got, err := parseAdd(tc.args)
+		got, err := readAddArgs(tc.args)
 		if (err == nil) != tc.ok || (tc.ok && !reflect.DeepEqual(got, tc.want)) {
-			t.Errorf("parseAdd(%q) = %+v, %v; want %+v ok=%v", tc.args, got, err, tc.want, tc.ok)
+			t.Errorf("readAddArgs(%q) = %+v, %v; want %+v ok=%v", tc.args, got, err, tc.want, tc.ok)
 		}
 	}
-	if run, verb, _, _ := route([]string{"dotcrate", "add", "https://x/a"}, false); run == nil || verb != "add" {
-		t.Errorf("route dotcrate add = %q, %v", verb, run != nil)
+	for args, want := range map[string]string{
+		"add a b":     "✗ dotcrate add takes one git address or source\n→ dotcrate add --help\n",
+		"add --bogus": "✗ --bogus is not a flag of dotcrate add\n→ dotcrate add --help\n",
+		"add a --ref": "✗ --ref needs a value\n→ dotcrate add --help\n",
+	} {
+		if out, err := do(plan.Config{}, "", strings.Fields(args)...); err == nil || out != want {
+			t.Errorf("%s: %v\n%s", args, err, out)
+		}
 	}
-	if run, _, _, err := route([]string{"dotcrate", "add", "a", "b"}, false); run != nil || err == nil || !strings.Contains(err.Error(), "one repository URL or source name") {
-		t.Errorf("dotcrate add a b: err %v", err)
-	}
-	if run, verb, _, _ := route([]string{"dotcrate", "add"}, false); run == nil || verb != "add" {
-		t.Error("bare dotcrate add did not route to the source listing")
-	}
-}
-
-// stdoutOf runs fn with stdout captured.
-func stdoutOf(t *testing.T, fn func() error) (out string, err error) {
-	t.Helper()
-	out = captureStdout(t, func() { err = fn() })
-	return out, err
 }
 
 func TestAddListsThenVendorsPicks(t *testing.T) {
@@ -83,54 +78,87 @@ func TestAddListsThenVendorsPicks(t *testing.T) {
 	cfg := plan.Config{RepoRoot: repo}
 	scaffold := read(t, filepath.Join(repo, "sources.yml"))
 
-	out, err := stdoutOf(t, func() error { return addCommand(addArgs{url: u.String()}, false)(cfg, home) })
-	if err != nil {
-		t.Fatal(err)
+	commit, name := regexp.MustCompile(`@ [0-9a-f]{7}\b`), repository(u.String())
+	says := func(what, want string, args ...string) {
+		t.Helper()
+		mustSay(t, what, commit.ReplaceAllString(mustDo(t, cfg, home, append([]string{"add"}, args...)...), "@ COMMIT"), want)
 	}
-	for _, want := range []string{"skills  skills/pdf  reads PDFs", "skills  skills/tdd", "--pick"} {
-		if !strings.Contains(out, want) {
-			t.Fatalf("listing lacks %q:\n%s", want, out)
-		}
-	}
+	says("the repository", "2 components in "+name+`   main @ COMMIT
+
+    skills/pdf   reads PDFs
+    skills/tdd   tests first
+
+→ dotcrate add `+u.String()+` --pick pdf
+`, u.String())
 	if read(t, filepath.Join(repo, "sources.yml")) != scaffold {
 		t.Fatal("listing wrote sources.yml")
 	}
 
-	out, err = stdoutOf(t, func() error {
-		return addCommand(addArgs{url: u.String(), name: "acme", picks: []string{"pdf"}}, false)(cfg, home)
-	})
-	if err != nil {
-		t.Fatalf("add: %v\n%s", err, out)
-	}
-	if !strings.Contains(out, "added|upstream/acme/skills/pdf/SKILL.md") || !strings.Contains(out, "with dotcrate review, then run dotcrate install") {
-		t.Fatalf("add output:\n%s", out)
-	}
+	says("an add", "✓ Added 1 component from "+name+`   main @ COMMIT
+
+  + skills/pdf   acme
+
+→ dotcrate review
+`, u.String(), "--name", "acme", "--pick", "pdf")
 	if !exists(filepath.Join(repo, "upstream", "acme", "skills", "pdf", "SKILL.md")) || exists(filepath.Join(repo, "upstream", "acme", "skills", "tdd")) {
 		t.Fatal("upstream/ does not hold exactly the pick")
 	}
-	if err := runCheck(cfg, home); err != nil {
+	if _, err := do(cfg, home, "check"); err != nil {
 		t.Fatalf("check after add: %v", err)
 	}
 
 	// the source is listed, browsed again by name, and extended in place
-	out, err = stdoutOf(t, func() error { return addCommand(addArgs{}, false)(cfg, home) })
-	if err != nil || !strings.Contains(out, "acme") || !strings.Contains(out, "1 component") {
-		t.Fatalf("source listing: %v\n%s", err, out)
+	says("the source list", `1 source, 1 component
+
+  acme   1   main @ COMMIT
+
+→ dotcrate add <source or git-url>   see what it holds
+`)
+	says("a source", "2 components in "+name+`   main @ COMMIT
+
+  ✓ skills/pdf   you have it, from acme
+    skills/tdd   tests first
+
+→ dotcrate add acme --pick tdd
+→ dotcrate update acme   gets what is new there
+`, "acme")
+	if out, err := do(cfg, home, "add", "acme", "--pick", "pdf"); err == nil || out != "✗ You have skills/pdf already, from acme\n→ dotcrate update acme   gets what is new there\n" {
+		t.Fatalf("adding pdf twice: %v\n%s", err, out)
 	}
-	out, err = stdoutOf(t, func() error { return addCommand(addArgs{url: "acme"}, false)(cfg, home) })
-	if err != nil || !strings.Contains(out, "skills/pdf  (vendored in acme)") || !strings.Contains(out, "dotcrate add acme --pick") {
-		t.Fatalf("browsing acme again: %v\n%s", err, out)
+	if out, err := do(cfg, home, "add", "acme", "--ref", "v2"); err == nil || out != "✗ dotcrate add does not move a source that you have\n→ dotcrate update acme --ref v2   does\n" {
+		t.Fatalf("a ref for a source: %v\n%s", err, out)
 	}
-	if _, err := stdoutOf(t, func() error { return addCommand(addArgs{url: "acme", picks: []string{"pdf"}}, false)(cfg, home) }); err == nil {
-		t.Fatal("re-vendoring pdf was accepted")
-	}
-	out, err = stdoutOf(t, func() error { return addCommand(addArgs{url: "acme", picks: []string{"tdd"}}, false)(cfg, home) })
-	if err != nil || !strings.Contains(out, "skills/tdd: extends acme") {
-		t.Fatalf("extending acme: %v\n%s", err, out)
-	}
+	says("more of a source", "✓ Added 1 component from "+name+`   main @ COMMIT
+
+  + skills/tdd   acme
+
+→ dotcrate review
+`, "acme", "--pick", "tdd")
 	if !exists(filepath.Join(repo, "upstream", "acme", "skills", "tdd", "SKILL.md")) {
 		t.Fatal("tdd not vendored into acme")
 	}
+
+	// a newer version of one of the two
+	write(t, filepath.Join(src, "skills", "pdf", "SKILL.md"), "---\nname: pdf\ndescription: reads PDFs\n---\nAlso the long ones.\n")
+	for _, args := range [][]string{{"add", "-A"}, {"-c", "user.email=", "-c", "user.name=t", "commit", "-qm", "next"}} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = src
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	sha := regexp.MustCompile(`\b[0-9a-f]{7}\b`)
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"update", "--note", "longer files"}, "✓ Updated 1 source\n\n  acme   SHA → SHA\n  ~ skills/pdf\n\n→ dotcrate review\n"},
+		{[]string{"update"}, "✓ Your source is up to date\n→ dotcrate review\n"},
+		{[]string{"update", "acme", "--note", "again"}, "✓ acme is up to date\n\n  ! No source changed, so your reason is not kept\n\n→ dotcrate review\n"},
+	} {
+		mustSay(t, strings.Join(c.args, " "), sha.ReplaceAllString(mustDo(t, cfg, home, c.args...), "SHA"), c.want)
+	}
+	mustHave(t, "history", mustDo(t, cfg, home, "history", "acme"), "3 changes to acme\n", "   acme           ", "   \"longer files\"\n")
 }
 
 // dotcrate add lists hook components, vendors a picked one with the library
@@ -167,22 +195,14 @@ func TestAddVendorsHookComponents(t *testing.T) {
 		u.Path = "/" + u.Path
 	}
 	cfg := plan.Config{RepoRoot: repo}
-	out, err := stdoutOf(t, func() error { return addCommand(addArgs{url: u.String()}, false)(cfg, home) })
-	if err != nil || !strings.Contains(out, "hooks   hooks/guard  blocks rm -rf") || !strings.Contains(out, "hooks   hooks/hook-lib") {
-		t.Fatalf("listing: %v\n%s", err, out)
-	}
-	out, err = stdoutOf(t, func() error {
-		return addCommand(addArgs{url: u.String(), name: "acme", picks: []string{"guard", "hook-lib"}}, false)(cfg, home)
-	})
-	if err != nil {
-		t.Fatalf("add: %v\n%s", err, out)
-	}
+	mustHave(t, "the repository", mustDo(t, cfg, home, "add", u.String()), "    hooks/guard      blocks rm -rf\n", "    hooks/hook-lib   shared helpers\n")
+	out := mustDo(t, cfg, home, "add", u.String(), "--name", "acme", "--pick", "guard,hook-lib")
 	for _, f := range []string{"guard/HOOK.md", "guard/guard.sh", "hook-lib/lib.sh"} {
 		if !exists(filepath.Join(repo, "upstream", "acme", "hooks", filepath.FromSlash(f))) {
 			t.Fatalf("upstream/acme/hooks/%s not vendored:\n%s", f, out)
 		}
 	}
-	if err := runCheck(cfg, home); err != nil {
+	if _, err := do(cfg, home, "check"); err != nil {
 		t.Fatalf("check after add: %v", err)
 	}
 }
@@ -224,9 +244,9 @@ func TestBorrowedNamesPrintEscaped(t *testing.T) {
 	u := url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(src), "/")}
 	cfg := plan.Config{RepoRoot: repo}
 
-	prints := func(want string, run command) {
+	prints := func(want string, args ...string) {
 		t.Helper()
-		out, err := stdoutOf(t, func() error { return run(cfg, home) })
+		out, err := do(cfg, home, args...)
 		if !strings.Contains(out, want) {
 			t.Errorf("the output lacks %q (error %v):\n%s", want, err, out)
 		}
@@ -234,14 +254,14 @@ func TestBorrowedNamesPrintEscaped(t *testing.T) {
 			t.Errorf("the output holds a raw character: %q", out)
 		}
 	}
-	prints(`reads\x1b[8m PDFs`, addCommand(addArgs{url: u.String()}, false))
-	prints(`added|upstream/acme/skills/pdf/a\u202eb.md`, addCommand(addArgs{url: u.String(), name: "acme", picks: []string{"pdf"}}, false))
+	prints(`reads\x1b[8m PDFs`, "add", u.String())
+	prints(`+ upstream/acme/skills/pdf/a\u202eb.md`, "add", u.String(), "--name", "acme", "--pick", "pdf", "-v")
 	commit("c\u202ed.md")
-	prints(`added|upstream/acme/skills/pdf/c\u202ed.md`, updateCommand("", "", ""))
+	prints(`+ upstream/acme/skills/pdf/c\u202ed.md`, "update", "-v")
 	if err := os.RemoveAll(filepath.Join(repo, "upstream")); err != nil {
 		t.Fatal(err)
 	}
-	prints(`added|upstream/acme/skills/pdf/a\u202eb.md`, runInstall) // which refuses, after it fetched
+	prints(`+ upstream/acme/skills/pdf/a\u202eb.md`, "install", "-v") // which refuses, after it fetched
 }
 
 // An error can take several lines, so a line break in a borrowed name shows as
@@ -253,8 +273,12 @@ func TestPickErrorsKeepANameOnOneLine(t *testing.T) {
 		{Name: "old", Path: "skills/x\nadded 1 component(s)/old", Vendored: "acme"},
 	}}
 	for _, pick := range []string{"pdf", "old"} {
-		if _, err := pickPaths(b, []string{pick}); err == nil || !strings.Contains(err.Error(), `skills/x\nadded`) {
-			t.Errorf("pick %s: %v", pick, err)
+		_, err := pickPaths(b, []string{pick})
+		if err == nil {
+			t.Fatalf("pick %s was accepted", pick)
+		}
+		if out := seen(explain(err)); !strings.Contains(out, `skills/x\nadded`) || strings.Contains(out, "\nadded") {
+			t.Errorf("pick %s:\n%s", pick, out)
 		}
 	}
 }
@@ -264,7 +288,8 @@ func TestPickErrorsKeepANameOnOneLine(t *testing.T) {
 func TestPickNamesEveryMissingCandidate(t *testing.T) {
 	b := app.BrowseView{URL: "https://example.com/a.git", Candidates: []app.CandidateView{{Name: "here", Path: "skills/here"}}}
 	_, err := pickPaths(b, []string{"skills/one", "skills/here", "skills/two"})
-	if want := `https://example.com/a.git has no candidate "skills/one", "skills/two"; dotcrate add https://example.com/a.git lists them`; err == nil || err.Error() != want {
-		t.Errorf("err = %v, want %s", err, want)
+	if err == nil {
+		t.Fatal("two names that the repository does not have were accepted")
 	}
+	mustSay(t, "the refusal", seen(explain(err)), "✗ example.com/a has no \"skills/one\" or \"skills/two\"\n→ dotcrate add https://example.com/a.git   lists what it has\n")
 }
