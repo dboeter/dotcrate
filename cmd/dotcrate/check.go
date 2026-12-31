@@ -24,6 +24,9 @@ type finder struct {
 	cfg   plan.Config
 	home  string
 	comps []components.Component
+	// alone: the screen is about the one component of comps, so a finding names
+	// only the file in it.
+	alone bool
 }
 
 func finderFor(cfg plan.Config, home string) (finder, error) {
@@ -40,6 +43,12 @@ func finderFor(cfg plan.Config, home string) (finder, error) {
 		f.comps = found // a finding says why; the shipped names are left
 	}
 	return f, nil
+}
+
+// alone is the finder of a screen about one component, which is at path.
+func alone(home string, typ app.ComponentType, path string) finder {
+	i := slices.IndexFunc(components.Types, func(t components.Type) bool { return t.Dir() == string(typ) })
+	return finder{home: home, comps: []components.Component{{Type: components.Types[i], Path: path}}, alone: true}
 }
 
 func installedName(c components.Component) string {
@@ -136,6 +145,9 @@ func (f finder) item(v app.FindingView) item {
 		if v.Gate == check.GateVetted {
 			it.where, why = c.Origin, strings.TrimPrefix(why, textfmt.EscapeLine(c.Key())+" ")
 			why = strings.Replace(why, textfmt.EscapeLine(c.Path+string(filepath.Separator)), "", 1)
+		}
+		if f.alone {
+			it.what, it.where, it.files = plain(filepath.ToSlash(cmp.Or(it.where, filepath.Base(c.Path)))), "", nil
 		}
 	case v.Gate == check.GatePlan && !filepath.IsAbs(v.Path): // it names a step of the check
 		it.what, it.files = "install.yml", nil
@@ -280,19 +292,15 @@ var errReported = errors.New("reported above")
 
 func checkScreen(f finder, vs []app.FindingView, verbose bool) screen {
 	vs = f.once(vs)
-	var errs, waiting, suspicious, code, other []app.FindingView
+	var errs, waiting, rest []app.FindingView
 	for _, v := range vs {
 		switch {
 		case v.Level == check.LevelError:
 			errs = append(errs, v)
 		case v.Gate == check.GateVetted:
 			waiting = append(waiting, v)
-		case v.Gate == check.GateInjection:
-			suspicious = append(suspicious, v)
-		case v.Gate == check.GateStatic:
-			code = append(code, v)
 		default:
-			other = append(other, v)
+			rest = append(rest, v)
 		}
 	}
 	warnings := len(vs) - len(errs)
@@ -318,6 +326,42 @@ func checkScreen(f finder, vs []app.FindingView, verbose bool) screen {
 		wait = append(wait, it)
 	}
 	s.list(wait, verbose, "-v")
+	f.toRead(&s, rest, verbose)
+	return s
+}
+
+// addFindings adds vs, which are about the one component of the screen.
+func (f finder) addFindings(s *screen, vs []app.FindingView, verbose bool) {
+	var errs, warnings []app.FindingView
+	for _, v := range vs {
+		if v.Level == check.LevelError {
+			errs = append(errs, v)
+		} else {
+			warnings = append(warnings, v)
+		}
+	}
+	s.add(table(f.rows(errs), false)...)
+	switch n := len(warnings); {
+	case verbose:
+		f.toRead(s, warnings, true)
+	case n > 0:
+		s.add(dim("  " + plural(n, "warning") + " about what is in it, -v shows " + agree(n, "it", "them")))
+	}
+}
+
+// toRead adds the warnings vs, about what a person reads in a component.
+func (f finder) toRead(s *screen, vs []app.FindingView, verbose bool) {
+	var suspicious, code, other []app.FindingView
+	for _, v := range vs {
+		switch v.Gate {
+		case check.GateInjection:
+			suspicious = append(suspicious, v)
+		case check.GateStatic:
+			code = append(code, v)
+		default:
+			other = append(other, v)
+		}
+	}
 	s.add(table(f.rows(other), verbose)...)
 	if lines := f.lines(suspicious); len(lines) > foldAbove && !verbose {
 		s.add(dim(fmt.Sprintf("  Suspicious lines in %d files, -v lists them", len(lines))))
@@ -327,7 +371,6 @@ func checkScreen(f finder, vs []app.FindingView, verbose bool) screen {
 	if len(code) > 0 {
 		s.add(f.code(code, verbose)...)
 	}
-	return s
 }
 
 func (f finder) rows(vs []app.FindingView) []row {
@@ -358,8 +401,13 @@ func (f finder) lines(vs []app.FindingView) []row {
 		}
 	}
 	for path, i := range at {
-		out[i].where += plain(":" + strings.Join(numbers[path], ", "))
-		out[i].why = dim(strings.Join(names[path], ", "))
+		r := &out[i]
+		file := &r.where
+		if f.alone {
+			file = &r.what
+		}
+		*file += plain(":" + strings.Join(numbers[path], ", "))
+		r.why = dim(strings.Join(names[path], ", "))
 	}
 	return out
 }
@@ -374,7 +422,10 @@ func (f finder) code(vs []app.FindingView, verbose bool) []text {
 		seen[it.what] = true
 		rows = append(rows, row{mark: unmarked, what: it.what, where: plain(it.where)})
 	}
-	head := fmt.Sprintf("  %s in %s", plural(len(vs), "code file"), plural(len(seen), "component"))
+	head := "  " + plural(len(vs), "code file")
+	if !f.alone {
+		head += " in " + plural(len(seen), "component")
+	}
 	if !verbose {
 		return []text{dim(head + ", -v lists " + agree(len(vs), "it", "them"))}
 	}

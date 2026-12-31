@@ -401,28 +401,35 @@ The full table is the [failure matrix](README.md#failure-behaviour).
 ### Recovery
 
 Normal commands never repair anything. Recovery is a separate, explicit
-step.
+step. The words in quotes are those of the command line. The terminal and
+browser interfaces show the words of core, which follow when they differ.
 
-- **`state.json` unreadable, or it names a file outside its home**: move it
-  aside and reinstall:
+- **"~/.dotcrate/state.json cannot be used"** (it is damaged, or it names a
+  file outside its home; core: "state …/state.json: …"): move it aside and
+  reinstall:
   `mv ~/.dotcrate/state.json ~/.dotcrate/state.json.$(date +%Y%m%dT%H%M%S).bak && dotcrate install`.
   Planned destinations are re-adopted: identical bytes are kept, and
   differing ones are backed up and replaced. Destinations that only the
   lost state named become foreign and stay put. The `.bak` file lists
   them.
-- **`INVALID` settings file, or install refuses with "is a symlink"**:
-  replace the link with a regular copy
+- **"a link to …, replace it with a regular file"** (a settings file is a
+  link; core: `INVALID`, "is a symlink"): replace the link with a regular copy
   (`cp "$(readlink -f F)" F.tmp && mv F.tmp F`), stop whatever
   managed the link from managing it, then install. `install.yml` is
   shared through git but the link is per machine, so do this on each
   machine before the commit adding `settings:` reaches it. Owned values equal
-  to the file are adopted without a write. For a destination that does
-  not parse (JSON or TOML), fix or move the file aside. When the plan dropped the file while it was
-  invalid (reported `INVALID ... left in place`), its hook entries stay
-  while their scripts are removed: fix the file, then remove those
-  entries by hand.
-- **Install refuses with "is a symlink to"** (a directory on the way to
-  a destination is a link): another installer manages that directory.
+  to the file are adopted without a write.
+- **"not valid JSON", "not valid TOML" or "not one valid JSON object"** (a
+  settings file): fix the file, or move it aside.
+- **"stays as it is, no longer managed"** (the config dropped a settings file
+  that DotCrate could not read; core: `INVALID ... left in place`): its hook
+  entries stay while their scripts are removed. Fix the file, then remove
+  those entries by hand.
+- **"a file, DotCrate needs a directory there"** (core: "is a file, and …
+  needs a directory there"): move the file away, then install.
+- **"a link to …, DotCrate needs a real directory"** (a directory on the way
+  to a destination is a link; core: "is a symlink to"): another installer
+  manages that directory.
   `dotcrate import` lists each such link, and the command that removes the
   ones of `npx skills`. Hand any other over as below, then install.
 - **Handover from an installer that makes links.** On a machine that such
@@ -436,8 +443,8 @@ step.
      (`CLAUDE.md`) needs nothing: install replaces the link with a
      regular file and takes a backup. A linked settings file is copied
      in place, from its directory: `F=settings.json; cp
-     "$(readlink -f $F)" $F.tmp && mv $F.tmp $F` (the `INVALID` settings
-     item above). A linked directory is replaced by hand, from
+     "$(readlink -f $F)" $F.tmp && mv $F.tmp $F` (as for a settings file
+     above). A linked directory is replaced by hand, from
      its parent: `D=agents; cp -R "$(readlink -f $D)" $D.tmp && rm $D &&
      mv $D.tmp $D`. The copied files stay; dotcrate places its own beside
      them and replaces one with a planned name after a backup.

@@ -339,3 +339,22 @@ func TestStatusAndTheDryRunHaveOneOrder(t *testing.T) {
 	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes: {}\n")
 	inOrder("-")
 }
+
+// An empty config needs nothing but DotCrate's own list of the skills, which is
+// no news for a person. It is why --strict fails, so there it is named.
+func TestStatusStrictNamesWhyAnEmptyConfigFails(t *testing.T) {
+	cfg, home := minimalRepo(t)
+	const empty = `Nothing to install yet, your config has no components
+
+→ dotcrate import          copy in what your runtimes already have
+→ dotcrate add <git-url>   borrow from a repository
+`
+	mustSay(t, "status", mustDo(t, cfg, home, "status"), empty)
+	out, err := do(cfg, home, "status", "--strict")
+	if !errors.Is(err, errReported) {
+		t.Errorf("status --strict = %v", err)
+	}
+	mustSay(t, "status --strict", out, "! 1 file needs attention\n\n  + skill-index.txt   DotCrate's own list of your skills\n\n→ dotcrate install\n")
+	mustDo(t, cfg, home, "install")
+	mustSay(t, "status --strict after an install", mustDo(t, cfg, home, "status", "--strict"), empty)
+}

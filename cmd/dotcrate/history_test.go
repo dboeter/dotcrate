@@ -98,7 +98,8 @@ func TestHistoryShowsPinsComponentsAndWarnings(t *testing.T) {
   15 Dec 2025    acme                added at ccccccc, ddddddd
 `+warnings)
 	mustHave(t, "history -v", seen(historyScreen("acme", views, now, true)), "2 changes to acme, 1 put off\n", " aaaaaaaaaa → bbbbbbbbbb, stopped halfway\n",
-		"\n                 line one\n                 line two\n", "added at acme/skills@cccccccccc, acme/agents@dddddddddd\n")
+		"\n                 ~ skills/x\\x1b[2J, approved   \"why\"\n                 - agents/y\n", "\n                 line one\n                 line two\n",
+		"added at acme/skills@cccccccccc, acme/agents@dddddddddd\n")
 	mustSay(t, "an empty history", seen(historyScreen("", nil, now, false)), "✓ No changes recorded yet\n")
 
 	// a long one has a line for each run, and the oldest come with -v

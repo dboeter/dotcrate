@@ -91,9 +91,30 @@ func TestImportNamesTheSourceThatNpxSkillsKnows(t *testing.T) {
 
 → dotcrate import skills/mine   preview one
 `)
-	mustHave(t, "the listing -v", mustDo(t, cfg, home, "import", "-v"),
-		"\n    skills/tidy\n      ~/.claude/skills/tidy   a link to the copy of common\n      ~/.agents/skills/tidy\n      npx skills installed it from https://github.com/acme/skills.git\n",
-		"      npx skills installed it from /home/me/mine\n")
+	mustSay(t, "the listing -v", mustDo(t, cfg, home, "import", "-v"), `1 component to import
+
+    skills/mine   claude, common   npx skills installed it
+      ~/.claude/skills/mine   a link to the copy of common
+      ~/.agents/skills/mine
+      npx skills installed it from /home/me/mine
+
+  3 skills of npx skills, add them from the source to keep getting updates
+  → dotcrate add https://github.com/acme/skills.git --pick skills/form,skills/tidy
+    skills/form
+      ~/.claude/skills/form   a link to the copy of common
+      ~/.agents/skills/form
+    skills/tidy
+      ~/.claude/skills/tidy   a link to the copy of common
+      ~/.agents/skills/tidy
+  → dotcrate add https://github.com/acme/whole.git --ref v2 --pick .
+    skills/all
+      ~/.claude/skills/all   a link to the copy of common
+      ~/.agents/skills/all
+  Then run dotcrate import again, it says how to take them out of npx skills
+  Does a repository no longer have one? Leave it out, and import your copy: dotcrate import skills/<name>
+
+→ dotcrate import skills/mine   preview one
+`)
 }
 
 // The list of npx skills holds text of other people's repositories, and a

@@ -52,12 +52,9 @@ func statusCommand(strict, verbose bool) command {
 			}
 			items = attentionItems(f, v, waits)
 		}
-		if len(all.Records) <= 1 && onlyOwn(items) {
-			out := f.nothingYet(fetchesFirst(v, waits))
-			if strict && len(items) > 0 {
-				return out, errReported
-			}
-			return out, nil
+		nothing := len(all.Records) <= 1 && onlyOwn(items)
+		if nothing && (!strict || len(items) == 0) {
+			return f.nothingYet(fetchesFirst(v, waits)), nil
 		}
 		if len(items) == 0 {
 			rest := ", nothing to do"
@@ -69,6 +66,9 @@ func statusCommand(strict, verbose bool) command {
 		what, n := tally(items)
 		out := screen{head: answer(attention, what+" "+agree(n, "needs", "need")+" attention")}
 		out.list(items, verbose, "-v")
+		if nothing { // nextAfter does not name it for that
+			out.next = []hint{{"dotcrate install", ""}}
+		}
 		if strict {
 			return out, errReported
 		}

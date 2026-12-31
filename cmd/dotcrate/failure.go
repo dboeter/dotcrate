@@ -34,12 +34,37 @@ func explain(home string, err error) screen {
 	if f := (failure{}); errors.As(err, &f) {
 		return f.says
 	}
+	if e := (*core.StateError)(nil); errors.As(err, &e) {
+		why, _, _ := strings.Cut(e.Err.Error(), "; ") // and then what to do
+		s := screen{head: answer(stopped, tilde(home, e.Path)+" cannot be used, "+why), next: []hint{{"dotcrate install", ""}}}
+		s.add("  It says what DotCrate placed. Move it away, and an install makes a new one")
+		return s
+	}
 	first, rest, _ := strings.Cut(shortened(home, withoutPassword(textfmt.EscapeError(err))), "\n")
-	s := screen{head: answer(stopped, first)}
+	first, next := cutCommand(first)
+	s := screen{head: answer(stopped, first), next: next}
 	if rest != "" {
 		s.add(errorLines(rest)...)
 	}
 	return s
+}
+
+// lastCommand is what the facade and core end an error with, when a command
+// solves it. The other interfaces have no other place for that.
+var lastCommand = regexp.MustCompile(`; (?:re-)?run (dotcrate [a-z]+)(?: first| again)?$`)
+
+// cutCommand is words without that command, and the command as the next step.
+func cutCommand(words string) (string, []hint) {
+	at := lastCommand.FindStringSubmatchIndex(words)
+	if at == nil {
+		return words, nil
+	}
+	return words[:at[0]], []hint{{words[at[2]:at[3]], ""}}
+}
+
+// noSource says that the config has no source called name.
+func noSource(name string) screen {
+	return screen{head: answer(stopped, "Your config has no source "+name), next: []hint{{"dotcrate add", "lists your sources"}}}
 }
 
 // downloadFailed words a run of vendir that failed: why, what git said about

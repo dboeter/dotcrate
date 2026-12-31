@@ -3,10 +3,11 @@ package main
 import (
 	"fmt"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/dboeter/dotcrate/internal/app"
-	"github.com/dboeter/dotcrate/internal/check"
 )
 
 // preview says what the import copies, what the next install then does, and
@@ -42,7 +43,7 @@ func (w importWords) preview(p app.ImportPreview) screen {
 	}
 	steps = append(steps, w.install(p, len(stops) > 0, before)...)
 	s.add(table(steps, w.verbose)...)
-	s.add(w.concerns(p)...)
+	alone(w.home, p.Type, filepath.Join(p.ConfigDir, filepath.FromSlash(p.Dest))).addFindings(&s, p.Findings, w.verbose)
 	s.add(w.source(p)...)
 	if w.verbose {
 		s.add(w.remarks(p, dest)...)
@@ -137,6 +138,7 @@ func (w importWords) targets(p app.ImportPreview, f future) []row {
 		places[words] = append(places[words], runtime)
 	}
 	selected := false
+	var changes []app.ImportTarget
 	var odd []row
 	var deleted []string
 	for _, t := range p.Targets {
@@ -148,10 +150,16 @@ func (w importWords) targets(p app.ImportPreview, f future) []row {
 			at(f.then("put")+" it in %s", t.Runtime)
 		case app.EffectUnchanged:
 			at(f.then("leave")+" %s as it is, an earlier install put it there", t.Runtime)
-		case app.EffectReplace:
-			odd = append(odd, w.replaces(t, f)...)
 		case app.EffectDelete:
 			deleted = append(deleted, t.Runtime)
+		}
+		if t.Effect == app.EffectReplace || len(t.Released) > 0 {
+			changes = append(changes, t)
+		}
+	}
+	for _, t := range alike(changes) {
+		if t.Effect == app.EffectReplace {
+			odd = append(odd, w.replaces(t, f)...)
 		}
 		if len(t.Released) > 0 {
 			odd = append(odd, row{where: yellow(f.then("leave") + " " + list(t.Released) + " in " + t.Runtime + ", which you edited")})
@@ -167,6 +175,28 @@ func (w importWords) targets(p app.ImportPreview, f future) []row {
 	}
 	if !selected {
 		out = append(out, row{where: yellow(fmt.Sprintf("installs it nowhere: add %q to %s of a runtime in install.yml", p.Name, p.Type))})
+	}
+	return out
+}
+
+// alike joins the targets where an install does the same to the same files. The
+// Runtime of one then names them all.
+func alike(targets []app.ImportTarget) []app.ImportTarget {
+	var out []app.ImportTarget
+	var at [][]string
+	for _, t := range targets {
+		i := slices.IndexFunc(out, func(o app.ImportTarget) bool {
+			o.Runtime, o.Path, o.Owner, o.Digest, o.Kept = t.Runtime, t.Path, t.Owner, t.Digest, t.Kept
+			return reflect.DeepEqual(o, t)
+		})
+		if i < 0 {
+			i = len(out)
+			out, at = append(out, t), append(at, nil)
+		}
+		at[i] = append(at[i], t.Runtime)
+	}
+	for i := range out {
+		out[i].Runtime = list(at[i])
 	}
 	return out
 }
@@ -262,28 +292,6 @@ func (w importWords) replaces(t app.ImportTarget, f future) []row {
 	return out
 }
 
-// concerns are what the checks say about it and what stops no install.
-func (w importWords) concerns(p app.ImportPreview) []text {
-	var rows []row
-	warnings := 0
-	for _, f := range p.Findings {
-		if f.Level != check.LevelError && !w.verbose {
-			warnings++
-			continue
-		}
-		m := attention
-		if f.Level == check.LevelError {
-			m = stopped
-		}
-		rows = append(rows, row{mark: m, what: plain(tilde(w.home, f.Path)), where: dim(f.Message)})
-	}
-	out := table(rows, false)
-	if warnings > 0 {
-		out = append(out, dim("  "+plural(warnings, "warning")+" about what is in it, -v shows "+agree(warnings, "it", "them")))
-	}
-	return out
-}
-
 // source is the better way for what npx skills installed: an import makes
 // it the user's own, without reviews and updates.
 func (w importWords) source(p app.ImportPreview) []text {
@@ -303,14 +311,23 @@ func (w importWords) source(p app.ImportPreview) []text {
 // remarks are what -v adds: what stays, whose it is then, and the way back.
 func (w importWords) remarks(p app.ImportPreview, dest string) []text {
 	out := []text{dim("  Whose it is now: " + strings.Replace(p.Owner, ": ", ", ", 1))}
-	var apart []string
+	var apart, kept []string
+	where := map[string][]string{}
 	for _, t := range p.Targets {
-		if t.Effect == app.EffectNone {
+		files := list(t.Kept)
+		switch {
+		case t.Effect == app.EffectNone: // where all of it stays
 			apart = append(apart, t.Runtime)
+			continue
+		case files == "":
+			continue
+		case where[files] == nil:
+			kept = append(kept, files)
 		}
-		if len(t.Kept) > 0 {
-			out = append(out, dim("  "+list(t.Kept)+" in "+t.Runtime+" stays, and is not DotCrate's"))
-		}
+		where[files] = append(where[files], t.Runtime)
+	}
+	for _, files := range kept {
+		out = append(out, dim("  Not DotCrate's, so it stays: "+files+" in "+list(where[files])))
 	}
 	if n := len(apart); n > 0 {
 		out = append(out, dim("  install.yml does not select it for "+list(apart)+", which "+agree(n, "stays", "stay")+" as "+agree(n, "it is", "they are")))

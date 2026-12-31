@@ -593,3 +593,122 @@ func TestImportSaysWhoseACopyIs(t *testing.T) {
 		mustSay(t, "import "+args, outputOf(cfg, home, append([]string{"import"}, strings.Fields(args)...)...), "✗ "+name+" cannot be imported\n\n"+want)
 	}
 }
+
+// The list says which copies are equal, to each other and to the config. How a
+// copy differs is there for the first one of each content.
+func TestImportSaysWhichCopiesAreEqual(t *testing.T) {
+	const three = `
+        ~/.claude/skills/tidy
+        ~/.codex/skills/tidy             SKILL.md differs, more.md is only here
+        ~/.config/opencode/skills/tidy   equal to the copy of codex
+`
+	for name, c := range map[string]struct {
+		config map[string]string // the files of the skill in the config
+		says   string
+	}{
+		"as the first":  {map[string]string{"SKILL.md": skillText("tidy")}, "your config has its own, equal to the copy of claude"},
+		"as the others": {map[string]string{"SKILL.md": skillText("other"), "more.md": "x\n"}, "your config has its own, equal to the copies of codex and opencode"},
+		"as none":       {map[string]string{"SKILL.md": skillText("mine")}, "your config has its own, compared with the first copy: SKILL.md differs"},
+	} {
+		cfg, home := minimalRepo(t)
+		for dir, text := range map[string]string{".claude": "tidy", ".codex": "other", ".config/opencode": "other"} {
+			at := filepath.Join(home, filepath.FromSlash(dir), "skills", "tidy")
+			write(t, filepath.Join(at, "SKILL.md"), skillText(text))
+			if text == "other" {
+				write(t, filepath.Join(at, "more.md"), "x\n")
+			}
+		}
+		for file, text := range c.config {
+			write(t, filepath.Join(cfg.RepoRoot, "skills", "tidy", file), text)
+		}
+		mustHave(t, name, mustDo(t, cfg, home, "import", "-v"), "\n      skills/tidy"+three+"        "+c.says+"\n")
+	}
+	// one content everywhere
+	cfg, home := minimalRepo(t)
+	for _, dir := range []string{filepath.Join(home, ".claude"), filepath.Join(home, ".codex"), cfg.RepoRoot} {
+		write(t, filepath.Join(dir, "skills", "tidy", "SKILL.md"), skillText("tidy"))
+	}
+	mustHave(t, "one content", mustDo(t, cfg, home, "import", "-v"), "\n        ~/.codex/skills/tidy\n        your config has its own, which is equal\n")
+}
+
+// A heading says why the components below it are left out, so none of them says
+// it again. In another list the reason is short, since many can have it.
+func TestImportSaysNoReasonOfAHeadingAgain(t *testing.T) {
+	cfg, home := minimalRepo(t)
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude: {skills: all}\n  codex: {skills: all}\n")
+	mine := filepath.Join(cfg.RepoRoot, "skills", "mine")
+	write(t, filepath.Join(mine, "SKILL.md"), skillText("mine"))
+	mustDo(t, cfg, home, "install")
+	write(t, filepath.Join(home, ".claude", "skills", "mine", "SKILL.md"), skillText("edited"))
+	for _, name := range []string{"aide", "scout"} {
+		write(t, filepath.Join(home, ".codex", "agents", name+".toml"), "name = \""+name+"\"\ndescription = \"d\"\ndeveloper_instructions = \"x\"\n")
+	}
+	write(t, filepath.Join(home, ".claude", "agents", "scout.md"), "---\nname: scout\ndescription: another\n---\nx\n")
+	out := mustDo(t, cfg, home, "import", "-v")
+	mustHave(t, "import -v", out, `
+  ! agents/scout   claude ≠ codex   pick with --from
+      ~/.claude/agents/scout.md
+      ~/.codex/agents/scout.toml   in its own form; written from the first copy, it would change description, developer_instructions
+`, `
+    1 that your config has already
+      skills/mine
+        ~/.claude/skills/mine   DotCrate placed it, and a file in it changed since
+        ~/.codex/skills/mine    DotCrate placed it; SKILL.md differs
+        your config has its own, equal to the copy of codex
+    1 in a runtime's own form, which DotCrate does not convert
+      agents/aide
+        ~/.codex/agents/aide.toml
+`)
+	if err := os.Rename(mine, filepath.Join(t.TempDir(), "mine")); err != nil {
+		t.Fatal(err)
+	}
+	mustHave(t, "import -v without it in the config", mustDo(t, cfg, home, "import", "-v"), `
+    1 that DotCrate placed and you changed
+      skills/mine
+        ~/.claude/skills/mine
+        ~/.codex/skills/mine    DotCrate placed it; SKILL.md differs
+`)
+}
+
+// A preview with -v has what the checks say in the form of dotcrate check -v, and
+// what stays at a runtime once.
+func TestAPreviewSaysEachFactOnce(t *testing.T) {
+	cfg, home := minimalRepo(t)
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude: {skills: all}\n  codex: {skills: all}\n")
+	for _, dir := range []string{".claude", ".codex", ".pi/agent", ".config/opencode"} {
+		at := filepath.Join(home, filepath.FromSlash(dir), "skills", "tidy")
+		write(t, filepath.Join(at, "SKILL.md"), skillText("tidy")+"eval $x\n\neval $y\n")
+		write(t, filepath.Join(at, "ref", "x.md"), "eval $z\n")
+		write(t, filepath.Join(at, "a.sh"), "exit 0\n")
+		write(t, filepath.Join(at, "lib", "b.py"), "pass\n")
+	}
+	for _, dir := range []string{".claude", ".codex"} {
+		write(t, filepath.Join(cfg.RepoRoot, "skills", "other", "SKILL.md"), skillText("other"))
+		write(t, filepath.Join(home, dir, "skills", "tidy", "notes.txt"), "mine\n")
+	}
+	for _, dir := range []string{".pi/agent", ".config/opencode"} {
+		write(t, filepath.Join(home, filepath.FromSlash(dir), "skills", "tidy", "a.sh"), "exit 1\n")
+	}
+	out := previewOf(t, cfg, home, "skills/tidy --from pi -v")
+	mustHave(t, "the preview", out, `
+  install   then replaces a.sh in claude and codex, after a backup
+      ~ a.sh
+      = SKILL.md
+      = lib/b.py
+      = ref/x.md
+`, `
+
+  Suspicious lines, read them once
+  ! SKILL.md:5, 7   eval
+  ! ref/x.md:1      eval
+
+  2 code files
+    a.sh
+    lib/b.py
+
+  Whose it is now: the user or another tool, DotCrate has no record of placing it
+  Not DotCrate's, so it stays: notes.txt in claude and codex
+  install.yml does not select it for antigravity, freehand, opencode and pi, which stay as they are
+`)
+	mustHave(t, "the preview without -v", previewOf(t, cfg, home, "skills/tidy --from pi"), "\n\n  5 warnings about what is in it, -v shows them\n")
+}

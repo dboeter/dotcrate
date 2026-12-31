@@ -2,14 +2,16 @@ package main
 
 import (
 	"errors"
-	"github.com/dboeter/dotcrate/internal/vet/vettest"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/dboeter/dotcrate/internal/app"
+	"github.com/dboeter/dotcrate/internal/core"
 	"github.com/dboeter/dotcrate/internal/plan"
+	"github.com/dboeter/dotcrate/internal/vet/vettest"
 )
 
 func TestNextFor(t *testing.T) {
@@ -215,7 +217,7 @@ func TestCheckGoesOnWithoutTheInstallState(t *testing.T) {
 	write(t, filepath.Join(home, ".dotcrate", "state.json"), "{bad")
 	mustSay(t, "check", mustDo(t, cfg, home, "check"), "✓ No errors, 1 warning\n\n  ! skills/gamma   src-a   not approved yet\n\n→ dotcrate status   says what stops the install\n")
 	out, err := do(cfg, home, "status")
-	if err == nil || !strings.HasPrefix(filepath.ToSlash(out), "✗ state ~/.dotcrate/state.json: ") {
+	if err == nil || !strings.HasPrefix(filepath.ToSlash(out), "✗ ~/.dotcrate/state.json cannot be used, ") {
 		t.Errorf("status = %v\n%s", err, out)
 	}
 	write(t, filepath.Join(cfg.RepoRoot, "skills", "alpha", "SKILL.md"), "no front matter\n")
@@ -470,5 +472,48 @@ func TestADamagedLedgerNamesItsLine(t *testing.T) {
 	write(t, filepath.Join(cfg.RepoRoot, "dotcrate.vetted"), "one\n")
 	for args, head := range map[string]string{"check": "✗ 1 error", "install": "✗ Nothing installed, 1 error to fix first"} {
 		mustHave(t, args, outputOf(cfg, home, args), head+"\n\n  ✗ dotcrate.vetted   line 1: want ")
+	}
+}
+
+// The facade ends some errors with the command that solves them, since the other
+// interfaces have no other place for it. Here that is the next step, said once.
+func TestTheCommandInAnErrorIsTheNextStep(t *testing.T) {
+	cfg, home := vendoredRepo(t)
+	sources, lock := filepath.Join(cfg.RepoRoot, "sources.yml"), filepath.Join(cfg.RepoRoot, "dotcrate.lock")
+	write(t, sources, read(t, sources)+"      - path: src-b\n        git:\n          url: https://example.com/b\n          ref: v1\n")
+	mustSay(t, "add", outputOf(cfg, home, "add", "src-b"), "✗ upstream/src-b has no pin in dotcrate.lock\n→ dotcrate update\n")
+	if err := os.Rename(lock, lock+".away"); err != nil {
+		t.Fatal(err)
+	}
+	mustSay(t, "update of one without a lock", outputOf(cfg, home, "update", "src-b"), "✗ Nothing updated, dotcrate.lock is missing\n→ dotcrate update   pins every source\n")
+	mustSay(t, "a component that changed meanwhile", seen(explain("", fmt.Errorf("a/x: %w", app.ErrDigestChanged))), "✗ a/x: the component changed since it was shown\n→ dotcrate review\n")
+
+	// core says it of an install, also when that was an uninstall
+	conflict := fmt.Errorf("%w: %s changed during install; re-run dotcrate install", core.ErrMergeConflict, filepath.Join(home, "x.json"))
+	for _, verb := range []string{"install", "uninstall"} {
+		says := seen(explain("", stop{changes: changes{home: home}, verb: verb}.words(conflict, false)))
+		mustSay(t, verb, says, "✗ Nothing "+map[string]string{"install": "installed", "uninstall": "removed"}[verb]+", merge conflict: ~/x.json changed during install\n→ dotcrate "+verb+"\n")
+	}
+}
+
+// Without its record, DotCrate does not know what it placed. The way out is the
+// one in docs/architecture/core.md, Recovery.
+func TestADamagedInstallRecordNamesTheWayOut(t *testing.T) {
+	cfg, home := vendoredRepo(t)
+	vettest.Approve(cfg.RepoRoot)
+	record := filepath.Join(home, ".dotcrate", "state.json")
+	for content, why := range map[string]string{
+		"":     "unexpected end of JSON input",
+		"{bad": "invalid character 'b' looking for beginning of object key string",
+		`{"home": "/other", "entries": {"/elsewhere/a": {"hash": "x"}}}`: "/elsewhere/a is outside the home directory /other",
+	} {
+		write(t, record, content)
+		for _, verb := range []string{"status", "install", "uninstall", "import", "add"} {
+			out, err := do(cfg, home, verb)
+			if err == nil {
+				t.Errorf("%s succeeded", verb)
+			}
+			mustSay(t, verb, out, "✗ ~/.dotcrate/state.json cannot be used, "+why+"\n\n  It says what DotCrate placed. Move it away, and an install makes a new one\n\n→ dotcrate install\n")
+		}
 	}
 }

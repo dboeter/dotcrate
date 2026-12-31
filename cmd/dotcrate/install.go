@@ -279,6 +279,7 @@ type stop struct {
 
 func (p stop) words(err error, verbose bool) error {
 	first, rest := cause(p.home, err)
+	first, again := cutCommand(first)
 	past := map[string]string{"install": "installed", "uninstall": "removed"}[p.verb]
 	name := sentence(p.verb)
 	why := append([]text{"  " + mark(stopped) + " " + plain(first)}, rest...)
@@ -291,6 +292,9 @@ func (p stop) words(err error, verbose bool) error {
 	case onlyOwn(items):
 		s := screen{head: answer(stopped, "Nothing "+past+", "+first)}
 		s.add(rest...)
+		if again != nil { // core names an install, also when this is an uninstall
+			s.next = []hint{{"dotcrate " + p.verb, ""}}
+		}
 		return failure{s, err}
 	}
 	s := screen{head: answer(stopped, name+" stopped halfway"), next: []hint{{"dotcrate " + p.verb, "does the rest, once that is solved"}}}
@@ -383,6 +387,9 @@ func inPlace(home string, records []plan.Record) string {
 // nothingYet answers for a config that installs nothing but DotCrate's own
 // list of the skills. stale is what install fetches first, which can bring more.
 func (f finder) nothingYet(stale []string) screen {
+	if r := (refusal{}); len(stale) > 0 && errors.As(refuseUnpinned(f.cfg.RepoRoot, f.home), &r) {
+		return r.screen("Install would stop, ", false)
+	}
 	if len(stale) > 0 {
 		return screen{head: answer("", "Install would fetch "+list(stale)+" first, only then it is clear what changes"), next: []hint{{"dotcrate install", ""}}}
 	}

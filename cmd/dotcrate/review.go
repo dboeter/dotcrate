@@ -12,7 +12,6 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/dboeter/dotcrate/internal/app"
-	"github.com/dboeter/dotcrate/internal/check"
 	"github.com/dboeter/dotcrate/internal/plan"
 )
 
@@ -371,19 +370,13 @@ func vetScreen(name string, v app.VetView, verbose bool) screen {
 		s.add("  " + plain(why))
 		return s
 	}
-	var found []text
-	for _, f := range v.Findings {
-		m := attention
-		if f.Level == check.LevelError {
-			m = stopped
+	if len(v.Findings) > 0 {
+		at := v.Findings[0].Path // an agent definition is one file
+		if before, _, ok := strings.Cut(at, root); ok {
+			at = before + strings.TrimSuffix(root, string(filepath.Separator))
 		}
-		file := filepath.Base(f.Path)
-		if _, rest, ok := strings.Cut(f.Path, root); ok {
-			file = filepath.ToSlash(rest)
-		}
-		found = append(found, "  "+mark(m)+" "+plain(file)+"   "+dim(f.Message))
+		alone("", v.Type, at).addFindings(&s, v.Findings, true)
 	}
-	s.add(found...)
 	for _, f := range v.Files {
 		s.add(diff(f)...)
 	}

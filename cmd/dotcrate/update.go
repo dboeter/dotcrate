@@ -62,8 +62,7 @@ func updateCommand(a updateArgs) command {
 			return screen{head: answer(fine, "No sources to update yet"), otherwise: []hint{borrowHint}}, nil
 		}
 		if a.source != "" && !slices.Contains(names, a.source) {
-			next := hint{"dotcrate add", "lists your sources"}
-			return screen{}, failure{screen{head: answer(stopped, "Your config has no source "+a.source), next: []hint{next}}, errors.New("no source " + a.source)}
+			return screen{}, failure{noSource(a.source), errors.New("no source " + a.source)}
 		}
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 		defer stop()
@@ -85,7 +84,7 @@ func updateCommand(a updateArgs) command {
 		if err != nil {
 			f := failure{explain(home, downloadFailed(home, err, a.verbose)), err}
 			if errors.Is(err, fetch.ErrNoLock) {
-				f.says.next = []hint{{"dotcrate update", "pins every source"}}
+				f.says = screen{head: answer(stopped, "Nothing updated, "+manifest.LockName+" is missing"), next: []hint{{"dotcrate update", "pins every source"}}}
 			}
 			if len(report) > 0 { // it stopped after it had changed something
 				f.says.add(dim("  What changed before that"))

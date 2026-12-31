@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -95,7 +96,7 @@ func addCommand(a addArgs, interactive bool) command {
 			b, err = s.Browse(context.Background(), a.url, a.ref)
 		}
 		if err != nil {
-			return screen{}, unreadable(a.url, a.ref, err, a.verbose)
+			return screen{}, a.unknownSource(source, unreadable(a.url, a.ref, err, a.verbose))
 		}
 		if len(a.picks) == 0 {
 			out := candidatesScreen(b, a, had)
@@ -173,6 +174,21 @@ func unreadable(url, ref string, err error, verbose bool) error {
 		s.add(dim("  -v shows all that git printed"))
 	}
 	return failure{s, err}
+}
+
+// unknownSource words err, an error of git about a.url, when that is no address
+// and no source has the name. Then a source was meant, most likely. -v shows what
+// git said.
+func (a addArgs) unknownSource(source string, err error) error {
+	f := failure{}
+	if source != "" || strings.ContainsAny(a.url, `/\:`) || !errors.As(err, &f) {
+		return err
+	}
+	said := f.says.blocks
+	if f.says = noSource(a.url); a.verbose {
+		f.says.blocks = said
+	}
+	return f
 }
 
 // runAdd and runAddSource open the picker; a test replaces them.

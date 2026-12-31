@@ -199,6 +199,16 @@ func BackupRoot(home string) string { return filepath.Join(StateDir(home), "back
 // on this machine.
 func machineLockPath(home string) string { return filepath.Join(StateDir(home), "lock") }
 
+// StateError is an install state that DotCrate cannot go by. The way out is to
+// move the file away and install again.
+type StateError struct {
+	Path string
+	Err  error
+}
+
+func (e *StateError) Error() string { return "state " + e.Path + ": " + e.Err.Error() }
+func (e *StateError) Unwrap() error { return e.Err }
+
 func loadState(home string) (state, error) {
 	st := state{Entries: map[string]stateEntry{}}
 	data, err := readState(statePath(home))
@@ -212,7 +222,7 @@ func loadState(home string) (state, error) {
 		err = st.settle(filepath.Clean(home))
 	}
 	if err != nil {
-		return st, fmt.Errorf("state %s: %w", statePath(home), err)
+		return st, &StateError{statePath(home), err}
 	}
 	return st, nil
 }
@@ -230,7 +240,7 @@ func readState(p string) ([]byte, error) {
 		return nil, err
 	}
 	if !fi.Mode().IsRegular() {
-		return nil, fmt.Errorf("state %s is not a regular file", p)
+		return nil, &StateError{p, errors.New("not a regular file")}
 	}
 	f, err := OpenRead(p)
 	if err != nil {
@@ -242,10 +252,10 @@ func readState(p string) ([]byte, error) {
 		return nil, err
 	}
 	if !fi.Mode().IsRegular() {
-		return nil, fmt.Errorf("state %s is not a regular file", p)
+		return nil, &StateError{p, errors.New("not a regular file")}
 	}
 	if fi.Size() > maxState {
-		return nil, fmt.Errorf("state %s is %d bytes, over the limit of %d", p, fi.Size(), maxState)
+		return nil, &StateError{p, fmt.Errorf("%d bytes, over the limit of %d", fi.Size(), maxState)}
 	}
 	return io.ReadAll(io.LimitReader(f, maxState))
 }

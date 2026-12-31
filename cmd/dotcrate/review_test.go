@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/dboeter/dotcrate/internal/app"
+	"github.com/dboeter/dotcrate/internal/check"
 	"github.com/dboeter/dotcrate/internal/plan"
 	"github.com/dboeter/dotcrate/internal/vet/vettest"
 )
@@ -370,12 +371,34 @@ func TestReviewOfTwoThatShareAName(t *testing.T) {
 	}
 }
 
-// A finding names the file by its path in the component: two can have one name.
+// The findings have the form of dotcrate check. A file has its path in the
+// component, since two can have one name.
 func TestReviewNamesTheFileOfAFinding(t *testing.T) {
 	at := filepath.Join("cfg", "upstream", "a", "skills", "x")
-	mustHave(t, "the review", seen(vetScreen("skills/x", app.VetView{Source: "a", Key: "a/x", Type: app.Skills, Findings: []app.FindingView{
-		{Level: "warning", Path: filepath.Join(at, "one", "run.sh"), Message: "code"}, {Level: "warning", Path: filepath.Join(at, "two", "run.sh"), Message: "code"},
-	}}, false)), "\n  ! one/run.sh   code\n  ! two/run.sh   code\n")
+	found := func(gate, file, message string) app.FindingView {
+		return app.FindingView{Gate: gate, Level: check.LevelWarning, Path: filepath.Join(at, filepath.FromSlash(file)), Message: message}
+	}
+	v := app.VetView{Source: "a", Key: "a/x", Type: app.Skills, Findings: []app.FindingView{
+		found(check.GateStatic, "one/run.sh", "code file flagged for review"), found(check.GateStatic, "two/run.sh", "code file flagged for review"),
+		found(check.GateInjection, "SKILL.md", "line 3: eval"), found(check.GateInjection, "SKILL.md", "line 9: base64 decode"),
+		found(check.GateJunk, "logo.png", "binary file"),
+	}}
+	mustHave(t, "the review", seen(vetScreen("skills/x", v, false)), `
+
+  ! logo.png   binary file
+
+  Suspicious lines, read them once
+  ! SKILL.md:3, 9   eval, base64 decode
+
+  2 code files
+    one/run.sh
+    two/run.sh
+
+`)
+	v = app.VetView{Source: "a", Key: "a/x", Type: app.Agents, Findings: []app.FindingView{
+		{Gate: check.GateInjection, Level: check.LevelWarning, Path: filepath.Join("cfg", "upstream", "a", "agents", "x.md"), Message: "line 3: eval"},
+	}}
+	mustHave(t, "the review of an agent definition", seen(vetScreen("agents/x", v, false)), "\n  Suspicious lines, read them once\n  ! x.md:3   eval\n")
 }
 
 // A borrowed component with a link in it can never be approved. Nothing sends

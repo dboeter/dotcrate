@@ -346,6 +346,8 @@ func TestAddOfARepositoryThatGitCannotRead(t *testing.T) {
 			t.Errorf("%v = %v\n%s", args, err, out)
 		}
 	}
+	mustSay(t, "a name that is no source", outputOf(cfg, home, "add", "nosuch"), "✗ Your config has no source nosuch\n→ dotcrate add   lists your sources\n")
+	mustHave(t, "a name that is no source, with -v", outputOf(cfg, home, "add", "nosuch", "-v"), "✗ Your config has no source nosuch\n\n  | fatal: ", "\n\n→ dotcrate add   lists your sources\n")
 	// what git says about a repository that is private or not there
 	err := unreadable("https://github.com/acme/nope", "", errors.New("git ls-remote: exit status 128\n  | fatal: could not read Username for 'https://github.com': terminal prompts disabled"), false)
 	mustSay(t, "a private repository", seen(explain("", err)), `✗ Cannot read acme/nope
@@ -641,4 +643,31 @@ func TestASourceThatIsOutOfSyncIsNamed(t *testing.T) {
 	mustSay(t, "uninstall with it", outputOf(cfg, home, "uninstall"), "✗ Nothing removed, acme must be fetched first\n"+next)
 	mustSay(t, "review of it", outputOf(cfg, home, "review"), "! Nothing to review yet\n"+next)
 	mustSay(t, "install", outputOf(cfg, home, "install"), "✗ Nothing installed, skills/two is not approved\n\n  Fetched acme first, as dotcrate.lock has it\n\n→ dotcrate review\n")
+}
+
+// While nothing is installed, an install is the next step, since it fetches
+// what is new in sources.yml. It fetches nothing for an entry without a pin.
+func TestNothingInstalledAndAnEntryWithoutAPin(t *testing.T) {
+	for _, bin := range []string{"git", "vendir"} {
+		if _, err := exec.LookPath(bin); err != nil {
+			t.Skip(bin + " not on PATH")
+		}
+	}
+	home, src := t.TempDir(), t.TempDir()
+	cfg := plan.Config{RepoRoot: filepath.Join(home, "cfg")}
+	write(t, filepath.Join(src, "skills", "one", "SKILL.md"), skillText("one"))
+	at := gitSource(t, src)
+	entry := func(path string) string {
+		return "      - path: acme/" + path + "\n        git:\n          url: " + at + "\n          ref: main\n"
+	}
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills: []\n")
+	sources := filepath.Join(cfg.RepoRoot, "sources.yml")
+	write(t, sources, "apiVersion: vendir.k14s.io/v1alpha1\nkind: Config\ndirectories:\n  - path: upstream\n    contents:\n"+entry("x"))
+	mustDo(t, cfg, home, "update")
+	mustDo(t, cfg, home, "install")
+	write(t, sources, read(t, sources)+entry("y"))
+	const want = "✗ Install would stop, acme/y has no pin yet\n→ dotcrate update\n"
+	for _, args := range []string{"status", "status --runtimes", "install --dry-run"} {
+		mustSay(t, args, outputOf(cfg, home, strings.Fields(args)...), want)
+	}
 }

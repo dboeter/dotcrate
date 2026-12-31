@@ -154,11 +154,17 @@ func reasonOf(r historyRun, verbose bool) text {
 }
 
 func everyRun(runs []historyRun, now time.Time, verbose bool) []text {
+	did := func(c app.HistoryComponent) text {
+		if verbose && c.Approved { // in the same run, as an update in the browser can
+			return changedComponent(c.ID, string(c.Change)) + dim(", approved")
+		}
+		return changedComponent(c.ID, string(c.Change))
+	}
 	w := 0
 	for _, r := range runs {
 		w = max(w, width(plain(r.source)))
 		for _, c := range r.Components {
-			w = max(w, width(changedComponent(c.ID, string(c.Change))))
+			w = max(w, width(did(c)))
 		}
 	}
 	indent := text(strings.Repeat(" ", 2+day+3))
@@ -170,7 +176,7 @@ func everyRun(runs []historyRun, now time.Time, verbose bool) []text {
 			lines = append(lines, indent+note)
 		}
 		for i, c := range r.Components {
-			l := changedComponent(c.ID, string(c.Change))
+			l := did(c)
 			if i == 0 && note != "" {
 				l = pad(l, w+3) + note
 			}

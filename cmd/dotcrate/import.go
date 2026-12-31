@@ -364,7 +364,7 @@ func (w importWords) managed(ids []string) []text {
 }
 
 func (w importWords) importable(c app.ImportComponent) row {
-	r := row{mark: unmarked, what: component(string(c.Type), c.Name), more: w.copies(c)}
+	r := row{mark: unmarked, what: component(string(c.Type), c.Name), more: w.copies(c, "")}
 	all := sides(c)
 	var where []string
 	for _, d := range all {
@@ -379,17 +379,10 @@ func (w importWords) importable(c app.ImportComponent) row {
 	return r
 }
 
-// copies are the paths behind a component, whose each is and how they
-// differ. It is what -v adds.
-func (w importWords) copies(c app.ImportComponent) []text {
-	var rows []row
-	for _, p := range c.Copies {
-		rows = append(rows, row{what: plain(tilde(w.home, p.Path)), where: dim(w.copyNotes(c, p))})
-	}
-	var out []text
-	for _, l := range table(rows, false) {
-		out = append(out, l[len("  "):])
-	}
+// copies are the paths behind a component and where it comes from. It is what
+// -v adds. heading stands above the component.
+func (w importWords) copies(c app.ImportComponent, heading string) []text {
+	out := w.paths(c, heading)
 	if c.Npx != nil {
 		from := ""
 		if c.Npx.From != "" {
@@ -398,14 +391,40 @@ func (w importWords) copies(c app.ImportComponent) []text {
 		out = append(out, dim("npx skills installed it"+from))
 	}
 	if c.Config != nil {
-		out = append(out, dim(configNote(*c.Config)))
+		out = append(out, dim(configNote(c)))
 	}
 	return out
 }
 
-func (w importWords) copyNotes(c app.ImportComponent, p app.ImportCopy) string {
+// paths says of each copy whose it is and how it differs from the first one, or
+// which copy before it is the same.
+func (w importWords) paths(c app.ImportComponent, heading string) []text {
+	var rows []row
+	for i, p := range c.Copies {
+		at := slices.IndexFunc(c.Copies[:i], func(q app.ImportCopy) bool {
+			return len(p.Differs) > 0 && q.Variant == p.Variant && slices.Equal(q.Differs, p.Differs)
+		})
+		if at >= 0 {
+			p.Differs = []string{"equal to the copy of " + c.Copies[at].Runtime}
+		}
+		rows = append(rows, row{what: plain(tilde(w.home, p.Path)), where: dim(w.copyNotes(p, heading))})
+	}
+	var out []text
+	for _, l := range table(rows, false) {
+		out = append(out, l[len("  "):])
+	}
+	return out
+}
+
+func (w importWords) copyNotes(p app.ImportCopy, heading string) string {
 	var notes []string
+	read := p.State == app.FoundOK && p.Spelled == ""
 	switch {
+	case heading == leftTranslated && p.Translated, heading == leftOurs && strings.HasSuffix(p.OwnershipReason, "changed since"): // the heading says it
+	case read && p.Ownership == app.OwnerManaged:
+		notes = append(notes, "DotCrate placed it")
+	case read && p.Translated:
+		notes = append(notes, "in its own form")
 	case p.Blocked != "":
 		why, _ := whyNot(p)
 		notes = append(notes, why)
@@ -441,21 +460,39 @@ func keysLine(lost, changed []string) string {
 	return out
 }
 
-func configNote(c app.ImportConfig) string {
-	from := "your config has its own"
-	if c.Origin != "own" {
-		from = "your config has the one of " + c.Origin
+// configNote says which copies are equal to what the config has, or how that
+// differs from the first one.
+func configNote(c app.ImportComponent) string {
+	own, says := c.Config, "your config has its own"
+	if own.Origin != "own" {
+		says = "your config has the one of " + own.Origin
 	}
-	if c.Name != "" {
-		from += " as " + c.Name
+	if own.Name != "" {
+		says += " as " + own.Name
 	}
+	var equal []string
+	for _, p := range c.Copies {
+		if own.Variant > 0 && p.Variant == own.Variant {
+			equal = append(equal, p.Runtime)
+		}
+	}
+	n := len(equal)
 	switch {
-	case c.Variant > 0 && len(c.Differs) == 0:
-		return from + ", which is equal"
-	case len(c.Differs) > 0:
-		return from + ": " + strings.Join(c.Differs, ", ")
+	case n == 0 && len(own.Differs) == 0:
+		return strings.TrimSuffix(says+", not compared: "+own.Reason, ": ")
+	case n == 0 && c.Variants > 1:
+		return says + ", compared with the first copy: " + strings.Join(own.Differs, ", ")
+	case n == 0:
+		return says + ": " + strings.Join(own.Differs, ", ")
+	case n == len(c.Copies):
+		says += ", which is equal"
+	default:
+		says += ", equal to the " + agree(n, "copy", "copies") + " of " + list(equal)
 	}
-	return from + ", not compared"
+	if len(own.Differs) > 0 { // in what is executable
+		says += ", but " + strings.Join(own.Differs, ", ")
+	}
+	return says
 }
 
 // inTheWay names the links that install refuses to write through: it sends
@@ -511,23 +548,26 @@ func (w importWords) unread(l app.ImportListing) []text {
 // its source, and once the config has it, take it out of npx skills.
 func (w importWords) borrowable(l app.ImportListing, theirs []app.ImportComponent) []text {
 	n := 0
-	var commands []text
+	var out []text
 	for _, s := range l.Add {
 		n += len(s.Paths)
-		commands = append(commands, "  "+accent("→ "+addLine(s)))
+		out = append(out, "  "+accent("→ "+addLine(s)))
+		for _, c := range theirs {
+			if !w.verbose || c.Npx.URL != s.URL || c.Npx.Ref != s.Ref || !slices.Contains(s.Paths, c.Npx.Path) {
+				continue
+			}
+			out = append(out, "    "+component(string(c.Type), c.Name))
+			for _, m := range w.paths(c, "") {
+				out = append(out, "      "+m)
+			}
+		}
 	}
 	if n == 0 {
 		return nil
 	}
 	them := agree(n, "it", "them")
-	out := append([]text{"  " + bold(plural(n, "skill")+" of npx skills, add "+them+" from the source to keep getting updates")}, commands...)
+	out = append([]text{"  " + bold(plural(n, "skill")+" of npx skills, add "+them+" from the source to keep getting updates")}, out...)
 	if w.verbose {
-		for _, c := range theirs {
-			out = append(out, "    "+component(string(c.Type), c.Name))
-			for _, m := range w.copies(c) {
-				out = append(out, "      "+m)
-			}
-		}
 		out = append(out, dim("  Then run dotcrate import again, it says how to take "+them+" out of npx skills"),
 			dim("  Does a repository no longer have one? Leave it out, and import your copy: dotcrate import skills/<name>"))
 	}
@@ -664,7 +704,7 @@ func (w importWords) leftOut(l app.ImportListing, rest []app.ImportComponent) []
 				continue
 			}
 			out = append(out, "      "+component(string(c.Type), c.Name))
-			for _, m := range w.copies(c) {
+			for _, m := range w.copies(c, why) {
 				out = append(out, "        "+m)
 			}
 		}
