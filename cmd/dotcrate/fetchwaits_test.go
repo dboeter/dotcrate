@@ -53,6 +53,36 @@ func TestAWaitingSourceHidesNothingElse(t *testing.T) {
 				"install --dry-run": first + "  ! skills/gamma   claude   something else is in its place\n\n→ dotcrate install\n",
 			},
 		},
+		"a linked directory is in the place of the skill": {
+			after: func(t *testing.T, c config) {
+				at := installed(c, "skills/gamma")
+				if err := os.Rename(at, filepath.Join(c.home, "gamma")); err != nil {
+					t.Fatal(err)
+				}
+				link(t, filepath.Join(c.home, "gamma"), at)
+			},
+			want: map[string]string{
+				"status": "! 1 error and 1 file need attention\n\n  ✗ src-a                             " + away +
+					"  ✗ ~/.claude/skills/gamma   claude   a link to ~/gamma, DotCrate needs a real directory\n\n→ dotcrate import   says whose the links are\n",
+				"install --dry-run": "✗ Install would stop, something is in the way\n\n  ✗ ~/.claude/skills/gamma   claude   a link to ~/gamma, DotCrate needs a real directory\n" +
+					more + "\n→ dotcrate import   says whose the links are\n",
+			},
+		},
+		"a directory is in the place of its file": {
+			after: func(t *testing.T, c config) {
+				at := installed(c, "skills/gamma/SKILL.md")
+				if err := os.Rename(at, at+".old"); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Mkdir(at, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			},
+			want: map[string]string{
+				"status":            "! 1 error and 1 component need attention\n\n  ✗ src-a                   " + away + "  ! skills/gamma   claude   something else is in its place\n\n" + next,
+				"install --dry-run": first + "  ! skills/gamma   claude   something else is in its place\n\n→ dotcrate install\n",
+			},
+		},
 		"a hook is taken out of the settings": {
 			after: func(t *testing.T, c config) { write(t, installed(c, "settings.json"), "{}\n") },
 			want: map[string]string{

@@ -190,10 +190,7 @@ func (w changes) items(f forecast) []item {
 			parts = append(parts, it)
 		}
 	}
-	rank := []string{kindSkill, kindAgent, kindHook, kindInstructions, kindSettings, kindFile}
-	slices.SortStableFunc(parts, func(a, b item) int {
-		return slices.Index(rank, a.kind) - slices.Index(rank, b.kind)
-	})
+	sortByKind(parts)
 	for _, it := range settings {
 		it.follows = it.followsOneOf(parts)
 		parts = append(parts, it)

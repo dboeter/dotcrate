@@ -79,8 +79,10 @@ func TestNothingIsSaidOfASourceBeforeItsFetch(t *testing.T) {
 		if c.waits { // the other one is approved as it is now
 			mustSay(t, c.name+": a review of another", mustDo(t, cfg, home, "review", "skills/two"), "✓ Approved already\n"+next)
 		}
-		if out := outputOf(cfg, home, "check"); !strings.HasSuffix(out, "\n"+next) {
-			t.Errorf("%s: check says\n%s", c.name, out)
+		for _, args := range [][]string{{"check"}, {"add", "acme"}} { // a browse cannot see what of it is here
+			if out := outputOf(cfg, home, args...); !strings.HasSuffix(out, "\n"+next) || strings.Count(out, "→") != 1 {
+				t.Errorf("%s: %v says\n%s", c.name, args, out)
+			}
 		}
 		mustHave(t, c.name+": install", mustDo(t, cfg, home, "install"), "✓ Already up to date, 4 components\n")
 		mustHave(t, c.name+": status after it", mustDo(t, cfg, home, "status"), clean)
@@ -130,13 +132,18 @@ func TestNothingIsSaidOfASourceBeforeItsFetch(t *testing.T) {
 		"1 component would change\n\n  ~ skills/mine   claude\n\n  ! Install fetches acme first, which can change more than this shows\n\n→ dotcrate install\n")
 	mustDo(t, cfg, home, "install")
 
-	// and so is that an install replaces an edit
+	// an edit of what the source brings stays in sight, but the fetch can leave
+	// nothing that replaces it, as when sources.yml does not ask for it any more
 	write(t, filepath.Join(home, ".claude", "skills", "one", "SKILL.md"), "my edit\n")
+	sources := filepath.Join(cfg.RepoRoot, "sources.yml")
+	write(t, sources, strings.Replace(read(t, sources), "skills/{one,two}/**", "skills/two/**", 1))
 	write(t, filepath.Join(acme, "skills", "two", "SKILL.md"), skillText("two")+"more\n")
 	mustSay(t, "an edit: status", mustDo(t, cfg, home, "status"), "! 1 component and 1 source need attention\n\n"+
-		"  ! acme                  changed since the last fetch\n  ~ skills/one   claude   edited there, install replaces your edit\n\n"+next)
+		"  ! acme                  changed since the last fetch\n  ! skills/one   claude   edited there, install can replace your edit\n\n"+next)
 	mustSay(t, "an edit: the dry run", mustDo(t, cfg, home, "install", "--dry-run"),
-		"1 component would change\n\n  ~ skills/one   claude   replaces your edit, after a backup\n\n  ! Install fetches acme first, which can change more than this shows\n\n→ dotcrate install\n")
+		strings.Replace(first, "\n", "\n\n  ! skills/one   claude   edited there, install can replace your edit\n\n", 1))
+	mustSay(t, "an edit: install", mustDo(t, cfg, home, "install"),
+		"✓ Installed, nothing to write, DotCrate stopped managing 1 component\n\n  Fetched acme first, as dotcrate.lock has it\n\n  ! skills/one   claude   left there, you edited it\n")
 }
 
 // Install does not fetch while another source has no pin. The checks say so.

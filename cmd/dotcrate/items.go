@@ -101,6 +101,12 @@ func (it item) managed(paths []string) []item {
 	return out
 }
 
+// sortByKind puts the components first, then what is of a runtime itself.
+func sortByKind(items []item) {
+	rank := []string{kindSkill, kindAgent, kindHook, kindInstructions, kindSettings, kindFile}
+	slices.SortStableFunc(items, func(a, b item) int { return slices.Index(rank, a.kind) - slices.Index(rank, b.kind) })
+}
+
 // place is one thing at one runtime.
 type place struct{ kind, name, where string }
 

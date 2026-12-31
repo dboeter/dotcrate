@@ -113,28 +113,37 @@ type waiting struct {
 	noPlan  bool // so everything seems to be dropped
 }
 
-// see is f, a file or a key of it that comes from origin, as far as its fate is
-// known before the fetch. It is false when only the fetch decides that: for
-// what the sources bring, for a key that registers their hooks, and for a
-// component that the config seems to have dropped, since all that a missing
-// source brought looks like that.
+// see is f, a file or a key of it that comes from origin, as far as it is known
+// before the fetch what install does with it. It is false when only the fetch
+// decides that: for what the sources bring, for a key that registers their
+// hooks, and for a component that the config seems to have dropped, since all
+// that a missing source brought looks like that. That somebody changed it there
+// is known.
 func (w waiting) see(origin string, it item, f file) (file, bool) {
-	if len(w.sources) == 0 || f.fate == fateFine || f.fate == fateEdited || f.fate == fateForeign || it.removed {
+	if len(w.sources) == 0 || f.fate == fateFine || it.removed {
 		return f, true
 	}
-	if w.noPlan || it.registers || slices.Contains([]string{kindSkill, kindAgent, kindHook}, it.kind) {
-		switch f.fate {
-		case fateDropped, fateGone:
-			return f, false
-		case fateOther:
-			f.fate, f.says = fateOpen, "something else is in its place"
-			return f, true
-		case fateKept, fateReplaced:
-			f.fate = fateOpen
-			return f, true
-		}
+	theirs := it.registers || slices.Contains(w.sources, origin)
+	if slices.Contains([]fate{fateDropped, fateGone, fateKept, fateOther, fateReplaced}, f.fate) {
+		theirs = theirs || w.noPlan || slices.Contains([]string{kindSkill, kindAgent, kindHook}, it.kind)
 	}
-	return f, !it.registers && !slices.Contains(w.sources, origin)
+	if !theirs {
+		return f, true
+	}
+	open := file{path: f.path, name: f.name, fate: fateOpen}
+	switch f.fate {
+	case fateEdited, fateKept, fateReplaced:
+	case fateOther:
+		open.says = "something else is in its place"
+	case fateForeign:
+		open.says = "another file is there, install can replace it"
+		if it.kind == kindSetting {
+			open.says = "another value is there, install can replace it"
+		}
+	default:
+		return f, false
+	}
+	return open, true
 }
 
 // edits lists what somebody changed at the runtimes since the last install, for

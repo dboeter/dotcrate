@@ -522,7 +522,7 @@ func removeLine(names ...string) string {
 // list has them.
 const (
 	leftHas        = "that your config has already"
-	leftOurs       = "that you changed after DotCrate placed them"
+	leftOurs       = "that DotCrate placed and you changed"
 	leftShapeless  = "without a SKILL.md or HOOK.md"
 	leftLinked     = "that another installer linked"
 	leftTranslated = "in a runtime's own form, which DotCrate does not convert"

@@ -517,12 +517,10 @@ func TestAnAmbiguousPickKeepsTheOthers(t *testing.T) {
 	}
 	mustSay(t, "the refusal", seen(explain("", err)), "✗ \"dup\" can be x/dup or y/dup, pick one by its path\n→ dotcrate add https://example.com/acme/skills --pick skills/tdd,x/dup\n")
 
-	// an add takes none that is broken, and one of the name of another clashes
-	for pick, c := range map[string]app.CandidateView{"y/dup": {Problem: "no front matter"}, "<path>": {Vendored: "acme"}} {
-		b.Candidates[0].Vendored, b.Candidates[0].Problem = c.Vendored, c.Problem
-		if _, err := pickPaths(b, addArgs{picks: []string{"dup"}}, nil); err == nil || !strings.HasSuffix(seen(explain("", err)), " --pick "+pick+"\n") {
-			t.Errorf("with %+v, the refusal says\n%s", c, seen(explain("", err)))
-		}
+	// an add takes none that is broken
+	b.Candidates[0].Problem = "no front matter"
+	if _, err := pickPaths(b, addArgs{picks: []string{"dup"}}, nil); err == nil || !strings.HasSuffix(seen(explain("", err)), " --pick y/dup\n") {
+		t.Errorf("with a broken one, the refusal says\n%s", seen(explain("", err)))
 	}
 }
 
@@ -544,7 +542,7 @@ func TestTwoOfOneNameAreToldApart(t *testing.T) {
 `)
 	// the other one would clash with the one that is there
 	b.Candidates[0].Vendored = "acme"
-	if out := seen(candidatesScreen(b, addArgs{}, nil)); !strings.HasSuffix(out, " --pick skills/lone\n") {
+	if out := seen(candidatesScreen(b, addArgs{}, []app.ComponentView{{Type: app.Skills, Installed: "dup"}})); !strings.HasSuffix(out, " --pick skills/lone\n") {
 		t.Errorf("with one of the two there already, the list says\n%s", out)
 	}
 	b.Candidates[0].Vendored = ""

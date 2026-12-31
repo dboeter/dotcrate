@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -307,4 +308,34 @@ func TestStatusNamesThePartOfAComponent(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Every command lists the same things in the same order.
+func TestStatusAndTheDryRunHaveOneOrder(t *testing.T) {
+	cfg, home := minimalRepo(t)
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills: all\n    agents: all\n    hooks: all\n    instructions: notes.md\n    settings: claude.json\n")
+	write(t, filepath.Join(cfg.RepoRoot, "skills", "s", "SKILL.md"), skillText("s"))
+	write(t, filepath.Join(cfg.RepoRoot, "agents", "a.md"), skillText("a"))
+	write(t, filepath.Join(cfg.RepoRoot, "hooks", "h", "HOOK.md"), claudeStop)
+	write(t, filepath.Join(cfg.RepoRoot, "hooks", "h", "g.sh"), "exit 0\n")
+	write(t, filepath.Join(cfg.RepoRoot, "notes.md"), "notes\n")
+	write(t, filepath.Join(cfg.RepoRoot, "claude.json"), `{"model": "opus"}`)
+	inOrder := func(mark string) {
+		t.Helper()
+		for _, args := range [][]string{{"install", "--dry-run"}, {"status"}} {
+			var names []string
+			for _, l := range strings.Split(mustDo(t, cfg, home, args...), "\n") {
+				if f := strings.Fields(l); len(f) > 1 && f[0] == mark && !slices.Contains(names, f[1]) {
+					names = append(names, f[1])
+				}
+			}
+			if !slices.Equal(names, []string{"skills/s", "agents/a", "hooks/h", "CLAUDE.md", "settings.json"}) {
+				t.Errorf("%v lists %q", args, names)
+			}
+		}
+	}
+	inOrder("+")
+	mustDo(t, cfg, home, "install")
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes: {}\n")
+	inOrder("-")
 }

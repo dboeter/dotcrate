@@ -151,7 +151,6 @@ func drift(home string, verdicts []app.VerdictView, waits map[string]bool, w wai
 		later[k] = later[k] || waits[v.ComponentID]
 		groups[k] = append(groups[k], file)
 	}
-	out = blocked(home, stops)
 	var postponed []item // what comes after an approval or a fix
 	for _, k := range order {
 		it, any := groups[k].row(home, at[k], driftWords)
@@ -165,12 +164,13 @@ func drift(home string, verdicts []app.VerdictView, waits map[string]bool, w wai
 			out = append(out, it)
 		}
 	}
+	sortByKind(out)
 	for _, it := range settings {
 		if it.follows = it.followsOneOf(out); it.follows || !it.followsOneOf(postponed) {
 			out = append(out, it)
 		}
 	}
-	return out, own, hidden
+	return append(blocked(home, stops), out...), own, hidden
 }
 
 const ownList = "DotCrate's own list of your skills"

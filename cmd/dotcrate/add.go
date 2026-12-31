@@ -95,7 +95,11 @@ func addCommand(a addArgs, interactive bool) command {
 			return screen{}, unreadable(a.url, a.ref, err)
 		}
 		if len(a.picks) == 0 {
-			return candidatesScreen(b, a, had), nil
+			out := candidatesScreen(b, a, had)
+			if slices.Contains(fetchesFirst(s), source) { // so what it brought already cannot be told
+				out.next = []hint{fetchHint([]string{source})}
+			}
+			return out, nil
 		}
 		paths, err := pickPaths(b, a, had)
 		if err != nil {
@@ -271,7 +275,7 @@ func pickPaths(b app.BrowseView, a addArgs, have []app.ComponentView) ([]string,
 		default:
 			picks := slices.Clone(a.picks)
 			picks[i] = "" // which leaves the choice open
-			if at := slices.IndexFunc(b.Candidates, func(c app.CandidateView) bool { return slices.Contains(match, c.Path) && fits(b, have, c) }); at >= 0 {
+			if at := slices.IndexFunc(b.Candidates, func(c app.CandidateView) bool { return slices.Contains(match, c.Path) && fits(have, c) }); at >= 0 {
 				picks[i] = b.Candidates[at].Path
 			}
 			for i := range picks {
@@ -345,10 +349,8 @@ func isNew(c app.CandidateView) bool { return c.Problem == "" && c.Vendored == "
 
 // fits reports whether an add takes c and the config, which holds have, has
 // nothing else of its type and name. Two of those clash.
-func fits(b app.BrowseView, have []app.ComponentView, c app.CandidateView) bool {
-	return isNew(c) &&
-		!slices.ContainsFunc(have, func(h app.ComponentView) bool { return h.Type == c.Type && h.Installed == c.Name }) &&
-		!hasTwin(b, c, func(o app.CandidateView) bool { return o.Type == c.Type && o.Vendored != "" }) // also before its fetch
+func fits(have []app.ComponentView, c app.CandidateView) bool {
+	return isNew(c) && !slices.ContainsFunc(have, func(h app.ComponentView) bool { return h.Type == c.Type && h.Installed == c.Name })
 }
 
 // hasTwin reports whether another candidate has the name of c, and is as like
@@ -364,7 +366,7 @@ func example(b app.BrowseView, have []app.ComponentView) string {
 	for _, c := range b.Candidates {
 		switch {
 		case !isNew(c):
-		case !fits(b, have, c):
+		case !fits(have, c):
 			pick = "<name>"
 		case hasTwin(b, c, func(app.CandidateView) bool { return true }):
 			return c.Path

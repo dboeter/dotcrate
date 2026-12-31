@@ -24,18 +24,26 @@ func nextAfter(inv invocation, repo, home string) []hint {
 		needs = slices.DeleteFunc(slices.Clone(needs), func(n app.Need) bool { return n.Kind == app.NeedDrift })
 	}
 	if first := fetchesFirst(s); len(first) > 0 && inv.verb != "install" {
-		noPlan := slices.ContainsFunc(needs, func(n app.Need) bool { return n.Kind == app.NeedPlan })
-		n := toApprove(s, first)
-		if n == 0 || noPlan { // a review of everything needs a plan
+		if needs = refusedAnyway(s, needs, first); len(needs) == 0 {
 			return []hint{fetchHint(first)}
 		}
-		// install refuses those, also once it has fetched
-		needs = []app.Need{{Kind: app.NeedReview, Count: n, Command: "dotcrate review"}}
 	}
 	if h := nextFor(inv.verb, inv.part, needs); h.command != "" {
 		return []hint{h}
 	}
 	return nil
+}
+
+// refusedAnyway is the need that install stops for, also once it has fetched the
+// sources: what is here and nobody approved, or what is in its way.
+func refusedAnyway(s *app.Session, needs []app.Need, sources []string) []app.Need {
+	if slices.ContainsFunc(needs, func(n app.Need) bool { return n.Kind == app.NeedPlan }) {
+		return nil // without a plan nobody knows, and there is no review of everything
+	}
+	if n := toApprove(s, sources); n > 0 {
+		return []app.Need{{Kind: app.NeedReview, Count: n, Command: "dotcrate review"}}
+	}
+	return slices.DeleteFunc(slices.Clone(needs), func(n app.Need) bool { return n.Kind != app.NeedDrift || n.Command == "dotcrate install" })
 }
 
 // fetchHint is the next step when the config is ahead of what is here.
