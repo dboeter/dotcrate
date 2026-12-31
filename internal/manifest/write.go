@@ -227,6 +227,7 @@ type Source struct {
 	NewRootPath  string
 	IncludePaths []string
 	ExcludePaths []string
+	Unpinned     bool // dotcrate.lock has no entry for it (MarkUnpinned)
 }
 
 // LoadSources reads sources.yml; a missing file declares nothing.

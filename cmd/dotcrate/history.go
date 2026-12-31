@@ -107,8 +107,11 @@ func historyLines(runs []historyRun, now time.Time, verbose bool) []text {
 		for i, what := range perChange(items) {
 			did += text(strings.Repeat(", ", min(i, 1))) + what
 		}
+		if why := reasonOf(r, false); why != "" {
+			did += text(strings.Repeat("   ", min(len(did), 1))) + why
+		}
 		at := pad(plain(when(r.At, now)), day) + "   " + pad(plain(r.source), sources+3)
-		rows = append(rows, row{what: at + pinMove(r.HistoryEntry, false), where: did, why: reasonOf(r, false)})
+		rows = append(rows, row{what: at + pinMove(r.HistoryEntry, false), where: did})
 	}
 	if older := len(runs) - len(shown); older > 0 {
 		more = fmt.Sprintf("%d older %s left out, -v lists all", older, agree(older, "one is", "ones are"))

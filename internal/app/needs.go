@@ -77,7 +77,7 @@ func NeedsOf(dirty []string, planErr string, findings []FindingView, verdicts []
 	}
 	unpinned := 0
 	for _, src := range sources {
-		if src.Pin == "" {
+		if src.Unpinned {
 			unpinned++
 		}
 	}

@@ -1,16 +1,10 @@
 package core
 
 import (
-	"bytes"
-	"encoding/json"
-	"errors"
-	"fmt"
 	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
-
-	"github.com/pelletier/go-toml/v2"
 )
 
 // Ownership is what the install state proves about a path on disk.
@@ -89,7 +83,7 @@ type KeyOwner struct {
 func (o Owned) Keys(path string, data []byte, format string) (found []KeyOwner, gone []string, err error) {
 	doc, err := formatNamed(format).decode(data)
 	if err != nil {
-		return nil, nil, parseFault(data, format, err)
+		return nil, nil, err
 	}
 	rest := OwnershipUnmanaged
 	e := o.st.Entries[filepath.Clean(path)]
@@ -132,23 +126,6 @@ func (o Owned) Keys(path string, data []byte, format string) (found []KeyOwner, 
 	walk(doc, nil)
 	slices.SortFunc(found, func(a, b KeyOwner) int { return strings.Compare(a.Pointer, b.Pointer) })
 	return found, gone, nil
-}
-
-// parseFault says where a document does not parse. The parsers' own
-// messages can quote a value, which may be a secret.
-func parseFault(data []byte, format string, err error) error {
-	if format == FormatTOML {
-		if at := (*toml.DecodeError)(nil); errors.As(err, &at) {
-			row, _ := at.Position()
-			return fmt.Errorf("not valid TOML at line %d", row)
-		}
-		return errors.New("not valid TOML")
-	}
-	if at := (*json.SyntaxError)(nil); errors.As(err, &at) {
-		end := min(max(at.Offset, 0), int64(len(data)))
-		return fmt.Errorf("not valid JSON at line %d", 1+bytes.Count(data[:end], []byte("\n")))
-	}
-	return errors.New("not one valid JSON object")
 }
 
 // SecretShaped returns why path, under home, is where runtimes and tools

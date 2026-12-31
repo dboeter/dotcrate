@@ -173,7 +173,7 @@ func hostileFake() hostile {
 		app.VerdictView{Code: "STALE", Owner: "gone", Destination: "/h/.claude/skills/old/SKILL.md", Action: "delete"},
 		app.VerdictView{Code: "MISSING", Owner: "claude", Destination: "/h/.claude/skills/beta2/SKILL.md", Origin: "own", Component: "beta", Installed: "beta2"})
 	f.finds = append(f.finds, app.FindingView{Gate: "collision", Level: "error", Path: "install.yml", Message: "line 3: twice"})
-	f.sources = append(f.sources, app.SourceView{Name: "src-b", Ref: "v1", StagedRef: "v2"})
+	f.sources = append(f.sources, app.SourceView{Name: "src-b", Ref: "v1", StagedRef: "v2", Unpinned: true})
 	f.lines = []string{"OVERWROTE /h/.claude/skills/alpha/SKILL.md"}
 	f.vetViews = []app.VetView{
 		{ID: "1", Key: "src-a/gamma", Type: app.Skills, Source: "src-a", Digest: "d1", Base: "snap", Files: hostile{}.diff().Files, Findings: f.finds},

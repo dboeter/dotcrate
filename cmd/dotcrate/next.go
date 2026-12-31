@@ -37,7 +37,7 @@ func nextAfter(inv invocation, repo, home string) []hint {
 // fetches no source with an entry that has no pin.
 func fetchHint(s *app.Session, sources []string) hint {
 	for _, src := range s.Sources() {
-		if src.Pin == "" && slices.Contains(sources, src.Name) {
+		if src.Unpinned && slices.Contains(sources, src.Name) {
 			return hint{"dotcrate update", "pins " + src.ContentPath + " first"}
 		}
 	}

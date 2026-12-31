@@ -79,11 +79,10 @@ func unpinnedEntries(repoRoot, home string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	pins, err := manifest.LoadLockPins(repoRoot)
-	if err != nil {
+	if err := manifest.MarkUnpinned(repoRoot, sources); err != nil {
 		return nil, err
 	}
-	sources = slices.DeleteFunc(sources, func(s manifest.Source) bool { return pins["upstream/"+s.ContentPath] != "" })
+	sources = slices.DeleteFunc(sources, func(s manifest.Source) bool { return !s.Unpinned })
 	if len(sources) == 0 {
 		return nil, nil
 	}
@@ -526,9 +525,16 @@ func (s screen) wouldStop(refused error, items []item, stale []string, verbose b
 	if !errors.As(refused, &r) {
 		return s, refused
 	}
-	rest := slices.DeleteFunc(items, func(it item) bool { return it.mark == stopped })
+	rest := slices.DeleteFunc(slices.Clone(items), func(it item) bool { return it.mark == stopped })
 	if errors.Is(refused, vet.ErrUnapproved) {
 		r.items = note(rest, r.items)
+	}
+	said := func(it item) bool { // an error in a component also keeps it from being written
+		return slices.ContainsFunc(r.items, func(e item) bool { return e.mark == stopped && e.what == it.what })
+	}
+	if more := (refusal{}); errors.As(refuseBlocked(slices.DeleteFunc(items, said)), &more) {
+		r.why += ", and " + more.why
+		r.items = append(r.items, more.items...)
 	}
 	why := r.screen("Install would stop, ", verbose)
 	s.head, s.blocks, s.next = why.head, why.blocks, why.next

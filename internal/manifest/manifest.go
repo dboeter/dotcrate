@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -302,6 +303,29 @@ func LoadLockPins(repoRoot string) (map[string]string, error) {
 		return nil, err
 	}
 	return pins, nil
+}
+
+// MarkUnpinned sets Unpinned of each source that dotcrate.lock lacks. The lock
+// spells a path cleaned, and has what is no git repository without a commit.
+func MarkUnpinned(repoRoot string, sources []Source) error {
+	data, err := os.ReadFile(LockPath(repoRoot))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	var v vendirFile
+	if err := yaml.Unmarshal(data, &v); err != nil {
+		return fmt.Errorf("%s: %w", LockName, err)
+	}
+	locked := map[string]bool{}
+	for _, d := range v.Directories {
+		for _, c := range d.Contents {
+			locked[portablePath(d.Path+"/"+c.Path)] = true
+		}
+	}
+	for i, s := range sources {
+		sources[i].Unpinned = !locked[path.Join("upstream", s.ContentPath)]
+	}
+	return nil
 }
 
 // parseLockPins adds each content path dotcrate.lock pins to pins,

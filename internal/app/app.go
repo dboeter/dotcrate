@@ -18,6 +18,7 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -201,6 +202,7 @@ type OverrideView struct {
 type SourceView struct {
 	Name, ContentPath, URL, Ref, StagedRef, Pin, NewRootPath string
 	IncludePaths                                             []string
+	Unpinned                                                 bool // dotcrate.lock has no entry for it; what is no git repository has one without a Pin
 }
 
 // ChangeView is one change-report line from fetch or lock.
@@ -429,6 +431,9 @@ func (s *Session) recompute() error {
 	}
 	pins, err := manifest.LoadLockPins(s.repo)
 	if err != nil {
+		return err
+	}
+	if err := manifest.MarkUnpinned(s.repo, sources); err != nil {
 		return err
 	}
 	digest := ""
@@ -714,7 +719,7 @@ func (s *Session) Sources() []SourceView {
 	for i, src := range s.sources {
 		out[i] = SourceView{
 			Name: src.Name, ContentPath: src.ContentPath, URL: src.URL, Ref: src.Ref,
-			StagedRef: s.refs[src.Name], Pin: s.pins["upstream/"+src.ContentPath],
+			StagedRef: s.refs[src.Name], Pin: s.pins[path.Join("upstream", src.ContentPath)], Unpinned: src.Unpinned,
 			NewRootPath: src.NewRootPath, IncludePaths: slices.Clone(src.IncludePaths),
 		}
 	}

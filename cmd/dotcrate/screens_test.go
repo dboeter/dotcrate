@@ -356,14 +356,24 @@ func TestCheckFoldsALongList(t *testing.T) {
 `)
 	// one with something in its place still waits for the review
 	write(t, filepath.Join(home, ".claude", "skills", "gamma"), "mine\n")
-	mustSay(t, "the dry run with one in the way", outputOf(cfg, home, "install", "--dry-run"), `✗ Install would stop, 2 components are not approved
+	const inTheWay = "  ✗ ~/.claude/skills/gamma   claude     a file, DotCrate needs a directory there; move it away\n"
+	mustSay(t, "the dry run with one in the way", outputOf(cfg, home, "install", "--dry-run"), `✗ Install would stop, 2 components are not approved, and something is in the way
 
-  ! skills/gamma   src-a
-
+  ! skills/gamma             src-a
+`+strings.Replace(inTheWay, "claude     ", "claude   ", 1)+`
   Otherwise it would change
   + skills/s01   claude
 
 → dotcrate review
+`)
+	write(t, filepath.Join(cfg.RepoRoot, "skills", "alpha", "SKILL.md"), "no name\n")
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills: [alpha, gamma]\n")
+	mustSay(t, "the dry run with an error and one in the way", outputOf(cfg, home, "install", "--dry-run"), `✗ Install would stop, 1 error to fix first, and something is in the way
+
+  ✗ skills/alpha             SKILL.md   frontmatter: missing opening delimiter
+`+inTheWay+`
+  Otherwise it would change
+  + skills/alpha   claude
 `)
 }
 

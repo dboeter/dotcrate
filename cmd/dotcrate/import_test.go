@@ -545,7 +545,7 @@ func TestImportSaysOnceWhyNoCopyCanBeTaken(t *testing.T) {
     1 that another installer linked
       skills/linked
         ~/.claude/skills/linked   a link to ~/tool/default
-        ~/.codex/skills/linked   a link to ~/tool/own
+        ~/.codex/skills/linked    a link to ~/tool/own
         ~/.agents/skills/linked   a link to ~/tool/default
     4 files of other kinds, such as settings
       Not imported, since it is no component; copy it into the config and name it under instructions: in install.yml
@@ -562,4 +562,34 @@ func TestImportSaysOnceWhyNoCopyCanBeTaken(t *testing.T) {
 	write(t, filepath.Join(cfg.RepoRoot, "skills", "linked", "SKILL.md"), skillText("linked"))
 	mustHave(t, "import of one that the config has", outputOf(cfg, home, "import", "skills/linked", "--from", "codex"),
 		"✗ skills/linked cannot be imported\n\n  the config already has it as ~/repo/skills/linked, and the copy of codex cannot be compared with it: ")
+}
+
+// A reason is the same for each runtime where it holds, and it goes before what a
+// person would do by hand. A link to a copy that an import can take names that one.
+func TestImportSaysWhoseACopyIs(t *testing.T) {
+	cfg, home := minimalRepo(t)
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude: {agents: all}\n  codex: {agents: all}\n")
+	placed := filepath.Join(cfg.RepoRoot, "agents", "placed.md")
+	write(t, placed, "---\nname: placed\ndescription: d\n---\nbody\n")
+	mustDo(t, cfg, home, "install")
+	if err := os.Rename(placed, filepath.Join(t.TempDir(), "placed.md")); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(home, ".codex", "agents", "own.toml"), "name = \"own\"\ndescription = \"d\"\ndeveloper_instructions = \"x\"\n")
+	write(t, filepath.Join(home, ".config", "opencode", "agents", "own.md"), "---\ndescription: d\n---\nx\n")
+	common := filepath.Join(home, ".agents", "skills", "shared")
+	write(t, filepath.Join(common, "SKILL.md"), skillText("shared"))
+	if err := os.MkdirAll(filepath.Join(home, ".codex", "skills"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link(t, common, filepath.Join(home, ".codex", "skills", "shared"))
+	const lists = "\n→ dotcrate import   lists what can\n"
+	for args, want := range map[string]string{
+		"agents/placed":              "  claude, codex   DotCrate placed it already, from this config or another\n" + lists,
+		"agents/own":                 "  codex, opencode   in the form of that runtime, and DotCrate converts only from the form of a config\n\n  Write agents/own.md by hand\n" + lists,
+		"skills/shared --from codex": "  codex   a link to the copy of common\n\n→ dotcrate import skills/shared --from common\n",
+	} {
+		name, _, _ := strings.Cut(args, " ")
+		mustSay(t, "import "+args, outputOf(cfg, home, append([]string{"import"}, strings.Fields(args)...)...), "✗ "+name+" cannot be imported\n\n"+want)
+	}
 }

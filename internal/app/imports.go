@@ -343,10 +343,10 @@ func blocked(kind ComponentType, p ImportCopy) string {
 		return "it is a link, and an import follows no link; put a real copy in its place first"
 	case p.State != FoundOK:
 		return p.Reason
-	case p.Translated:
-		return fmt.Sprintf("%s keeps %s in its own form, and DotCrate converts only from the form of a config; write %s/%s.md by hand", p.Runtime, kind, kind, p.Name)
 	case p.Ownership == OwnerManaged:
 		return "DotCrate placed it already, from this config or another"
+	case p.Translated:
+		return fmt.Sprintf("%s keeps %s in its own form, and DotCrate converts only from the form of a config; write %s/%s.md by hand", p.Runtime, kind, kind, p.Name)
 	case p.Ownership != OwnerUnmanaged:
 		return "it is not clear that DotCrate may take it: " + p.Owner
 	}

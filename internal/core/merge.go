@@ -28,7 +28,8 @@ const FormatJSON = "json"
 type docFormat interface {
 	// stateName is the format as the install state records it.
 	stateName() string
-	// decode parses a whole document; its root must be an object.
+	// decode parses a whole document; its root must be an object. The error
+	// leaves out the parser's own message, which can quote a value.
 	decode(data []byte) (map[string]any, error)
 	// checkShape refuses an existing file the write cannot edit at paths.
 	checkShape(dest string, raw []byte, paths [][]string) error
@@ -58,8 +59,12 @@ func (jsonFormat) stateName() string { return "" }
 
 func (jsonFormat) decode(data []byte) (map[string]any, error) {
 	v, err := decodeJSON(data)
+	if at := (*json.SyntaxError)(nil); errors.As(err, &at) {
+		end := min(max(at.Offset, 0), int64(len(data)))
+		return nil, fmt.Errorf("not valid JSON at line %d", 1+bytes.Count(data[:end], []byte("\n")))
+	}
 	if err != nil {
-		return nil, fmt.Errorf("not valid JSON: %w", err)
+		return nil, errors.New("not one valid JSON object")
 	}
 	doc, ok := v.(map[string]any)
 	if !ok {

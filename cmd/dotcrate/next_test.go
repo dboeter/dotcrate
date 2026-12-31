@@ -420,6 +420,31 @@ func TestAFetchNeedsAPinForEachEntry(t *testing.T) {
 	mustSay(t, "uninstall with both pins", outputOf(cfg, home, "uninstall"), "✗ Nothing removed, src-a must be fetched first\n→ dotcrate install   fetches src-a first\n")
 }
 
+// vendir writes a path into the lock cleaned, and it locks what is no git
+// repository too, without a commit. Neither lacks a pin.
+func TestAPathInTheLockHasItsPin(t *testing.T) {
+	const git = "        git:\n          url: https://example.com/a\n          ref: v1\n"
+	for name, c := range map[string]struct{ entry, locked string }{
+		"a slash at the end":  {"path: kit/\n" + git, "path: kit\n        git:\n          sha: aaaa\n"},
+		"two slashes":         {"path: kit//skills\n" + git, "path: kit/skills\n        git:\n          sha: aaaa\n"},
+		"a directory":         {"path: kit\n        directory:\n          path: ../elsewhere\n", "path: kit\n        directory: {}\n"},
+		"files written there": {"path: kit\n        inline:\n          paths:\n            a.md: x\n", "path: kit\n        inline: {}\n"},
+	} {
+		cfg, home := vendoredRepo(t)
+		for file, entry := range map[string]string{"sources.yml": c.entry, "dotcrate.lock": c.locked} {
+			at := filepath.Join(cfg.RepoRoot, file)
+			write(t, at, read(t, at)+"      - "+entry)
+		}
+		if err := refuseUnpinned(cfg.RepoRoot, home); err != nil {
+			t.Errorf("%s: install refuses: %v", name, err)
+		}
+		vettest.Approve(cfg.RepoRoot)
+		if out := outputOf(cfg, home, "status"); !strings.HasSuffix(out, "\n→ dotcrate install   fetches kit first\n") {
+			t.Errorf("%s: status says\n%s", name, out)
+		}
+	}
+}
+
 // A name that dotcrate does not know is most often a mistake in it, so the next
 // command lists the right ones.
 func TestAWrongNameLeadsToTheList(t *testing.T) {
@@ -429,6 +454,7 @@ func TestAWrongNameLeadsToTheList(t *testing.T) {
 		"update nosuch --ref v1":        "✗ Your config has no source nosuch\n→ dotcrate add   lists your sources\n",
 		"history nosuch":                "✗ Your config and its history have no source nosuch\n→ dotcrate history   lists every change\n",
 		"import skills/x --from nosuch": "✗ No runtime is called nosuch\n→ dotcrate import   says where each component is\n",
+		"import hooks/x --from pi":      "✗ pi takes no hooks\n→ dotcrate import   says where each component is\n",
 	} {
 		out, err := do(cfg, home, strings.Fields(args)...)
 		if err == nil {

@@ -263,6 +263,24 @@ func TestDryRunRefusesAnUnmergeableSettingsFile(t *testing.T) {
 	mustHave(t, "the dry run", out, "✗ Install would stop, something is in the way\n\n  ✗ settings.json   claude   ", "not valid JSON")
 }
 
+// A settings file that does not parse has the same words in every command: the
+// line, and not the parser's own message, which can quote a value.
+func TestASettingsFileThatDoesNotParseNamesItsLine(t *testing.T) {
+	home := t.TempDir()
+	cfg := plan.Config{RepoRoot: filepath.Join(home, "repo")}
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    settings: claude.json\n  codex:\n    settings: codex.toml\n")
+	write(t, filepath.Join(cfg.RepoRoot, "claude.json"), `{"model": "opus"}`)
+	write(t, filepath.Join(cfg.RepoRoot, "codex.toml"), "model = \"o3\"\n")
+	write(t, filepath.Join(home, ".claude", "settings.json"), "{\n  \"token\": S3CRET\n}\n")
+	write(t, filepath.Join(home, ".codex", "config.toml"), "a = 1\ntoken = S3CRET\n")
+	const rows = "\n\n  ✗ settings.json   claude   not valid JSON at line 2\n  ✗ config.toml     codex    not valid TOML at line 2\n"
+	mustSay(t, "status", mustDo(t, cfg, home, "status"), "! 2 settings files need attention"+rows)
+	mustSay(t, "the dry run", outputOf(cfg, home, "install", "--dry-run"), "✗ Install would stop, something is in the way"+rows)
+	mustSay(t, "install", outputOf(cfg, home, "install"), "✗ Nothing installed, something is in the way"+rows)
+	write(t, filepath.Join(cfg.RepoRoot, "claude.json"), "{\n  \"model\": opus\n}\n")
+	mustSay(t, "check", outputOf(cfg, home, "check"), "✗ 1 error\n\n  ✗ claude.json   not valid JSON at line 2\n")
+}
+
 // Install refuses an instruction file under upstream/: nothing approves
 // a single vendored file, so it never reaches the runtime.
 func TestInstallRefusesAVendoredInstructionsFile(t *testing.T) {

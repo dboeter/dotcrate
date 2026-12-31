@@ -278,7 +278,7 @@ func (c *Change) merge(cfg plan.Config, st state, recs []plan.Record) {
 	}
 	if err != nil {
 		c.Action, c.Keys = ActionRefuse, nil
-		c.Reason = c.mergeFault(mergeFormat(st, c.Destination, recs).stateName(), err)
+		c.Reason = c.mergeFault(err)
 		return
 	}
 	for i, k := range c.Keys {
@@ -304,20 +304,12 @@ func (c *Change) pruneMerge(cfg plan.Config, st state) {
 	}
 }
 
-// mergeFault words why a settings file cannot be merged without the
-// parsers' own messages, which can quote a value.
-func (c *Change) mergeFault(format string, err error) string {
+// mergeFault words why a settings file cannot be merged.
+func (c *Change) mergeFault(err error) string {
 	if fi, lerr := os.Lstat(c.Destination); lerr == nil {
 		if target, link := linkAt(c.Destination, fi); link {
 			c.Link, c.Target = c.Destination, target
 			return fmt.Sprintf("%s is a link to %s; replace it with a regular file first", c.Destination, target)
-		}
-		if fi.Mode().IsRegular() {
-			if data, rerr := ReadInstalled(c.Destination); rerr == nil {
-				if _, derr := formatNamed(format).decode(data); derr != nil {
-					return fmt.Sprintf("%s: %v", c.Destination, parseFault(data, format, derr))
-				}
-			}
 		}
 	}
 	return err.Error()

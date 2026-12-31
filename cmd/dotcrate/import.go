@@ -15,6 +15,7 @@ import (
 	"github.com/dboeter/dotcrate/internal/adapters"
 	"github.com/dboeter/dotcrate/internal/app"
 	"github.com/dboeter/dotcrate/internal/check"
+	"github.com/dboeter/dotcrate/internal/components"
 	"github.com/dboeter/dotcrate/internal/plan"
 )
 
@@ -27,6 +28,24 @@ type importArgs struct {
 }
 
 func (a importArgs) id() string { return a.typ + "/" + a.name }
+
+// unknownPlace refuses a --from that holds no such component at all.
+func (a importArgs) unknownPlace() error {
+	if a.from == "" || a.from == app.CommonPlace {
+		return nil
+	}
+	words := "No runtime is called " + a.from
+	for _, rt := range adapters.Runtimes() {
+		if rt.Name != a.from {
+			continue
+		}
+		if slices.ContainsFunc(components.Types, func(t components.Type) bool { return t.Dir() == a.typ && rt.Supports(t) }) {
+			return nil
+		}
+		words = a.from + " takes no " + a.typ
+	}
+	return failure{screen{head: answer(stopped, words), next: []hint{{"dotcrate import", "says where each component is"}}}, errors.New(words)}
+}
 
 func parseImport(args []string, _ bool) (invocation, error) {
 	a, err := readImportArgs(args)
@@ -75,9 +94,8 @@ func importCommand(a importArgs) command {
 		if err != nil {
 			return screen{}, err
 		}
-		if a.from != "" && a.from != app.CommonPlace && !slices.ContainsFunc(adapters.Runtimes(), func(rt adapters.Runtime) bool { return rt.Name == a.from }) {
-			next := hint{"dotcrate import", "says where each component is"}
-			return screen{}, failure{screen{head: answer(stopped, "No runtime is called "+a.from), next: []hint{next}}, errors.New("unknown runtime " + a.from)}
+		if err := a.unknownPlace(); err != nil {
+			return screen{}, err
 		}
 		w := importWords{home: home, verbose: a.verbose}
 		if a.name == "" {
@@ -140,6 +158,9 @@ func (w importWords) refused(ctx context.Context, s *app.Session, a importArgs, 
 	says := screen{head: answer(stopped, a.id()+" cannot be imported"), next: []hint{{"dotcrate import", "lists what can"}}}
 	if e := (*app.NotImportableError)(nil); errors.As(err, &e) && len(e.Copies) > 0 {
 		says.blocks = w.reasons(e.Copies)
+		if same := e.Copies[0].SameAs; same != "" && a.from != "" {
+			says.next = []hint{{"dotcrate import " + word(a.id(), "<component>") + " --from " + same, ""}}
+		}
 		return failure{says, err}
 	}
 	why := strings.TrimPrefix(err.Error(), "cannot import "+a.id()+": ")
@@ -187,6 +208,9 @@ func whyNot(p app.ImportCopy) (why, step string) {
 		return strings.TrimPrefix(p.Owner, "unknown: "), ""
 	}
 	why, step, _ = strings.Cut(p.Blocked, "; ")
+	if p.Translated && p.State == app.FoundOK && p.Ownership != app.OwnerManaged {
+		why = "in the form of that runtime, and DotCrate converts only from the form of a config"
+	}
 	return why, step
 }
 
@@ -358,9 +382,13 @@ func (w importWords) importable(c app.ImportComponent) row {
 // copies are the paths behind a component, whose each is and how they
 // differ. It is what -v adds.
 func (w importWords) copies(c app.ImportComponent) []text {
-	var out []text
+	var rows []row
 	for _, p := range c.Copies {
-		out = append(out, plain(tilde(w.home, p.Path))+dim(w.copyNotes(c, p)))
+		rows = append(rows, row{what: plain(tilde(w.home, p.Path)), where: dim(w.copyNotes(c, p))})
+	}
+	var out []text
+	for _, l := range table(rows, false) {
+		out = append(out, l[len("  "):])
 	}
 	if c.Npx != nil {
 		from := ""
@@ -396,10 +424,7 @@ func (w importWords) copyNotes(c app.ImportComponent, p app.ImportCopy) string {
 	if p.InTheWay {
 		notes = append(notes, "in the way of dotcrate install")
 	}
-	if len(notes) == 0 {
-		return ""
-	}
-	return "   " + shortened(w.home, strings.Join(notes, "; "))
+	return shortened(w.home, strings.Join(notes, "; "))
 }
 
 func keysLine(lost, changed []string) string {
@@ -663,9 +688,8 @@ func (w importWords) leftOut(l app.ImportListing, rest []app.ImportComponent) []
 // otherFiles counts and names the files that hold no component. What is true of
 // several stands above them.
 func (w importWords) otherFiles(l app.ImportListing) (n int, lines []text) {
-	type file struct{ path, own string }
 	var files, order []string
-	of := map[string][]file{}
+	of := map[string][]row{}
 	for _, n := range l.Notes {
 		if n.InTheWay || n.Unread {
 			continue
@@ -674,29 +698,21 @@ func (w importWords) otherFiles(l app.ImportListing) (n int, lines []text) {
 		if !ok || strings.HasPrefix(n.Text, "not imported") { // which is true of each
 			own, common = "", n.Text
 		}
-		f := file{tilde(w.home, n.Path), own}
 		if of[common] == nil {
 			order = append(order, common)
 		}
-		if !slices.Contains(of[common], f) {
-			of[common] = append(of[common], f)
+		what, where := plain(tilde(w.home, n.Path)), dim(own)
+		if !slices.ContainsFunc(of[common], func(r row) bool { return r.what == what && r.where == where }) {
+			of[common] = append(of[common], row{what: what, where: where})
 		}
-		if !slices.Contains(files, f.path) {
-			files = append(files, f.path)
+		if !slices.Contains(files, n.Path) {
+			files = append(files, n.Path)
 		}
 	}
 	for _, common := range order {
 		lines = append(lines, "      "+dim(sentence(shortened(w.home, common))))
-		w := 0
-		for _, f := range of[common] {
-			w = max(w, width(plain(f.path)))
-		}
-		for _, f := range of[common] {
-			line := "        " + plain(f.path)
-			if f.own != "" {
-				line = pad(line, 8+w+3) + dim(f.own)
-			}
-			lines = append(lines, line)
+		for _, l := range table(of[common], false) {
+			lines = append(lines, "      "+l)
 		}
 	}
 	return len(files), lines

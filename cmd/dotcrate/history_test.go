@@ -108,9 +108,12 @@ func TestHistoryShowsPinsComponentsAndWarnings(t *testing.T) {
 		long.Components = append(long.Components, app.HistoryComponent{ID: fmt.Sprintf("skills/acme/s%02d", i), Change: "added"})
 	}
 	small := app.HistoryEntry{At: now, Kind: "update", Outcome: "applied", From: one("aaaaaaaaaa"), To: one("bbbbbbbbbb")}
-	mustSay(t, "a long history", seen(historyScreen("", []app.HistoryView{{Source: "acme", Entries: []app.HistoryEntry{long, small}}}, now, false)), `2 changes to your sources
+	few := small
+	few.Note, few.Components = "short", long.Components[:1]
+	mustSay(t, "a long history", seen(historyScreen("", []app.HistoryView{{Source: "acme", Entries: []app.HistoryEntry{long, few, small}}}, now, false)), `3 changes to your sources
 
   30 Dec 12:00   acme   aaaaaaa → bbbbbbb   + 15 skills, ~ 1 skill · 1 hook   "why"
+  30 Dec 12:00   acme   aaaaaaa → bbbbbbb   ~ 1 skill   "short"
   30 Dec 12:00   acme   aaaaaaa → bbbbbbb
   -v names each of them
 `)

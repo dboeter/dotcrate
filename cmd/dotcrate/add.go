@@ -462,11 +462,19 @@ func sourcesScreen(s *app.Session, verbose bool) screen {
 			continue
 		}
 		seen[src.Name] = true
-		pin := "not pinned yet"
-		if src.Pin != "" {
-			pin = src.Ref + " @ " + short(src.Pin)
+		r := row{what: plain(src.Name), where: plain(fmt.Sprintf("%*d", w, count[src.Name]))}
+		switch {
+		case src.Unpinned:
+			r.why = dim("not pinned yet")
+		case src.Pin == "":
+			r.why = dim("no git repository")
+		default:
+			r.why = dim(src.Ref + " @ " + short(src.Pin))
 		}
-		rows = append(rows, row{what: plain(src.Name), where: plain(fmt.Sprintf("%*d", w, count[src.Name])), why: dim(pin), more: []text{plain(withoutPassword(src.URL) + " @ " + src.Pin)}})
+		if src.URL != "" {
+			r.more = []text{plain(withoutPassword(src.URL) + " @ " + src.Pin)}
+		}
+		rows = append(rows, r)
 	}
 	if len(rows) == 0 {
 		return screen{head: answer("", "No sources yet"), next: []hint{{"dotcrate add <git-url>", "shows what a repository holds"}}}
@@ -485,9 +493,12 @@ func repository(url string) string {
 	return strings.Join(parts[len(parts)-2:], "/")
 }
 
-var userInfo = regexp.MustCompile(`//[^/@]*@`)
+// userInfo and query are where a password or a token stands in an address.
+var userInfo, query = regexp.MustCompile(`//[^/@]*@`), regexp.MustCompile(`(://[^\s?'"]+)\?[^\s'"]*`)
 
-func withoutPassword(url string) string { return userInfo.ReplaceAllString(url, "//") }
+func withoutPassword(url string) string {
+	return query.ReplaceAllString(userInfo.ReplaceAllString(url, "//"), "$1")
+}
 
 var plainWord = regexp.MustCompile(`^[A-Za-z0-9_./][A-Za-z0-9_./:@+-]*$`)
 

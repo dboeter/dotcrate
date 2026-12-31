@@ -94,6 +94,7 @@ func TestNoErrorRepeatsAPassword(t *testing.T) {
 		unreadable(url, "", errors.New(url+" names no default branch; pass a ref"), false),
 		fmt.Errorf("refusing a URL or ref that starts with '-': %q %q", url, "-x"),
 	} {
+		err = fmt.Errorf("%w: fatal: repository '%s?token=S3CRET/' not found", err, url)
 		if says := seen(explain("", err)); strings.Contains(says, "S3CRET") || !strings.Contains(says, "https://example.com/acme/empty") {
 			t.Errorf("the error says\n%s", says)
 		}
