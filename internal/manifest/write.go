@@ -485,7 +485,7 @@ func AddLockPins(orig []byte, pins map[string]string) ([]byte, error) {
 	if len(pins) == 0 {
 		return nil, errors.New("nothing to pin")
 	}
-	doc, root, err := parseMappingDoc(orig, lockLabel)
+	doc, root, err := parseMappingDoc(orig, LockName)
 	if err != nil {
 		return nil, err
 	}
@@ -495,7 +495,7 @@ func AddLockPins(orig []byte, pins map[string]string) ([]byte, error) {
 	}
 	for _, p := range slices.Sorted(maps.Keys(pins)) {
 		if _, ok := have["upstream/"+p]; ok {
-			return nil, fmt.Errorf(lockLabel+" already pins upstream/%s", p)
+			return nil, fmt.Errorf(LockName+" already pins upstream/%s", p)
 		}
 	}
 	if mapValue(root, "apiVersion") == nil {
@@ -504,7 +504,7 @@ func AddLockPins(orig []byte, pins map[string]string) ([]byte, error) {
 	if mapValue(root, "kind") == nil {
 		mapAppend(root, "kind", scalar("LockConfig"))
 	}
-	list, err := upstreamContents(root, lockLabel)
+	list, err := upstreamContents(root, LockName)
 	if err != nil {
 		return nil, err
 	}
@@ -530,7 +530,7 @@ func SetLockPins(orig []byte, pins map[string]string) ([]byte, error) {
 	if len(pins) == 0 {
 		return nil, errors.New("nothing to pin")
 	}
-	doc, root, err := parseMappingDoc(orig, lockLabel)
+	doc, root, err := parseMappingDoc(orig, LockName)
 	if err != nil {
 		return nil, err
 	}
@@ -551,7 +551,7 @@ func SetLockPins(orig []byte, pins map[string]string) ([]byte, error) {
 			}
 			git := mapValue(c, "git")
 			if git == nil || git.Kind != yaml.MappingNode {
-				return nil, fmt.Errorf(lockLabel+": upstream/%s has no git mapping", p.Value)
+				return nil, fmt.Errorf(LockName+": upstream/%s has no git mapping", p.Value)
 			}
 			if n := mapValue(git, "sha"); n != nil {
 				n.Value, n.Tag, n.Style = sha, "!!str", 0
@@ -563,7 +563,7 @@ func SetLockPins(orig []byte, pins map[string]string) ([]byte, error) {
 	}
 	for _, p := range slices.Sorted(maps.Keys(pins)) {
 		if !found[p] {
-			return nil, fmt.Errorf(lockLabel+" does not pin upstream/%s", p)
+			return nil, fmt.Errorf(LockName+" does not pin upstream/%s", p)
 		}
 	}
 	return encode(doc)

@@ -171,6 +171,7 @@ func changedComponents(comps []history.Component, verbose bool) []text {
 func recorded(rec *history.Recorder, runErr error, note string) []text {
 	n, err := rec.Finish(runErr)
 	switch {
+	case err != nil && runErr != nil && err.Error() == runErr.Error(): // that stops the command
 	case err != nil:
 		return []text{"  " + mark(attention) + " " + plain("This is not in the history: "+textfmt.EscapeError(err))}
 	case n == 0 && note != "":

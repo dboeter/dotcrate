@@ -240,10 +240,10 @@ func blocked(home string, list []obstacle) []item {
 		switch {
 		case o.link != "":
 			p.at.kind, p.at.name, p.at.what, p.at.linked = kindFile, o.link, plain(tilde(home, o.link)), true
-			p.words = "a link to " + tilde(home, target) + ", install needs a real directory"
+			p.words = "a link to " + tilde(home, target) + ", DotCrate needs a real directory"
 		case isFile && strings.HasPrefix(rest, o.path):
 			p.at.kind, p.at.name, p.at.what = kindFile, dir, plain(tilde(home, dir))
-			p.words = "a file, install needs a directory there; move it away"
+			p.words = "a file, DotCrate needs a directory there; move it away"
 		case err == nil:
 			p.words = "a link to " + tilde(home, target) + ", replace it with a regular file"
 			fallthrough

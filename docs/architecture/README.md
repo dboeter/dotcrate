@@ -159,12 +159,17 @@ A verb returns one screen (`cmd/dotcrate/screen.go`): the plan when
 to type next. `dotcrate` prints it on stdout, and an error without a screen
 on stderr. Only `review` prints as it goes, since it waits for answers. Text
 from outside is escaped when it becomes part of a screen, and color goes
-when stdout is no terminal or `NO_COLOR` is set. When a verb names no next
+when stdout is no terminal or `NO_COLOR` is set. Every verb lists the errors of
+the checks through `finder` (`cmd/dotcrate/check.go`), which names the component
+and its file, and leaves out the plan's error when a clash of names explains it.
+When a verb names no next
 step of its own, `cmd/dotcrate/next.go` loads the config through the facade
 and names the command of the most urgent `Needs` item. It names none when
 that item is the verb just run, or is check after `check`, `install`, `add` or
 `status`, which name the errors. For drift that only the user can repair, it
-names `status`, unless `status` or `install` just said it. The
+names `status`, unless `status` or `install` just said it. When a pinned source
+is not there yet, `install` comes before the errors about names, since only its
+fetch shows which of them are wrong. The
 [guide](../guide.md#what-you-see) says what a script can rely on.
 
 Commits record state changes of the source of truth: a ref bump that
@@ -428,6 +433,8 @@ assertion, its marker, and this row together.
 | every locking command | lock held by a process that was killed | proceed | `TestLockLeftByDeadProcessIsTakenOver` |
 | init, update, install | repo lock held by another dotcrate | block, before vendir runs or any write | `TestRepoLockHeldBlocksEveryWriter` |
 | install | `sources.yml` declares a source and `dotcrate.lock` is absent | block, before vendir runs, naming `dotcrate update` | `TestForInstallRefusesWithoutLock` |
+| CLI install, `install --dry-run` | `dotcrate.lock` has no pin for a declared source | block, before vendir runs, naming the source and `dotcrate update` | `TestInstallRefusesASourceWithoutAPin` |
+| review | the input ends before each component has an answer | block; what was approved stays, and the end counts what is left | `TestReviewThatEndsEarly` |
 | install | a check error in a component `install.yml` selects for no runtime | proceed; only `dotcrate check` reports it | `TestForInstallSkipsUnselectedComponents` |
 | check, `install --dry-run`, uninstall, status | update or install running in the repo | block, before reading `upstream/` | `TestRepoWriterBlocksEveryReader` |
 | init | `skills/`, `agents/`, `hooks/`, `upstream/`, a manifest, or the lock exists | block, before any write | `TestInitRefusesToOverwrite` |

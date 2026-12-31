@@ -221,14 +221,7 @@ func inside(dir, home, path string) string {
 }
 
 // list joins names as a sentence does: "a, b and c".
-func list(names []string) string { return joined(names, "and") }
-
-func joined(names []string, last string) string {
-	if len(names) < 2 {
-		return strings.Join(names, "")
-	}
-	return strings.Join(names[:len(names)-1], ", ") + " " + last + " " + names[len(names)-1]
-}
+func list(names []string) string { return textfmt.Join(names, "and") }
 
 // some names what a sentence is about, or counts it when that is long.
 func some(names []string, word string) string {

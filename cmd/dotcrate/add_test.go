@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"net/url"
 	"os"
 	"os/exec"
@@ -202,10 +203,7 @@ func TestAddedScreen(t *testing.T) {
 		return out
 	}
 	screen := func(verbose bool, selected ...string) (string, []hint) {
-		s, err := addedScreen(finder{}, comps(selected...), b, lines, rep, verbose)
-		if err != nil {
-			t.Fatal(err)
-		}
+		s := addedScreen(finder{}, comps(selected...), b, lines, rep, verbose)
 		return seen(s), s.next
 	}
 	out, next := screen(true, "skills/tdd", "skills/tdd-extra", "agents/tdd")
@@ -266,6 +264,18 @@ func TestAddByThePickerSaysWhatItBrought(t *testing.T) {
 
   ! No runtime selects it yet, name it in install.yml
 `)
+	picker(func() {
+		write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills: all\n")
+		write(t, filepath.Join(cfg.RepoRoot, "upstream", "src-a", "skills", "eps", "SKILL.md"), "no front matter\n")
+	})
+	add("a pick with an error", `✓ Added 1 component
+
+  + skills/eps   src-a
+
+  ✗ skills/eps   SKILL.md   frontmatter: missing opening delimiter
+
+  1 error to fix before dotcrate install
+`)
 }
 
 // A component that the checks would refuse says why, and is not the example.
@@ -274,7 +284,7 @@ func TestAddSaysWhyAComponentIsBroken(t *testing.T) {
 		{Type: app.Skills, Name: "a", Path: "skills/a", Problem: "frontmatter lacks name; dotcrate check would reject it"},
 		{Type: app.Skills, Name: "b", Path: "skills/b", Description: "works"},
 	}}
-	mustSay(t, "the list", seen(candidatesScreen(b, "", false)), `2 components in acme/skills   main @ 0123456
+	mustSay(t, "the list", seen(candidatesScreen(b, addArgs{})), `2 components in acme/skills   main @ 0123456
 
   ✗ skills/a   frontmatter lacks name
     skills/b   works
@@ -282,16 +292,50 @@ func TestAddSaysWhyAComponentIsBroken(t *testing.T) {
 → dotcrate add https://example.com/acme/skills --pick b
 `)
 	// without the ref the next command would take another version
-	mustHave(t, "the list of a ref", seen(candidatesScreen(b, "v1", false)), "\n→ dotcrate add https://example.com/acme/skills --ref v1 --pick b\n")
-	mustHave(t, "the list of an unsafe ref", seen(candidatesScreen(b, "v1;touch x", false)), "\n→ dotcrate add https://example.com/acme/skills --ref <ref> --pick b\n")
-	if _, err := pickPaths(b, "v1", []string{"nope"}); err == nil || seen(explain(err)) != "✗ acme/skills has no \"nope\"\n→ dotcrate add https://example.com/acme/skills --ref v1   lists what it has\n" {
+	mustHave(t, "the list of a ref", seen(candidatesScreen(b, addArgs{ref: "v1"})), "\n→ dotcrate add https://example.com/acme/skills --ref v1 --pick b\n")
+	mustHave(t, "the list of an unsafe ref", seen(candidatesScreen(b, addArgs{ref: "v1;touch x"})), "\n→ dotcrate add https://example.com/acme/skills --ref <ref> --pick b\n")
+	// without the name it would become another source
+	mustHave(t, "the list for a name", seen(candidatesScreen(b, addArgs{name: "mine"})), "\n→ dotcrate add https://example.com/acme/skills --name mine --pick b\n")
+	mustHave(t, "the list for an unsafe name", seen(candidatesScreen(b, addArgs{ref: "v1", name: "a b"})), " --ref v1 --name <name> --pick b\n")
+	if _, err := pickPaths(b, addArgs{ref: "v1", name: "mine", picks: []string{"nope"}}); err == nil || seen(explain(err)) != "✗ acme/skills has no \"nope\"\n→ dotcrate add https://example.com/acme/skills --ref v1 --name mine   lists what it has\n" {
 		t.Errorf("a wrong pick = %v\n%s", err, seen(explain(err)))
 	}
 	b.Source, b.Candidates = "acme", b.Candidates[1:]
 	b.Candidates[0].Vendored = "acme"
-	mustSay(t, "the list of a source without more", seen(candidatesScreen(b, "", false)), `✓ You have the only component of acme/skills   main @ 0123456
+	mustSay(t, "the list of a source without more", seen(candidatesScreen(b, addArgs{name: "mine"})), `✓ You have the only component of acme/skills   main @ 0123456
 → dotcrate update acme   gets what is new there
 `)
+}
+
+// The most likely mistake is one in the address. The answer says that, and
+// git's own words follow.
+func TestAddOfARepositoryThatGitCannotRead(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not on PATH")
+	}
+	cfg, home := minimalRepo(t)
+	nowhere := url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(filepath.Join(home, "acme", "nope")), "/")}
+	for ref, at := range map[string]string{"": "", "v9": " at v9"} {
+		args := []string{"add", nowhere.String()}
+		if ref != "" {
+			args = append(args, "--ref", ref)
+		}
+		out, err := do(cfg, home, args...)
+		if err == nil || !strings.HasPrefix(out, "✗ Cannot read acme/nope"+at+"\n\n  | fatal: ") || strings.Contains(out, "exit status") {
+			t.Errorf("%v = %v\n%s", args, err, out)
+		}
+	}
+	// what git says about a repository that is private or not there
+	err := unreadable("https://github.com/acme/nope", "", errors.New("git ls-remote: exit status 128\n  | fatal: could not read Username for 'https://github.com': terminal prompts disabled"))
+	mustSay(t, "a private repository", seen(explain(err)), `✗ Cannot read acme/nope
+
+  | fatal: could not read Username for 'https://github.com': terminal prompts disabled
+
+  It is not there, or it is private and git cannot sign in
+`)
+	if err := errors.New("lock held"); unreadable("https://github.com/acme/nope", "", err) != err {
+		t.Error("another error than git's lost its words")
+	}
 }
 
 // dotcrate add lists hook components, vendors a picked one with the library
@@ -377,7 +421,7 @@ func TestBorrowedNamesPrintEscaped(t *testing.T) {
 	u := url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(src), "/")}
 	cfg := plan.Config{RepoRoot: repo}
 
-	prints := func(want string, args ...string) {
+	prints := func(want string, args ...string) string {
 		t.Helper()
 		out, err := do(cfg, home, args...)
 		if !strings.Contains(out, want) {
@@ -386,6 +430,7 @@ func TestBorrowedNamesPrintEscaped(t *testing.T) {
 		if textfmt.Escape(out) != out {
 			t.Errorf("the output holds a raw character: %q", out)
 		}
+		return out
 	}
 	prints(`reads\x1b[8m PDFs`, "add", u.String())
 	prints(`+ upstream/acme/skills/pdf/a\u202eb.md`, "add", u.String(), "--name", "acme", "--pick", "pdf", "-v")
@@ -394,7 +439,10 @@ func TestBorrowedNamesPrintEscaped(t *testing.T) {
 	if err := os.RemoveAll(filepath.Join(repo, "upstream")); err != nil {
 		t.Fatal(err)
 	}
-	prints(`+ upstream/acme/skills/pdf/a\u202eb.md`, "install", "-v") // which refuses, after it fetched
+	refused := prints(`+ upstream/acme/skills/pdf/a\u202eb.md`, "install", "-v") // after it fetched
+	if want := "✗ Nothing installed, skills/pdf is not approved\n\n  Fetched acme first, as dotcrate.lock has it\n"; !strings.HasPrefix(refused, want) || !strings.HasSuffix(refused, "\n\n→ dotcrate review\n") {
+		t.Errorf("an install that fetches and then refuses says\n%s", refused)
+	}
 }
 
 // An error can take several lines, so a line break in a borrowed name shows as
@@ -406,7 +454,7 @@ func TestPickErrorsKeepANameOnOneLine(t *testing.T) {
 		{Name: "old", Path: "skills/x\nadded 1 component(s)/old", Vendored: "acme"},
 	}}
 	for _, pick := range []string{"pdf", "old"} {
-		_, err := pickPaths(b, "", []string{pick})
+		_, err := pickPaths(b, addArgs{picks: []string{pick}})
 		if err == nil {
 			t.Fatalf("pick %s was accepted", pick)
 		}
@@ -420,7 +468,7 @@ func TestPickErrorsKeepANameOnOneLine(t *testing.T) {
 // so the refusal names them all: the user corrects the command once.
 func TestPickNamesEveryMissingCandidate(t *testing.T) {
 	b := app.BrowseView{URL: "https://example.com/a.git", Candidates: []app.CandidateView{{Name: "here", Path: "skills/here"}}}
-	_, err := pickPaths(b, "", []string{"skills/one", "skills/here", "skills/two"})
+	_, err := pickPaths(b, addArgs{picks: []string{"skills/one", "skills/here", "skills/two"}})
 	if err == nil {
 		t.Fatal("two names that the repository does not have were accepted")
 	}

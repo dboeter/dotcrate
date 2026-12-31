@@ -230,7 +230,11 @@ func collectFiles(c components.Component) ([]string, []Finding, error) {
 			return nil
 		}
 		if !d.Type().IsRegular() {
-			junk = append(junk, errorf(GateJunk, path, "unexpected file type %v", d.Type()))
+			what := "no regular file"
+			if d.Type()&fs.ModeSymlink != 0 {
+				what = "a link"
+			}
+			junk = append(junk, errorf(GateJunk, path, "%s, and a component can hold only regular files", what))
 			return nil
 		}
 		info, err := d.Info()
@@ -449,12 +453,15 @@ func collision(discovered []components.Component, overrides map[string]string) [
 		}
 		for _, name := range slices.Sorted(maps.Keys(byName)) {
 			if providers := byName[name]; len(providers) > 1 {
-				fix := "resolve with a declared override"
+				fix := "rename one with an override in install.yml"
+				if len(providers) > 2 {
+					fix = "rename all but one with an override in install.yml"
+				}
 				if t == components.Hook {
-					fix = "hooks cannot be renamed: drop one from discovery, for example by narrowing its source's includePaths"
+					fix = "a hook cannot be renamed, so leave one out, for example by narrowing the includePaths of its source"
 				}
 				out = append(out, errorf(GateCollision, name,
-					"%s installed name claimed by %s; %s", t, strings.Join(providers, " and "), fix))
+					"%s have this name, %s; %s", textfmt.Plural(len(providers), string(t)), textfmt.Join(providers, "and"), fix))
 			}
 		}
 	}

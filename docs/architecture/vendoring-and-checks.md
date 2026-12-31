@@ -258,7 +258,8 @@ covers only the stale sources (vendir's `-d`, as in
 pin stays as committed, and a remote that is down fails no install that
 does not need it. The entry hash covers the ref, URL, `newRootPath`,
 `includePaths` and `excludePaths`. Install refuses with `ErrNoLock` when a source is declared and
-`dotcrate.lock` is absent; it never resolves a ref (ADR 0014).
+`dotcrate.lock` is absent; it never resolves a ref (ADR 0014). The CLI also refuses a
+source that `dotcrate.lock` has no pin for, before vendir runs.
 
 **Checks** (`internal/check`) are read-only gates over own and vendored
 components (skills, agent definitions and hooks), the manifests, and the composed plan. A finding has
@@ -341,8 +342,8 @@ both `internal/app` and `internal/check`.
   shows that one, selected or not. `<origin>/<name>` names one too. It approves
   only on a terminal, one `y` per component. Off a terminal it shows
   every component, approves nothing and exits non-zero, so no path
-  approves content nobody saw. It exits non-zero while a shown
-  component stays unapproved.
+  approves content nobody saw. The end of the input ends the review. It exits
+  non-zero while a component it was to show stays unapproved.
 - **What review shows is what it approves.** The CLI escapes control
   characters, carriage returns inside a line, invalid UTF-8, and the
   invisible and bidirectional Unicode characters in everything `dotcrate review`

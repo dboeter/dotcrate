@@ -16,7 +16,7 @@ func TestNextFor(t *testing.T) {
 	links := app.Need{Kind: app.NeedDrift, Count: 1, Command: "dotcrate import"}
 	blocked := app.Need{Kind: app.NeedDrift, Count: 1}
 	check := app.Need{Kind: app.NeedCheck, Count: 1, Command: "dotcrate check"}
-	plan := app.Need{Kind: app.NeedPlan, Count: 1}
+	plan := app.Need{Kind: app.NeedPlan, Count: 1} // the checks have it as an error too
 	unpinned := app.Need{Kind: app.NeedUnpinned, Count: 1, Command: "dotcrate update"}
 	for _, c := range []struct {
 		name  string
@@ -30,7 +30,7 @@ func TestNextFor(t *testing.T) {
 		{"drift after status", "status", false, []app.Need{drift}, hint{"dotcrate install", ""}},
 		// the output of these two does not show what is left to do
 		{"after check", "check", false, []app.Need{review}, hint{"dotcrate review", "2 components wait for your approval"}},
-		{"after history", "history", false, []app.Need{drift}, hint{"dotcrate install", "1 installed file differs from the config"}},
+		{"after history", "history", false, []app.Need{drift}, hint{"dotcrate install", "what is installed differs from the config"}},
 		// install does not write through a link
 		{"a link", "status", false, []app.Need{links}, hint{"dotcrate import", whoseLinks}},
 		// install would refuse; status names what the user must repair
@@ -46,11 +46,12 @@ func TestNextFor(t *testing.T) {
 		{"check after add", "add", true, []app.Need{check, review}, hint{}},
 		{"check after status", "status", false, []app.Need{check, review}, hint{}},
 		{"an error that a command solves", "status", false, []app.Need{check, unpinned}, hint{"dotcrate update", ""}},
-		{"check after review", "review", false, []app.Need{check, review}, hint{"dotcrate check", ""}},
+		{"check after review", "review", false, []app.Need{check, review}, hint{"dotcrate check", whatStops}},
 		// a dry run applied nothing, so install is still the next step
 		{"drift after dry run", "install", true, []app.Need{drift}, hint{"dotcrate install", ""}},
-		// a need no command does was already printed as the verb's error
-		{"no command", "install", false, []app.Need{plan, drift}, hint{}},
+		{"no plan, after install", "install", false, []app.Need{plan, check, drift}, hint{}},
+		{"no plan, after import", "import", false, []app.Need{plan, check, drift}, hint{"dotcrate check", whatStops}},
+		{"no plan, after history", "history", false, []app.Need{plan, check}, hint{"dotcrate check", whatStops}},
 		{"bare update", "update", false, []app.Need{unpinned}, hint{}},
 		// one source updated; another is still unpinned
 		{"update of one source", "update", true, []app.Need{unpinned}, hint{"dotcrate update", ""}},
@@ -99,7 +100,7 @@ func TestNoNextStepThatInstallWouldRefuse(t *testing.T) {
 		}, "✗ settings.json   claude   not valid JSON"},
 		"a file where a directory must be": {"skills: all", func(t *testing.T, home string) {
 			write(t, filepath.Join(home, ".claude", "skills", "a"), "a file")
-		}, "✗ ~/.claude/skills/a   claude   a file, install needs a directory there; move it away\n"},
+		}, "✗ ~/.claude/skills/a   claude   a file, DotCrate needs a directory there; move it away\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			home := t.TempDir()
@@ -141,10 +142,153 @@ func TestNextStepWhenOnlyAFetchIsMissing(t *testing.T) {
 			t.Errorf("%v says\n%s", args, out)
 		}
 	}
+	mustSay(t, "review", mustDo(t, cfg, home, "review"), "! Nothing to review yet, src-a is not fetched\n→ dotcrate install   fetches what is missing\n")
+	// a name that only the source has is an error too, until it is there
+	for name, yml := range map[string]string{
+		"a component": "runtimes:\n  claude:\n    skills: [gamma]\n",
+		"an override": "runtimes:\n  claude:\n    skills: all\noverrides:\n  src-a/gamma: g2\n",
+	} {
+		write(t, filepath.Join(cfg.RepoRoot, "install.yml"), yml)
+		for _, verb := range []string{"status", "check"} {
+			if out, _ := do(cfg, home, verb); !strings.HasSuffix(out, "\n→ dotcrate install   fetches what is missing\n") {
+				t.Errorf("with %s that is not there yet, %s says\n%s", name, verb, out)
+			}
+		}
+		const review = "Nothing to review yet, src-a is not fetched\n→ dotcrate install   fetches what is missing\n"
+		if out := outputOf(cfg, home, "review"); !strings.HasSuffix(out, " "+review) {
+			t.Errorf("with %s that is not there yet, review says\n%s", name, out)
+		}
+		if out := outputOf(cfg, home, "review", "skills/gamma"); out != "✗ "+review {
+			t.Errorf("with %s that is not there yet, a review of it says\n%s", name, out)
+		}
+	}
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills: all\n")
 	write(t, filepath.Join(cfg.RepoRoot, "skills", "broken", "SKILL.md"), "no front matter\n")
 	if out, _ := do(cfg, home, "check"); strings.Contains(out, "→") {
 		t.Errorf("with another error, check says\n%s", out)
 	}
+}
+
+// A verb that has nothing to say about an error in the config sends the user
+// to the one that does.
+func TestAnErrorInTheConfigIsTheNextStep(t *testing.T) {
+	for name, c := range map[string]struct {
+		yml   string
+		loads bool
+	}{
+		"a name that is not there": {"runtimes:\n  claude:\n    skills: [nope]\n", true},
+		"no YAML":                  {"runtimes: [\n", false},
+	} {
+		home := t.TempDir()
+		cfg := plan.Config{RepoRoot: filepath.Join(home, "cfg")}
+		write(t, filepath.Join(cfg.RepoRoot, "install.yml"), c.yml)
+		const next = "→ dotcrate check   says what stops the install\n"
+		mustSay(t, "with "+name+", update", mustDo(t, cfg, home, "update"), "✓ No sources to update yet\n"+next)
+		out, err := do(cfg, home, "check")
+		if err == nil || strings.Contains(out, "→") {
+			t.Errorf("with %s, check = %v\n%s", name, err, out)
+		}
+		if c.loads { // else these fail themselves
+			mustSay(t, "history", mustDo(t, cfg, home, "history"), "✓ No changes recorded yet\n"+next)
+			mustSay(t, "import", mustDo(t, cfg, home, "import"), "✓ Nothing to import\n"+next)
+		}
+	}
+}
+
+// The dry run words an error of the config as install does.
+func TestDryRunRefusesAnErrorAsInstallDoes(t *testing.T) {
+	home := t.TempDir()
+	cfg := plan.Config{RepoRoot: filepath.Join(home, "cfg")}
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills: [nope]\n")
+	const why = "1 error to fix first\n\n  ✗ config   claude   skills: include list names unknown skill \"nope\"\n"
+	for args, want := range map[string]string{"install": "✗ Nothing installed, " + why, "install --dry-run": "✗ Install would stop, " + why} {
+		out, err := do(cfg, home, strings.Fields(args)...)
+		if err == nil {
+			t.Errorf("%s succeeded", args)
+		}
+		mustSay(t, args, out, want)
+	}
+	// without a lock no source is there, so its names are unknown too
+	write(t, filepath.Join(cfg.RepoRoot, "sources.yml"), "apiVersion: vendir.k14s.io/v1alpha1\nkind: Config\ndirectories:\n  - path: upstream\n    contents:\n      - path: a\n        git:\n          url: https://example.com/a\n          ref: v1\n")
+	out, err := do(cfg, home, "install", "--dry-run")
+	if err == nil {
+		t.Error("the dry run succeeded without a lock")
+	}
+	mustSay(t, "without a lock", out, "✗ Install would stop, dotcrate.lock is missing\n→ dotcrate update\n")
+}
+
+// Uninstall needs a plan too. It says what is wrong as the others do.
+func TestUninstallNamesWhatIsWrongInTheConfig(t *testing.T) {
+	home := t.TempDir()
+	cfg := plan.Config{RepoRoot: filepath.Join(home, "cfg")}
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills: [nope]\n")
+	out, err := do(cfg, home, "uninstall")
+	if err == nil {
+		t.Error("the uninstall succeeded")
+	}
+	mustSay(t, "uninstall", out, "✗ Nothing removed, 1 error to fix first\n\n  ✗ config   claude   skills: include list names unknown skill \"nope\"\n")
+}
+
+// One name for two components stops the plan as well. It is one error, and
+// nobody has to read the lines of the plan that are in the way of each other.
+func TestAnErrorOfThePlanIsSaidOnce(t *testing.T) {
+	cfg, home := vendoredRepo(t)
+	write(t, filepath.Join(cfg.RepoRoot, "skills", "gamma", "SKILL.md"), skillText("gamma"))
+	const clash = "  ✗ skills/gamma   2 skills have this name, own/gamma and src-a/gamma; rename one with an override in install.yml\n"
+	mustSay(t, "check", outputOf(cfg, home, "check"), "✗ 1 error, 1 warning\n\n"+clash+"\n  ! skills/gamma   src-a   not approved yet\n")
+	mustSay(t, "install", outputOf(cfg, home, "install"), "✗ Nothing installed, 1 error to fix first\n\n"+clash)
+	mustSay(t, "the dry run", outputOf(cfg, home, "install", "--dry-run"), "✗ Install would stop, 1 error to fix first\n\n"+clash)
+	mustSay(t, "uninstall", outputOf(cfg, home, "uninstall"), "✗ Nothing removed, 1 error to fix first\n\n"+clash)
+	mustHave(t, "status", outputOf(cfg, home, "status"), "! 1 error and 1 component need attention\n")
+
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills: all\noverrides:\n  src-a/gamma: g2\n  src-a/gone: g3\n")
+	mustSay(t, "check", outputOf(cfg, home, "check"), "✗ 1 error\n\n  ✗ install.yml   override key \"src-a/gone\" matches no discovered component (want origin/name)\n")
+
+	// one of a hook, which cannot be renamed, stops the plan too
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    hooks: all\noverrides:\n  own/guard: g2\n")
+	write(t, filepath.Join(cfg.RepoRoot, "hooks", "guard", "HOOK.md"), claudeStop)
+	write(t, filepath.Join(cfg.RepoRoot, "hooks", "guard", "g.sh"), "exit 0\n")
+	if out := outputOf(cfg, home, "install"); !strings.HasPrefix(out, "✗ Nothing installed, 2 errors to fix first\n") || strings.Contains(out, "config") {
+		t.Errorf("install says\n%s", out)
+	}
+}
+
+// What is wrong with one line of the plan is said of the file that it is about.
+func TestAnErrorOfThePlanNamesItsFile(t *testing.T) {
+	home := t.TempDir()
+	cfg := plan.Config{RepoRoot: filepath.Join(home, "cfg")}
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills: all\n")
+	write(t, filepath.Join(cfg.RepoRoot, "skills", "hello", "SKILL.md"), skillText("hello"))
+	write(t, filepath.Join(cfg.RepoRoot, "skills", "hello", "fixtures", "x.db"), "data")
+	mustSay(t, "check", outputOf(cfg, home, "check"), "✗ 1 error\n\n  ✗ skills/hello   fixtures/x.db   is secret-shaped: file name \"x.db\" is a credential, session or history file, and dotcrate writes none. Remove the file, exclude the component for this runtime, or rename it with an override when its name is the reason\n")
+	// what the component lacks follows from that
+	mustHave(t, "status", outputOf(cfg, home, "status"), "! 1 error needs attention\n")
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    settings: settings/claude.json\n")
+	write(t, filepath.Join(cfg.RepoRoot, "settings", "claude.json"), "[1]")
+	mustSay(t, "check", outputOf(cfg, home, "check"), "✗ 1 error\n\n  ✗ settings/claude.json   does not hold a JSON object\n")
+	mustSay(t, "uninstall", outputOf(cfg, home, "uninstall"), "✗ Nothing removed, 1 error to fix first\n\n  ✗ settings/claude.json   does not hold a JSON object\n")
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  codex:\n    agents: all\n")
+	write(t, filepath.Join(cfg.RepoRoot, "agents", "aide.md"), "---\nname: aide\ndescription: d\nskills: [x]\n---\nbody\n")
+	mustSay(t, "check", outputOf(cfg, home, "check"), "✗ 1 error\n\n  ✗ agents/aide   codex   frontmatter key \"skills\" has no codex equivalent; remove it or exclude the agent definition for codex\n")
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes: [\n")
+	mustSay(t, "uninstall without a config", outputOf(cfg, home, "uninstall"), "✗ install.yml: yaml: line 1: did not find expected node content\n")
+}
+
+// A source that somebody wrote into sources.yml has no pin. Install does not
+// ask vendir about it, which answers with a page of its own.
+// matrix: block
+func TestInstallRefusesASourceWithoutAPin(t *testing.T) {
+	cfg, home := vendoredRepo(t)
+	write(t, filepath.Join(cfg.RepoRoot, "sources.yml"), read(t, filepath.Join(cfg.RepoRoot, "sources.yml"))+"      - path: src-b\n        git:\n          url: https://example.com/b\n          ref: v1\n")
+	mustSay(t, "install", outputOf(cfg, home, "install"), "✗ Nothing installed, src-b has no pin yet\n→ dotcrate update\n")
+	mustSay(t, "the dry run", outputOf(cfg, home, "install", "--dry-run"), `✗ Install would stop, src-b has no pin yet
+
+  Otherwise it would change
+  + skills/alpha   claude
+  + skills/gamma   claude
+
+→ dotcrate update
+`)
 }
 
 // Without a source there is nothing to update, but the config can need

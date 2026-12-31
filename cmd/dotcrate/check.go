@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"github.com/dboeter/dotcrate/internal/app"
 	"github.com/dboeter/dotcrate/internal/check"
 	"github.com/dboeter/dotcrate/internal/components"
+	"github.com/dboeter/dotcrate/internal/core"
 	"github.com/dboeter/dotcrate/internal/plan"
 	"github.com/dboeter/dotcrate/internal/textfmt"
 	"github.com/dboeter/dotcrate/internal/vet"
@@ -17,12 +19,13 @@ import (
 
 // finder says which component a finding of the checks is about.
 type finder struct {
-	repo, home string
-	comps      []components.Component
+	cfg   plan.Config
+	home  string
+	comps []components.Component
 }
 
 func finderFor(cfg plan.Config, home string) (finder, error) {
-	f := finder{repo: cfg.RepoRoot, home: home}
+	f := finder{cfg: cfg, home: home}
 	inst, err := cfg.LoadInstall()
 	if err != nil {
 		return f, err
@@ -42,6 +45,34 @@ func installedName(c components.Component) string {
 		return c.Name
 	}
 	return c.Installed
+}
+
+// once is vs with each error once and in words. A file that keeps a component
+// from being approved is no second error. Names that clash, or lead to
+// nothing, stop the plan too. Else the error of the plan is about one line of
+// it, where people know the file.
+func (f finder) once(vs []app.FindingView) []app.FindingView {
+	vs = slices.DeleteFunc(slices.Clone(vs), func(v app.FindingView) bool {
+		return v.Gate == check.GateJunk && slices.ContainsFunc(vs, func(o app.FindingView) bool {
+			return o.Gate == check.GateVetted && strings.Contains(o.Message, textfmt.EscapeLine(v.Path)+" is not a regular file")
+		})
+	})
+	i := slices.IndexFunc(vs, func(v app.FindingView) bool { return v.Gate == check.GatePlan })
+	if i < 0 {
+		return vs
+	}
+	if slices.ContainsFunc(vs, func(v app.FindingView) bool { return v.Gate == check.GateCollision }) {
+		return slices.Delete(vs, i, i+1)
+	}
+	_, err := validPlan(f.cfg, f.home)
+	if r := (*core.RecordError)(nil); errors.As(err, &r) && err.Error() == vs[i].Message {
+		why := strings.TrimPrefix(r.Err.Error(), fmt.Sprintf("destination %q ", r.Record.Destination))
+		vs[i].Message = reasonAlone(why, r.Record.Source)
+		if r.Record.Source != f.cfg.RepoRoot { // that one is made of several files
+			vs[i].Path = r.Record.Source
+		}
+	}
+	return vs
 }
 
 // component is the one that the file of a finding is in.
@@ -73,27 +104,59 @@ func (f finder) item(v app.FindingView) item {
 			it.where, why = c.Origin, strings.TrimPrefix(why, textfmt.EscapeLine(c.Key())+" ")
 			why = strings.Replace(why, textfmt.EscapeLine(c.Path+string(filepath.Separator)), "", 1)
 		}
-	case v.Gate == check.GatePlan: // its path names a step of the check
+	case v.Gate == check.GatePlan && !filepath.IsAbs(v.Path): // it names a step of the check
 		it.what, it.files = "config", nil
 		if owner, rest, ok := strings.Cut(strings.TrimPrefix(why, "planner "), ": "); ok && strings.HasPrefix(why, "planner ") {
 			it.where, why = owner, rest
 		}
+		if path, rest, ok := strings.Cut(why, " for runtime "+it.where+": "); ok && filepath.IsAbs(path) {
+			it.what, why = plain(inside(f.cfg.RepoRoot, f.home, path)), rest
+			if c, ok := f.component(app.FindingView{Path: path}); ok {
+				it.what = component(c.Type.Dir(), installedName(c))
+			}
+		}
+	case v.Gate == check.GateCollision:
+		it.what, it.files = f.named(v), nil
 	case filepath.IsAbs(v.Path):
-		it.what = plain(inside(f.repo, f.home, v.Path))
+		it.what = plain(inside(f.cfg.RepoRoot, f.home, v.Path))
 	default: // a file of the config, a source or a name
 		it.what, it.files = plain(v.Path), nil
+		if line, ok := strings.CutPrefix(why, v.Path+":"); ok {
+			why = "line " + line
+		}
 	}
 	if v.Unselected {
 		why += " (no runtime selects it)"
 	}
-	it.why = plain(why)
+	it.why = plain(shortened(f.home, why))
 	return it
+}
+
+// named is the name that several components have, with their type.
+func (f finder) named(v app.FindingView) text {
+	have := map[components.Type]int{}
+	for _, c := range f.comps {
+		if installedName(c) == v.Path {
+			have[c.Type]++
+		}
+	}
+	var out text
+	for typ, n := range have {
+		switch {
+		case n < 2:
+		case out != "": // it clashes in two types, and v does not say which
+			return plain(v.Path)
+		default:
+			out = component(typ.Dir(), v.Path)
+		}
+	}
+	return cmp.Or(out, plain(v.Path))
 }
 
 // errors are the findings that stop an install.
 func (f finder) errors(vs []app.FindingView) []item {
 	var out []item
-	for _, v := range vs {
+	for _, v := range f.once(vs) {
 		if v.Level == check.LevelError && !v.Unselected {
 			out = append(out, f.item(v))
 		}
@@ -146,6 +209,7 @@ func checkCommand(verbose bool) command {
 var errReported = errors.New("reported above")
 
 func checkScreen(f finder, vs []app.FindingView, verbose bool) screen {
+	vs = f.once(vs)
 	var errs, waiting, suspicious, code, other []app.FindingView
 	for _, v := range vs {
 		switch {
@@ -236,7 +300,7 @@ func (f finder) code(vs []app.FindingView, verbose bool) []text {
 	}
 	head := fmt.Sprintf("  %s in %s", plural(len(vs), "code file"), plural(len(seen), "component"))
 	if !verbose {
-		return []text{dim(head + ", -v lists them")}
+		return []text{dim(head + ", -v lists " + agree(len(vs), "it", "them"))}
 	}
 	return append([]text{dim(head)}, table(rows, false)...)
 }

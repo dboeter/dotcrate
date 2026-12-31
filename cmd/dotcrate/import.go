@@ -468,12 +468,8 @@ func (w importWords) handover(l app.ImportListing) [][]text {
 	them := agree(n, "it", "them")
 	if len(l.Waits) > 0 {
 		note(attention, "Not yet: dotcrate install must be able to put "+them+" back, and cannot run now")
-		for _, m := range l.Waits {
-			line := "    " + plain(waitWords(m))
-			if m.Command != "" {
-				line += "   " + accent("→ "+m.Command)
-			}
-			first = append(first, line)
+		for _, m := range l.Waits { // the next step is the command of the first
+			first = append(first, "    "+plain(waitWords(m)))
 		}
 		return [][]text{append(first, dim("  Then run dotcrate import again, it names the command."))}
 	}

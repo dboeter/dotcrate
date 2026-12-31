@@ -187,7 +187,7 @@ func TestImportFromTheCommonDirectory(t *testing.T) {
 		// every copy first
 		mustSay(t, args, previewOf(t, cfg, home, args), `✗ skills/tidy would block every install, fix it first
 
-  ✗ ~/.claude/skills/tidy   a link to ../../.agents/skills/tidy, install needs a real directory
+  ✗ ~/.claude/skills/tidy   a link to ../../.agents/skills/tidy, DotCrate needs a real directory
 
   import    would copy 1 file to ~/config/skills/tidy
   install   would then put it in codex
@@ -297,7 +297,10 @@ func TestImportHoldsTheRemoveCommandBack(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		mustHave(t, "the listing", out, "\n  ! Not yet: dotcrate install must be able to put them back, and cannot run now\n    1 error stops the install   → dotcrate check\n  Then run dotcrate import again, it names the command.\n")
+		mustHave(t, "the listing", out, "\n  ! Not yet: dotcrate install must be able to put them back, and cannot run now\n    an error in the config stops the install\n  Then run dotcrate import again, it names the command.\n")
+		if !strings.HasSuffix(out, "\n→ dotcrate check   says what stops the install\n") {
+			t.Errorf("the listing does not end with what is next:\n%s", out)
+		}
 		if strings.Contains(out, "npx skills remove") {
 			t.Errorf("the listing names the command:\n%s", out)
 		}

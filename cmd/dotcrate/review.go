@@ -62,15 +62,24 @@ func (p printer) lines(ls []text) error {
 
 func reviewRun(s *app.Session, key string, in io.Reader, out printer, interactive, verbose bool) (screen, error) {
 	views, names, unselected, err := vetViews(s, key)
+	if err != nil && len(notFetched(s)) > 0 { // it can be in there
+		notYet := screen{head: nothingToReview(s, stopped), next: []hint{fetchFirstHint}}
+		return screen{}, failure{notYet, err}
+	}
 	if err != nil {
 		return screen{}, err
 	}
 	if len(views) == 0 {
-		return screen{head: answer(fine, nothingToReview(s))}, nil
+		return screen{head: nothingToReview(s, attention)}, nil
 	}
 	answers := bufio.NewReader(in)
 	end := reviewEnd{shown: len(views), interactive: interactive, unselected: unselected}
+	over := false // what comes after the end of the input is only counted
 	for i, v := range views {
+		if over {
+			end.unasked(names[i], v)
+			continue
+		}
 		if i > 0 {
 			if err := out.print("\n"); err != nil {
 				return screen{}, err
@@ -79,26 +88,15 @@ func reviewRun(s *app.Session, key string, in io.Reader, out printer, interactiv
 		if err := out.lines(vetScreen(names[i], v, verbose).lines()); err != nil {
 			return screen{}, err
 		}
-		if v.Approved {
+		if v.Approved || v.Refused != "" || !interactive {
+			end.unasked(names[i], v)
 			continue
 		}
-		if v.Refused != "" {
-			end.refused = append(end.refused, names[i])
-			continue
-		}
-		if !interactive {
-			end.left++
-			continue
-		}
-		if err := out.print("\nApprove " + plain(names[i]) + "? " + dim("[y/N]") + " "); err != nil {
+		yes, ended, err := ask(names[i], answers, out)
+		if err != nil {
 			return screen{}, err
 		}
-		line, err := answers.ReadString('\n')
-		if err != nil && line == "" {
-			_ = out.print("\n")
-			return screen{}, fmt.Errorf("no answer for %s: %w", names[i], err)
-		}
-		if a := strings.ToLower(strings.TrimSpace(line)); a != "y" && a != "yes" {
+		if over = ended; !yes {
 			end.left++
 			continue
 		}
@@ -116,12 +114,36 @@ func reviewRun(s *app.Session, key string, in io.Reader, out printer, interactiv
 	return end.finished(s), nil
 }
 
+// ask asks whether to approve name. ended is the end of the input, as by Ctrl-D.
+func ask(name string, answers *bufio.Reader, out printer) (yes, ended bool, err error) {
+	if err := out.print("\nApprove " + plain(name) + "? " + dim("[y/N]") + " "); err != nil {
+		return false, false, err
+	}
+	line, rerr := answers.ReadString('\n')
+	if rerr != nil && line == "" {
+		return false, true, out.print("\n")
+	}
+	a := strings.ToLower(strings.TrimSpace(line))
+	return a == "y" || a == "yes", false, nil
+}
+
 // reviewEnd is how a review went.
 type reviewEnd struct {
 	shown, approved, left int
 	refused               []string // what can never be approved
 	unselected            string   // the component asked for, when no runtime selects it
 	interactive           bool
+}
+
+// unasked counts a component that nobody was asked about.
+func (r *reviewEnd) unasked(name string, v app.VetView) {
+	switch {
+	case v.Approved:
+	case v.Refused != "":
+		r.refused = append(r.refused, name)
+	default:
+		r.left++
+	}
 }
 
 // unfinished says what is left of what the review showed. Install refuses
@@ -183,7 +205,11 @@ func (r reviewEnd) finished(s *app.Session) screen {
 	return screen{head: answer(fine, "Approved, nothing left to review")}
 }
 
-func nothingToReview(s *app.Session) string {
+// nothingToReview says why. early marks that it is too early for a review.
+func nothingToReview(s *app.Session, early string) text {
+	if missing := notFetched(s); len(missing) > 0 {
+		return answer(early, "Nothing to review yet, "+some(missing, "source")+" "+agree(len(missing), "is", "are")+" not fetched")
+	}
 	n := 0
 	for _, c := range s.Components() {
 		if c.Vendored && c.Selected {
@@ -192,11 +218,11 @@ func nothingToReview(s *app.Session) string {
 	}
 	switch n {
 	case 0:
-		return "Nothing to review, no runtime selects a borrowed component"
+		return answer(fine, "Nothing to review, no runtime selects a borrowed component")
 	case 1:
-		return "Nothing to review, your borrowed component is approved"
+		return answer(fine, "Nothing to review, your borrowed component is approved")
 	}
-	return "Nothing to review, all " + plural(n, "borrowed component") + " are approved"
+	return answer(fine, "Nothing to review, all "+plural(n, "borrowed component")+" are approved")
 }
 
 // vetViews finds what to review, and how the other commands name it: by its

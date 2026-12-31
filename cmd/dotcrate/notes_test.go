@@ -8,6 +8,8 @@ import (
 
 const codexStop = "---\ndescription: d\ncodex:\n  Stop:\n    - hooks:\n        - type: command\n          command: bash \"{dir}/g.sh\"\n---\n"
 
+var claudeStop = strings.Replace(codexStop, "codex:", "claude:", 1)
+
 // dotcrate install says that Codex asks for an approval when hooks.json
 // changed; an unchanged reinstall and uninstall do not.
 func TestInstallPrintsTheCodexApprovalNoteOnlyWhenHooksJSONChanged(t *testing.T) {

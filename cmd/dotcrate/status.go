@@ -68,7 +68,7 @@ func statusCommand(strict, verbose bool) command {
 func attentionItems(f finder, s *app.Session) []item {
 	out := f.errors(s.Findings())
 	waits := map[string]bool{}
-	for _, v := range s.Findings() {
+	for _, v := range f.once(s.Findings()) {
 		if c, ok := f.component(v); ok && v.Level == check.LevelError && !v.Unselected {
 			waits[c.Type.Dir()+"/"+c.Key()] = true
 		}
@@ -92,6 +92,7 @@ func attentionItems(f finder, s *app.Session) []item {
 // they lack comes after that.
 func drift(home string, verdicts []app.VerdictView, waits map[string]bool) (out, own []item) {
 	var stops []obstacle
+	var settings []item
 	var order []place
 	groups, at, waiting := map[place]fates{}, map[place]item{}, map[place]bool{}
 	for _, v := range verdicts {
@@ -100,14 +101,25 @@ func drift(home string, verdicts []app.VerdictView, waits map[string]bool) (out,
 			stops = append(stops, obstacle{at: it, path: v.Destination, reason: cmp.Or(v.Reason, v.Destination+": cannot be read"), link: v.Link})
 			continue
 		}
+		file := verdictFile(home, v, it)
+		if v.Key != "" {
+			if key, any := (fates{file}).row(home, it, driftWords); any {
+				if file.registration = registersHooks(home, v.Destination, v.Key); file.registration {
+					key.registers = &file
+				}
+				settings = append(settings, key)
+			}
+			continue
+		}
 		k := placeOf(it)
 		if groups[k] == nil {
 			order = append(order, k)
 			at[k] = it
 		}
 		waiting[k] = waiting[k] || waits[v.ComponentID]
-		groups[k] = append(groups[k], verdictFile(home, v, it))
+		groups[k] = append(groups[k], file)
 	}
+	settings = register(settings, order, groups)
 	out = blocked(home, stops)
 	for _, k := range order {
 		it, any := groups[k].row(home, at[k], driftWords)
@@ -119,7 +131,7 @@ func drift(home string, verdicts []app.VerdictView, waits map[string]bool) (out,
 			out = append(out, it)
 		}
 	}
-	return out, own
+	return append(out, settings...), own
 }
 
 const ownList = "DotCrate's own list of your skills"

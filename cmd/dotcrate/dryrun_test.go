@@ -261,7 +261,7 @@ func TestCheckAndDryRunRefuseASecretShapedFile(t *testing.T) {
 	write(t, filepath.Join(repo, "skills", "hello", "SKILL.md"), "---\nname: hello\ndescription: Says hello.\n---\nSay hello.\n")
 	write(t, filepath.Join(repo, "skills", "hello", "fixtures", "x.db"), "data")
 	out, err := do(cfg, home, "install", "--dry-run")
-	if err == nil || !strings.Contains(out, "secret-shaped") || !strings.Contains(out, "exclude it for this runtime") {
+	if err == nil || !strings.Contains(out, "secret-shaped") || !strings.Contains(out, "exclude the component for this runtime") {
 		t.Fatalf("dry run err = %v, output:\n%s", err, out)
 	}
 	out, err = do(cfg, home, "check")
@@ -315,7 +315,7 @@ func TestDryRunNamesALinkedDirectoryOnce(t *testing.T) {
 	}
 	mustSay(t, "the dry run", out, `✗ Install would stop, something is in the way
 
-  ✗ ~/.codex/skills   codex   a link to ~/dotfiles/skills, install needs a real directory
+  ✗ ~/.codex/skills   codex   a link to ~/dotfiles/skills, DotCrate needs a real directory
 
   Otherwise it would change
   + skills/bar   claude
@@ -351,7 +351,7 @@ func TestDryRunNamesALinkAboveASettingsFile(t *testing.T) {
 		}
 		mustSay(t, c.name, out, `✗ Install would stop, something is in the way
 
-  ✗ ~/.claude   claude   a link to ~/dotfiles, install needs a real directory
+  ✗ ~/.claude   claude   a link to ~/dotfiles, DotCrate needs a real directory
 
 → dotcrate import   says whose the links are
 `)

@@ -293,7 +293,7 @@ func LoadLockPins(repoRoot string) (map[string]string, error) {
 func parseLockPins(data []byte, pins map[string]string) error {
 	var v vendirFile
 	if err := yaml.Unmarshal(data, &v); err != nil {
-		return fmt.Errorf("%s: %w", lockLabel, err)
+		return fmt.Errorf("%s: %w", LockName, err)
 	}
 	for _, d := range v.Directories {
 		for _, c := range d.Contents {

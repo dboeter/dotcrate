@@ -9,22 +9,26 @@ import (
 
 	"github.com/dboeter/dotcrate/internal/app"
 	"github.com/dboeter/dotcrate/internal/check"
+	"github.com/dboeter/dotcrate/internal/flock"
 )
 
 // nextAfter names the command to run after a verb, read fresh from the
-// config, or nothing when nothing needs the user. A config that does not
-// load gets none: the verb's own error says why.
+// config, or nothing when nothing needs the user. The verb itself can have
+// gone well with a config that does not load.
 func nextAfter(inv invocation, repo, home string) []hint {
 	s, err := app.Load(repo, home)
-	if err != nil {
+	switch {
+	case errors.Is(err, flock.ErrHeld): // by a command that runs now
 		return nil
+	case err != nil:
+		return []hint{{"dotcrate check", whatStops}}
 	}
 	needs := s.Needs()
 	if installsNothing(s) { // it only lacks DotCrate's own list of the skills
 		needs = slices.DeleteFunc(slices.Clone(needs), func(n app.Need) bool { return n.Kind == app.NeedDrift })
 	}
-	if inv.verb != "install" && onlyUnfetched(s, repo) {
-		return []hint{{"dotcrate install", "fetches what is missing"}}
+	if inv.verb != "install" && fetchComesFirst(s) {
+		return []hint{fetchFirstHint}
 	}
 	if h := nextFor(inv.verb, inv.part, needs); h.command != "" {
 		return []hint{h}
@@ -32,27 +36,34 @@ func nextAfter(inv invocation, repo, home string) []hint {
 	return nil
 }
 
-// onlyUnfetched reports whether every error is about a source that is pinned
-// and not there, as on a second computer. Install fetches it before it checks.
-func onlyUnfetched(s *app.Session, repo string) bool {
-	pinned := map[string]bool{}
+var fetchFirstHint = hint{"dotcrate install", "fetches what is missing"}
+
+// notFetched names the sources that are pinned and not there, as on a second
+// computer. Install fetches them before it checks anything.
+func notFetched(s *app.Session) []string {
+	var out []string
 	for _, src := range s.Sources() {
-		pinned[src.Name] = src.Pin != ""
-	}
-	errs := 0
-	for _, v := range s.Findings() {
-		if v.Level != check.LevelError || v.Unselected {
-			continue
-		}
-		errs++
-		if v.Gate != check.GateLock || !pinned[v.Path] {
-			return false
-		}
-		if _, err := os.Stat(filepath.Join(repo, "upstream", v.Path)); !errors.Is(err, fs.ErrNotExist) {
-			return false
+		_, err := os.Stat(filepath.Join(s.ConfigDir(), "upstream", src.Name))
+		if src.Pin != "" && errors.Is(err, fs.ErrNotExist) && !slices.Contains(out, src.Name) {
+			out = append(out, src.Name)
 		}
 	}
-	return errs > 0
+	return out
+}
+
+// fetchComesFirst reports whether install is next although the checks found
+// errors. Which names the config has is only clear once every source is there.
+func fetchComesFirst(s *app.Session) bool {
+	missing := notFetched(s)
+	return len(missing) > 0 && !slices.ContainsFunc(s.Findings(), func(v app.FindingView) bool {
+		switch v.Gate {
+		case check.GatePlan, check.GateCollision, check.GateOverride:
+			return false
+		case check.GateLock:
+			return !slices.Contains(missing, v.Path)
+		}
+		return v.Level == check.LevelError && !v.Unselected
+	})
 }
 
 // installsNothing reports whether the config installs nothing, and nothing
@@ -75,6 +86,8 @@ var saysWhy = map[string]bool{"check": true, "history": true}
 // the verb did not do all it can (one source of several, a dry run), so it
 // can still be followed by itself.
 func nextFor(verb string, part bool, needs []app.Need) hint {
+	// why there is no plan is an error to the checks too
+	needs = slices.DeleteFunc(slices.Clone(needs), func(n app.Need) bool { return n.Kind == app.NeedPlan })
 	if len(needs) == 0 {
 		return hint{}
 	}
@@ -95,6 +108,8 @@ func nextFor(verb string, part bool, needs []app.Need) hint {
 		return hint{}
 	}
 	switch {
+	case n.Kind == app.NeedCheck:
+		return hint{n.Command, whatStops}
 	case n.Kind == app.NeedDrift && n.Command == "dotcrate import":
 		return hint{n.Command, whoseLinks}
 	case saysWhy[verb]:
@@ -102,6 +117,9 @@ func nextFor(verb string, part bool, needs []app.Need) hint {
 	}
 	return hint{n.Command, ""}
 }
+
+// whatStops: the config has an error that the verb did not show.
+const whatStops = "says what stops the install"
 
 // whoseLinks: install does not write through a link, and only the list of
 // dotcrate import tells whose it is.
@@ -113,11 +131,11 @@ const inTheWayOfInstall = "says what is in the way of dotcrate install"
 func reason(n app.Need) string {
 	switch n.Kind {
 	case app.NeedCheck:
-		return plural(n.Count, "error") + " " + agree(n.Count, "stops", "stop") + " the install"
+		return "an error in the config stops the install"
 	case app.NeedReview:
 		return plural(n.Count, "component") + " " + agree(n.Count, "waits", "wait") + " for your approval"
 	case app.NeedDrift:
-		return plural(n.Count, "installed file") + " " + agree(n.Count, "differs", "differ") + " from the config"
+		return "what is installed differs from the config"
 	case app.NeedUnpinned:
 		return plural(n.Count, "source") + " " + agree(n.Count, "is", "are") + " not pinned"
 	}

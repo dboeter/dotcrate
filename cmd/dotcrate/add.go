@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os"
@@ -91,12 +92,12 @@ func addCommand(a addArgs, interactive bool) command {
 			b, err = s.Browse(context.Background(), a.url, a.ref)
 		}
 		if err != nil {
-			return screen{}, err
+			return screen{}, unreadable(a.url, a.ref, err)
 		}
 		if len(a.picks) == 0 {
-			return candidatesScreen(b, a.ref, a.verbose), nil
+			return candidatesScreen(b, a), nil
 		}
-		paths, err := pickPaths(b, a.ref, a.picks)
+		paths, err := pickPaths(b, a)
 		if err != nil {
 			return screen{}, err
 		}
@@ -116,17 +117,40 @@ func addCommand(a addArgs, interactive bool) command {
 		if err != nil {
 			return screen{}, err
 		}
-		return addedScreen(f, s.Components(), b, lines, rep, a.verbose)
+		failed := rep.Errors() > 0
+		rep.Findings = s.Findings() // these know what no runtime selects
+		out := addedScreen(f, s.Components(), b, lines, rep, a.verbose)
+		if failed {
+			return out, errReported
+		}
+		return out, nil
 	}
+}
+
+// unreadable words an error of git about the repository at url, most often a
+// mistake in the address.
+func unreadable(url, ref string, err error) error {
+	first, rest, _ := strings.Cut(textfmt.EscapeError(err), "\n")
+	if !strings.HasPrefix(first, "git ") {
+		return err
+	}
+	at := repository(url)
+	if ref != "" {
+		at += " at " + ref
+	}
+	s := screen{head: answer(stopped, "Cannot read "+at)}
+	s.add(errorLines(cmp.Or(rest, first))...)
+	if strings.Contains(rest, "could not read Username") {
+		s.add("  It is not there, or it is private and git cannot sign in")
+	}
+	return failure{s, err}
 }
 
 // runAdd and runAddSource open the picker; a test replaces them.
 var runAdd, runAddSource = tui.RunAdd, tui.RunAddSource
 
-// addedScreen says what an add brought, and what of it stops an install:
-// the source is there then, and the user fixes that (an override, say)
-// rather than doing the add again. comps is what the config has now.
-func addedScreen(f finder, comps []app.ComponentView, b app.BrowseView, lines []app.AddLine, rep app.Report, verbose bool) (screen, error) {
+// addedScreen says what an add brought. comps is what the config has now.
+func addedScreen(f finder, comps []app.ComponentView, b app.BrowseView, lines []app.AddLine, rep app.Report, verbose bool) screen {
 	s := screen{head: answer(fine, "Added "+plural(len(lines), "component")+" from "+repository(b.URL)) + "   " + dim(b.Ref+" @ "+short(b.Commit))}
 	var items []item
 	var brought []app.ComponentView
@@ -147,14 +171,18 @@ func addedScreen(f finder, comps []app.ComponentView, b app.BrowseView, lines []
 		}
 	}
 	s.list(items, verbose)
-	errs := f.errors(rep.Findings)
-	if len(errs) == 0 {
-		s.noteUnselected(brought)
-		return s, nil
+	s.noteUnselected(brought)
+	s.noteErrors(f, rep.Findings, verbose)
+	return s
+}
+
+// noteErrors says what stops an install now. What was added is there: the user
+// fixes that (with an override, say) rather than doing the add again.
+func (s *screen) noteErrors(f finder, vs []app.FindingView, verbose bool) {
+	if errs := f.errors(vs); len(errs) > 0 {
+		s.add(table(merged(errs), verbose)...)
+		s.add("  " + bold(plural(len(errs), "error")+" to fix before dotcrate install"))
 	}
-	s.add(table(merged(errs), verbose)...)
-	s.add("  " + bold(plural(len(errs), "error")+" to fix before dotcrate install"))
-	return s, errReported
 }
 
 // pickedScreen says what the user picked in the terminal interface, once
@@ -176,9 +204,14 @@ func pickedScreen(cfg plan.Config, home string, had []app.ComponentView) (screen
 	if len(items) == 0 {
 		return screen{head: answer("", "Nothing added")}, nil
 	}
+	f, err := finderFor(cfg, home)
+	if err != nil {
+		return screen{}, err
+	}
 	out := screen{head: answer(fine, "Added "+plural(len(items), "component"))}
 	out.list(items, false)
 	out.noteUnselected(brought)
+	out.noteErrors(f, s.Findings(), false)
 	return out, nil
 }
 
@@ -206,9 +239,9 @@ func (s *screen) noteUnselected(brought []app.ComponentView) {
 
 // pickPaths maps each pick, a candidate path or a candidate name that
 // only one candidate has, to its path.
-func pickPaths(b app.BrowseView, ref string, picks []string) ([]string, error) {
+func pickPaths(b app.BrowseView, a addArgs) ([]string, error) {
 	var out, missing []string
-	for _, p := range picks {
+	for _, p := range a.picks {
 		var match []string
 		for _, c := range b.Candidates {
 			if c.Path == p {
@@ -231,18 +264,17 @@ func pickPaths(b app.BrowseView, ref string, picks []string) ([]string, error) {
 				out = append(out, match[0])
 			}
 		default:
-			return nil, misuse(strconv.Quote(p)+" can be "+joined(match, "or")+", pick one by its path", hint{"dotcrate add " + addressOf(b, ref) + " --pick " + word(match[0], "<path>"), ""})
+			return nil, misuse(strconv.Quote(p)+" can be "+textfmt.Join(match, "or")+", pick one by its path", hint{"dotcrate add " + addressOf(b, a) + " --pick " + word(match[0], "<path>"), ""})
 		}
 	}
 	if len(missing) > 0 {
-		return nil, misuse(repository(b.URL)+" has no "+joined(missing, "or"), hint{"dotcrate add " + addressOf(b, ref), "lists what it has"})
+		return nil, misuse(repository(b.URL)+" has no "+textfmt.Join(missing, "or"), hint{"dotcrate add " + addressOf(b, a), "lists what it has"})
 	}
 	return out, nil
 }
 
-// candidatesScreen is what dotcrate add shows when nothing is picked. ref is
-// the one that the user asked for.
-func candidatesScreen(b app.BrowseView, ref string, verbose bool) screen {
+// candidatesScreen is what dotcrate add shows when nothing is picked.
+func candidatesScreen(b app.BrowseView, a addArgs) screen {
 	all, pin := plural(len(b.Candidates), "component"), "   "+dim(b.Ref+" @ "+short(b.Commit))
 	s := screen{head: bold(all+" in "+repository(b.URL)) + pin}
 	if len(b.Candidates) == 0 {
@@ -252,12 +284,12 @@ func candidatesScreen(b app.BrowseView, ref string, verbose bool) screen {
 	var rows []row
 	example, had := "", 0
 	for _, c := range b.Candidates {
-		if c.Problem == "" && c.Vendored != "" && !verbose {
+		if c.Problem == "" && c.Vendored != "" && !a.verbose {
 			had++
 			continue
 		}
 		r := row{mark: unmarked, what: component(string(c.Type), c.Name), where: dim(cut(textfmt.FirstLine(c.Description, 0), 48))}
-		if verbose {
+		if a.verbose {
 			r.where = dim(textfmt.FirstLine(c.Description, 0))
 		}
 		if c.Path != "." && c.Path != string(c.Type)+"/"+c.Name {
@@ -276,7 +308,7 @@ func candidatesScreen(b app.BrowseView, ref string, verbose bool) screen {
 		}
 		rows = append(rows, r)
 	}
-	s.add(table(rows, verbose)...)
+	s.add(table(rows, a.verbose)...)
 	switch {
 	case had == 1 && len(b.Candidates) == 1:
 		s.head = answer(fine, "You have the only component of "+repository(b.URL)) + pin
@@ -286,26 +318,30 @@ func candidatesScreen(b app.BrowseView, ref string, verbose bool) screen {
 		s.add(dim(fmt.Sprintf("  %d more that you have already, -v lists %s", had, agree(had, "it", "them"))))
 	}
 	if example != "" {
-		s.next = append(s.next, hint{"dotcrate add " + addressOf(b, ref) + " --pick " + word(example, "<name>"), ""})
+		s.next = append(s.next, hint{"dotcrate add " + addressOf(b, a) + " --pick " + word(example, "<name>"), ""})
 	}
 	if b.Source != "" { // it is browsed at its pin
-		s.next = append(s.next, hint{"dotcrate update " + addressOf(b, ref), whatIsNew})
+		s.next = append(s.next, hint{"dotcrate update " + word(b.Source, "<source>"), whatIsNew})
 	}
 	return s
 }
 
 const whatIsNew = "gets what is new there"
 
-// addressOf is what dotcrate add takes to browse b again. ref is the one that
-// the user asked for: without it the command takes the default branch.
-func addressOf(b app.BrowseView, ref string) string {
+// addressOf is what dotcrate add takes to do the same with b again. Without
+// the ref it takes the default branch, and without the name another source.
+func addressOf(b app.BrowseView, a addArgs) string {
+	at := word(b.URL, "<git-url>")
 	switch {
 	case b.Source != "": // browsed at its pin
-		return word(b.Source, "<source>")
-	case ref != "":
-		return word(b.URL, "<git-url>") + " --ref " + word(ref, "<ref>")
+		at = word(b.Source, "<source>")
+	case a.ref != "":
+		at += " --ref " + word(a.ref, "<ref>")
 	}
-	return word(b.URL, "<git-url>")
+	if a.name != "" {
+		at += " --name " + word(a.name, "<name>")
+	}
+	return at
 }
 
 // sourcesScreen lists the declared sources: what bare dotcrate add prints.

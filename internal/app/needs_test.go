@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/dboeter/dotcrate/internal/core"
 )
 
 func needKinds(ns []Need) []string {
@@ -97,6 +99,11 @@ func TestNeedsNameNoInstallThatWouldRefuse(t *testing.T) {
 	repo, home := fixture(t)
 	write(t, filepath.Join(home, ".claude", "skills", "alpha", "SKILL.md", "in-the-way"), "x")
 	ns := load(t, repo, home).Needs()
+	if len(ns) != 1 || ns[0].Kind != NeedDrift || ns[0].Command != "" {
+		t.Fatalf("needs = %+v, want drift without a command", ns)
+	}
+	// nor one that must remove what it cannot read
+	ns = NeedsOf(nil, "", nil, []VerdictView{{Code: "STALE", Action: core.ActionDelete}, {Code: "STALE", Action: core.ActionRefuse}}, nil)
 	if len(ns) != 1 || ns[0].Kind != NeedDrift || ns[0].Command != "" {
 		t.Fatalf("needs = %+v, want drift without a command", ns)
 	}

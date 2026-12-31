@@ -300,6 +300,17 @@ func TestBinaryWarnsJunk(t *testing.T) {
 	assertOnly(t, run(t, cfg, home), "junk", "warning")
 }
 
+// People know a link by that name, not by the mode bits of the file.
+func TestALinkFailsJunk(t *testing.T) {
+	cfg, home := cleanFixture(t)
+	if err := os.Symlink("SKILL.md", filepath.Join(cfg.RepoRoot, "skills", "alpha", "l")); err != nil {
+		t.Skip(err)
+	}
+	if fs := run(t, cfg, home); !hasFinding(fs, GateJunk, "a link, and a component can hold only regular files") {
+		t.Errorf("findings\n%v", fs)
+	}
+}
+
 // matrix: block
 func TestNodeModulesFailsJunk(t *testing.T) {
 	cfg, home := cleanFixture(t)
@@ -322,13 +333,23 @@ func TestUndeclaredCollisionFailsDeclaredOverrideResolves(t *testing.T) {
 	// keep the colliding pair out of the include list so only the
 	// collision gate can fire
 	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills:\n      - beta\n")
-	assertOnly(t, run(t, cfg, home), "collision", "error")
+	findings := run(t, cfg, home)
+	assertOnly(t, findings, "collision", "error")
+	if want := "2 skills have this name, own/alpha and src-a/alpha; rename one with an override in install.yml"; !hasFinding(findings, GateCollision, want) {
+		t.Fatalf("want %q, got:\n%v", want, findings)
+	}
 
 	// the declared override renames one side and resolves the collision
 	write(t, filepath.Join(cfg.RepoRoot, "install.yml"),
 		"runtimes:\n  claude:\n    skills: all\noverrides:\n  src-a/alpha: alpha-vendored\n")
 	if findings := run(t, cfg, home); len(findings) != 0 {
 		t.Fatalf("declared override should resolve, got:\n%v", findings)
+	}
+
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills:\n      - beta\n")
+	write(t, filepath.Join(cfg.RepoRoot, "upstream", "src-b", "skills", "alpha", "SKILL.md"), "---\nname: alpha\ndescription: another alpha for tests\n---\n\n# Alpha\n")
+	if findings, want := run(t, cfg, home), "3 skills have this name, own/alpha, src-a/alpha and src-b/alpha; rename all but one with an override in install.yml"; !hasFinding(findings, GateCollision, want) {
+		t.Fatalf("want %q, got:\n%v", want, findings)
 	}
 }
 
@@ -536,8 +557,8 @@ func TestHookOverrideAndCollisionFindings(t *testing.T) {
 	}
 	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills: all\n")
 	write(t, filepath.Join(cfg.RepoRoot, "upstream", "src-a", "hooks", "guard", "HOOK.md"), hook)
-	if f := run(t, cfg, home); !hasFinding(f, GateCollision, "drop one from discovery") {
-		t.Fatalf("two hooks named guard did not get the discovery advice:\n%v", f)
+	if f := run(t, cfg, home); !hasFinding(f, GateCollision, "so leave one out") {
+		t.Fatalf("two hooks named guard did not get the way out:\n%v", f)
 	}
 }
 

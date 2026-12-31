@@ -29,6 +29,12 @@ func do(cfg plan.Config, home string, args ...string) (string, error) {
 	return out, err
 }
 
+// outputOf is do for a command of which only the words count.
+func outputOf(cfg plan.Config, home string, args ...string) string {
+	out, _ := do(cfg, home, args...)
+	return out
+}
+
 // seen is s as show prints it without colors.
 func seen(s screen) string {
 	var b strings.Builder

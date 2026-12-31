@@ -51,6 +51,9 @@ func cause(home string, err error) (first string, rest []text) {
 		err = r.Err
 	}
 	first, more, _ := strings.Cut(shortened(home, textfmt.EscapeError(err)), "\n")
+	if _, why, ok := strings.Cut(first, ": "); ok && strings.HasPrefix(first, "prune ") { // it names the path again
+		first = why
+	}
 	if more != "" {
 		rest = errorLines(more)
 	}

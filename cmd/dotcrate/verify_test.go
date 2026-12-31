@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -166,6 +167,70 @@ func TestInstallThatCannotStartWroteNothing(t *testing.T) {
 			t.Errorf("%s: %v\n%s", verb, err, out)
 		}
 	}
+}
+
+// A component of which a file is left does not count as removed.
+func TestUninstallThatLeavesAPartDoesNotCountIt(t *testing.T) {
+	cfg, home := minimalRepo(t)
+	for _, name := range []string{"one", "two"} {
+		write(t, filepath.Join(cfg.RepoRoot, "skills", name, "SKILL.md"), skillText(name))
+	}
+	write(t, filepath.Join(cfg.RepoRoot, "skills", "one", "Aa", "a.md"), "text\n") // the last one to go
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills: all\n")
+	mustDo(t, cfg, home, "install")
+	noWrite(t, filepath.Join(home, ".claude", "skills", "one", "Aa"))
+	out, err := do(cfg, home, "uninstall")
+	if err == nil {
+		t.Error("the uninstall succeeded")
+	}
+	mustSay(t, "uninstall", out, `✗ Uninstall stopped halfway, 1 component removed
+
+  ✗ remove ~/.claude/skills/one/Aa/a.md: permission denied
+
+  - skills/one   claude   only a part
+  - skills/two   claude
+
+→ dotcrate uninstall   does the rest, once that is solved
+`)
+}
+
+// What stands in the way of an uninstall is worded as for an install.
+func TestUninstallNamesWhatIsInTheWay(t *testing.T) {
+	cfg, home := minimalRepo(t)
+	write(t, filepath.Join(cfg.RepoRoot, "skills", "one", "SKILL.md"), skillText("one"))
+	write(t, filepath.Join(cfg.RepoRoot, "claude.json"), `{"model": "opus"}`)
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills: all\n    settings: claude.json\n")
+	mustDo(t, cfg, home, "install")
+	for _, c := range []struct{ at, says, next string }{
+		{filepath.Join(home, ".claude", "settings.json"), "settings.json   claude   a link to ~/theirs, replace it with a regular file", ""},
+		{filepath.Join(home, ".claude", "skills"), "~/.claude/skills   claude   a link to ~/theirs, DotCrate needs a real directory", "\n→ dotcrate import   says whose the links are\n"},
+	} {
+		theirs := filepath.Join(home, "theirs")
+		if err := os.Rename(c.at, theirs); err != nil {
+			t.Fatal(err)
+		}
+		link(t, theirs, c.at)
+		out, err := do(cfg, home, "uninstall")
+		if err == nil {
+			t.Error("the uninstall succeeded")
+		}
+		mustSay(t, "uninstall", out, "✗ Nothing removed, something is in the way\n\n  ✗ "+c.says+"\n"+c.next)
+		if err := errors.Join(os.Remove(c.at), os.Rename(theirs, c.at)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// A component that the config dropped and that cannot be removed stops the
+// install. The path is said once.
+func TestInstallNamesOnceWhatItCannotRemove(t *testing.T) {
+	cfg, home := minimalRepo(t)
+	write(t, filepath.Join(cfg.RepoRoot, "skills", "one", "SKILL.md"), skillText("one"))
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills: all\n")
+	mustDo(t, cfg, home, "install")
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills: []\n")
+	noWrite(t, filepath.Join(home, ".claude", "skills", "one"))
+	mustSay(t, "install", outputOf(cfg, home, "install"), "✗ Nothing installed, remove ~/.claude/skills/one/SKILL.md: permission denied\n")
 }
 
 // An uninstall that fails says the same.

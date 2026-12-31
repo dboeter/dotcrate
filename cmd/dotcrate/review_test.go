@@ -158,6 +158,11 @@ skills/gamma   src-a, shown in full
 		t.Fatalf("install = %v; want gamma still refused", err)
 	}
 
+	// the end of the input is a no
+	if out, err := reviewWith(mustLoad(t, cfg, home), "", "", true); !errors.Is(err, errReported) || !strings.HasSuffix(out, "\n! 1 component not approved, install refuses it\n→ dotcrate review\n") {
+		t.Fatalf("a review without an answer = %v\n%s", err, out)
+	}
+
 	// named, then nothing left
 	if out, err := reviewWith(mustLoad(t, cfg, home), "skills/gamma", "yes\n", true); err != nil || !strings.HasSuffix(out, "\n✓ Approved, nothing left to review\n") {
 		t.Fatalf("a review of skills/gamma = %v\n%s", err, out)
@@ -179,6 +184,23 @@ skills/gamma   src-a, shown in full
 	}
 	if _, err := do(cfg, home, "install"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Ctrl-D ends the review. What is approved stays approved, and the end says how
+// much is left without showing it.
+// matrix: block
+func TestReviewThatEndsEarly(t *testing.T) {
+	cfg, home := vendoredRepo(t)
+	for _, name := range []string{"delta", "zeta"} {
+		write(t, filepath.Join(cfg.RepoRoot, "upstream", "src-a", "skills", name, "SKILL.md"), skillText(name))
+	}
+	out, err := reviewWith(mustLoad(t, cfg, home), "", "y\n", true)
+	if !errors.Is(err, errReported) || !strings.HasSuffix(out, "\nApprove skills/gamma? [y/N] \n\n! Approved 1 component, 2 are left and install refuses them\n→ dotcrate review\n") || strings.Contains(out, "skills/zeta") {
+		t.Errorf("a review that ends after one answer = %v\n%s", err, out)
+	}
+	if ledger := read(t, filepath.Join(cfg.RepoRoot, "dotcrate.vetted")); strings.Count(ledger, " src-a/") != 1 {
+		t.Errorf("ledger\n%s", ledger)
 	}
 }
 
@@ -339,8 +361,8 @@ func TestNoReviewOfWhatCannotBeApproved(t *testing.T) {
 	for _, args := range []string{"install", "install --dry-run", "status", "check"} {
 		out, _ := do(cfg, home, strings.Fields(args)...)
 		mustHave(t, args, out, "cannot be approved: "+why)
-		if strings.Contains(out, "→") {
-			t.Errorf("%s names a next step:\n%s", args, out)
+		if strings.Contains(out, "→") || strings.Count(out, "✗ skills/gamma ") != 1 {
+			t.Errorf("%s names a next step, or the same error twice:\n%s", args, out)
 		}
 	}
 	out, err := reviewWith(mustLoad(t, cfg, home), "", "", false)

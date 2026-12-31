@@ -145,6 +145,24 @@ func TestStatusSaysWhoChangedASetting(t *testing.T) {
 `)
 }
 
+// The key that registers a hook follows from the hook, so it is no news next to
+// it, and a hook with an error is only that.
+func TestStatusNamesAHookOnce(t *testing.T) {
+	cfg, home := minimalRepo(t)
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    hooks: all\n")
+	write(t, filepath.Join(cfg.RepoRoot, "hooks", "guard", "HOOK.md"), claudeStop)
+	write(t, filepath.Join(cfg.RepoRoot, "hooks", "guard", "g.sh"), "exit 0\n")
+	mustSay(t, "status", outputOf(cfg, home, "status"), "! 1 component needs attention\n\n  + hooks/guard   claude   missing\n\n→ dotcrate install\n")
+	write(t, filepath.Join(cfg.RepoRoot, "hooks", "guard", "node_modules", "x.js"), "x")
+	mustSay(t, "status with an error", outputOf(cfg, home, "status"), "! 1 error needs attention\n\n  ✗ hooks/guard   node_modules   node_modules directory\n")
+	if err := os.RemoveAll(filepath.Join(cfg.RepoRoot, "hooks", "guard", "node_modules")); err != nil {
+		t.Fatal(err)
+	}
+	mustDo(t, cfg, home, "install")
+	write(t, filepath.Join(home, ".claude", "settings.json"), "{}")
+	mustSay(t, "status without the key", outputOf(cfg, home, "status"), "! 1 setting needs attention\n\n  + settings.json   claude   hooks.Stop, missing\n\n→ dotcrate install\n")
+}
+
 // Nobody but the user can have set a value that DotCrate has no record of.
 func TestStatusNamesAValueThatWasThereFirst(t *testing.T) {
 	home := t.TempDir()

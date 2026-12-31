@@ -6,6 +6,7 @@ package core
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -272,27 +273,34 @@ func stageAndRename(dest string, data []byte, mode fs.FileMode, beforeRename fun
 	}
 	tmp, err := os.CreateTemp(dir, ".dotcrate-*")
 	if err != nil {
-		return err
+		return writing(dest, err)
 	}
 	// best-effort cleanup; on success the rename already consumed the file
 	defer func() { _ = os.Remove(tmp.Name()) }()
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Chmod(mode); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
+	_, werr := tmp.Write(data)
+	if err := cmp.Or(werr, tmp.Chmod(mode), tmp.Close()); err != nil {
+		return writing(dest, err)
 	}
 	if beforeRename != nil {
 		if err := beforeRename(); err != nil {
 			return err
 		}
 	}
-	return os.Rename(tmp.Name(), dest)
+	return writing(dest, os.Rename(tmp.Name(), dest))
+}
+
+// writing is err about dest, since nobody knows the temp file.
+func writing(dest string, err error) error {
+	if err == nil {
+		return nil
+	}
+	why := err
+	if p := (*fs.PathError)(nil); errors.As(err, &p) {
+		why = p.Err
+	} else if l := (*os.LinkError)(nil); errors.As(err, &l) {
+		why = l.Err
+	}
+	return &fs.PathError{Op: "write", Path: dest, Err: why}
 }
 
 // ErrNotPlaced and ErrSourceMoved are Adopt's refusals: install never
@@ -434,7 +442,7 @@ func ValidateInstall(cfg plan.Config, home string, records []plan.Record) error 
 
 func checkSecret(home, dest string) error {
 	if why := secretShaped(home, dest); why != "" {
-		return fmt.Errorf("destination %q is secret-shaped: %s; dotcrate never writes credentials, auth, caches, sessions or history. Rename the component with an override in install.yml when its name put it there; exclude it for this runtime, or remove the file, when a file inside it did", dest, why)
+		return fmt.Errorf("destination %q is secret-shaped: %s, and dotcrate writes none. Remove the file, exclude the component for this runtime, or rename it with an override when its name is the reason", dest, why)
 	}
 	return nil
 }

@@ -39,10 +39,27 @@ func (r refusal) screen(head string, verbose bool) screen {
 	return s
 }
 
-// noLock refuses a config whose sources were never pinned. Install does not
-// pin them, since nobody has read what that would bring.
-func noLock(err error) error {
-	return refusal{why: manifest.LockName + " is missing", next: []hint{{"dotcrate update", ""}}, err: err}
+// refuseUnpinned refuses a source without a pin. Install does not pin it,
+// since nobody has read what that would bring.
+func refuseUnpinned(repoRoot string) error {
+	declared, err := manifest.LoadSourceNames(repoRoot)
+	if err != nil || len(declared) == 0 {
+		return err
+	}
+	next := []hint{{"dotcrate update", ""}}
+	if _, err := os.Stat(manifest.LockPath(repoRoot)); errors.Is(err, fs.ErrNotExist) {
+		return refusal{why: manifest.LockName + " is missing", next: next, err: fetch.ErrNoLock}
+	}
+	pinned, err := manifest.LoadLockNames(repoRoot)
+	if err != nil {
+		return err
+	}
+	slices.Sort(declared)
+	missing := slices.DeleteFunc(slices.Compact(declared), func(name string) bool { return slices.Contains(pinned, name) })
+	if len(missing) == 0 {
+		return nil
+	}
+	return refusal{why: some(missing, "source") + " " + agree(len(missing), "has", "have") + " no pin yet", next: next, err: errors.New("no pin for " + list(missing))}
 }
 
 // refuseErrors refuses a config with an error in what install.yml selects.
@@ -133,6 +150,11 @@ func installCommand(verbose bool) command {
 		if r := (refusal{}); errors.As(err, &r) {
 			err = failure{r.screen("Nothing installed, ", verbose), err}
 		}
+		if err != nil && s.head == "" && len(s.blocks) > 0 { // it fetched before that
+			f := failure{explain(err), err}
+			f.says.blocks = slices.Concat(f.says.blocks, s.blocks)
+			return screen{}, f
+		}
 		return s, err
 	})
 }
@@ -140,6 +162,9 @@ func installCommand(verbose bool) command {
 func install(cfg plan.Config, home string, verbose bool) (screen, error) {
 	if _, err := cfg.LoadInstall(); err != nil {
 		return screen{}, err // before the fetch, which writes upstream/
+	}
+	if err := refuseUnpinned(cfg.RepoRoot); err != nil {
+		return screen{}, err
 	}
 	fetched, err := fetchFirst(cfg, home, verbose)
 	if err != nil {
@@ -264,9 +289,6 @@ func fetchFirst(cfg plan.Config, home string, verbose bool) (screen, error) {
 		sources = stale
 		rec = history.Start(cfg.RepoRoot, core.HistoryPath(home, cfg.RepoRoot), history.Fetch, "", stale...)
 	})
-	if errors.Is(err, fetch.ErrNoLock) {
-		return s, noLock(err)
-	}
 	if rec != nil {
 		s.add(recorded(rec, err, "")...)
 	}
@@ -326,11 +348,17 @@ func dryRun(cfg plan.Config, home string, verbose bool) (screen, error) {
 		return screen{}, err
 	}
 	records, err := validPlan(cfg, home)
-	if err != nil && len(stale) > 0 {
-		return screen{}, waitsForFetch(stale, err, verbose)
-	}
 	if err != nil {
-		return screen{}, err
+		if len(stale) > 0 {
+			return screen{}, waitsForFetch(stale, err, verbose)
+		}
+		if refused == nil {
+			refused = refuseErrors(cfg, home, nil)
+		}
+		if refused == nil {
+			return screen{}, err
+		}
+		return screen{}.wouldStop(refused, nil, nil, verbose)
 	}
 	var s screen
 	if verbose {
@@ -445,14 +473,11 @@ func note(items, stops []item) []item {
 // unfetched names the sources that install would fetch, or says why it
 // would refuse to.
 func unfetched(cfg plan.Config, home string) (stale []string, refused, err error) {
-	if _, err := os.Stat(manifest.LockPath(cfg.RepoRoot)); errors.Is(err, fs.ErrNotExist) {
-		names, err := manifest.LoadSourceNames(cfg.RepoRoot)
-		if err != nil {
-			return nil, nil, err
+	if err := refuseUnpinned(cfg.RepoRoot); err != nil {
+		if r := (refusal{}); errors.As(err, &r) {
+			return nil, err, nil
 		}
-		if len(names) > 0 {
-			return nil, noLock(fetch.ErrNoLock), nil
-		}
+		return nil, nil, err
 	}
 	stale, err = fetch.Stale(cfg.RepoRoot, core.SnapshotDir(home, cfg.RepoRoot))
 	return stale, nil, err
@@ -499,12 +524,49 @@ func parseUninstall(args []string, _ bool) (invocation, error) {
 	return invocation{run: uninstallCommand(f.verbose)}, err
 }
 
+// refusePlan words why there is no plan for an uninstall to go by.
+func refusePlan(cfg plan.Config, home string, err error, verbose bool) error {
+	found, ferr := check.Config(cfg, home)
+	f, cerr := finderFor(cfg, home)
+	if ferr != nil || cerr != nil {
+		return err
+	}
+	var views []app.FindingView
+	for _, v := range found {
+		if v.Gate == check.GatePlan || v.Gate == check.GateCollision {
+			views = append(views, findingView(v))
+		}
+	}
+	errs := f.errors(views)
+	return failure{refusal{why: plural(len(errs), "error") + " to fix first", items: errs}.screen("Nothing removed, ", verbose), err}
+}
+
+// inTheWay words an error about a link or a settings file, which core checks
+// before it removes anything. What else stops an install stops no uninstall.
+func inTheWay(cfg plan.Config, home string, records []plan.Record, err error) error {
+	f, ferr := foresee(cfg, home, records)
+	if ferr != nil {
+		return ferr
+	}
+	f.files = slices.DeleteFunc(f.files, func(c core.Change) bool {
+		early := c.Action == core.ActionRefuse && (c.Link != "" || c.Merge)
+		return !early || !strings.Contains(err.Error(), c.Destination)
+	})
+	return refuseBlocked(changes{home: home}.items(f))
+}
+
 // uninstallCommand removes what DotCrate placed, planned or not.
 func uninstallCommand(verbose bool) command {
 	return withRepoReadLock(func(cfg plan.Config, home string) (screen, error) {
-		records, err := plan.Compose(cfg, home)
-		if err != nil {
+		if _, err := cfg.LoadInstall(); err != nil {
 			return screen{}, err
+		}
+		records, err := plan.Compose(cfg, home)
+		if err == nil {
+			err = core.Validate(cfg, home, records)
+		}
+		if err != nil {
+			return screen{}, refusePlan(cfg, home, err, verbose)
 		}
 		f, err := foresee(cfg, home, nil) // nothing planned: everything goes
 		if err != nil {
@@ -512,6 +574,9 @@ func uninstallCommand(verbose bool) command {
 		}
 		w := changes{home: home, ran: true}
 		if _, err := core.ApplyUninstall(cfg, home, records); err != nil {
+			if r := (refusal{}); errors.As(inTheWay(cfg, home, records, err), &r) {
+				return screen{}, failure{r.screen("Nothing removed, ", verbose), err}
+			}
 			still, serr := foresee(cfg, home, nil)
 			return screen{}, stop{w, "uninstall", f, still, serr, nil}.words(err, verbose)
 		}

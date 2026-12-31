@@ -176,6 +176,12 @@ func (w changes) items(f forecast) []item {
 	return append(blocked(w.home, stops), parts...)
 }
 
+// registersHooks reports whether key of the settings file at dest is one that
+// DotCrate writes for a hook.
+func registersHooks(home, dest, key string) bool {
+	return locationKind(home, dest) == adapters.LocationHookRegistration || strings.HasPrefix(key, "/hooks/")
+}
+
 // register moves each key that registers hooks to the first hook of that
 // runtime that changes too, as one of its files, and returns the others.
 func register(settings []item, order []place, groups map[place]fates) []item {
@@ -302,7 +308,6 @@ func (w changes) settings(c core.Change, keys []core.KeyChange) []item {
 	var out, parents []item
 	for _, k := range keys {
 		at.name = c.Destination + "#" + k.Key
-		registers := locationKind(w.home, c.Destination) == adapters.LocationHookRegistration || strings.HasPrefix(k.Key, "/hooks/")
 		f := file{path: at.name, name: filepath.Base(c.Destination), fate: keyFates[k.Op]}
 		switch {
 		case f.fate == fateKept || f.fate == fateEqual || f.fate == fateDropped:
@@ -318,7 +323,7 @@ func (w changes) settings(c core.Change, keys []core.KeyChange) []item {
 			parents = append(parents, it)
 			continue
 		}
-		if f.registration = registers; registers {
+		if f.registration = registersHooks(w.home, c.Destination, k.Key); f.registration {
 			it.registers = &f
 		}
 		out = append(out, it)

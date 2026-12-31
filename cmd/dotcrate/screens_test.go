@@ -321,7 +321,7 @@ func TestCheckScreen(t *testing.T) {
 		return components.Component{Type: typ, Origin: origin, Name: name, Path: dir}
 	}
 	guard, tdd := at(components.Hook, components.OriginOwn, "guard"), at(components.Skill, "acme", "tdd")
-	f := finder{repo: "/r", home: "/h", comps: []components.Component{guard, tdd}}
+	f := finder{cfg: plan.Config{RepoRoot: "/r"}, home: "/h", comps: []components.Component{guard, tdd}}
 	in := func(c components.Component, file string) string { return filepath.Join(c.Path, file) }
 	warnings := []app.FindingView{
 		{Gate: "vetted", Level: "warning", Path: tdd.Path, Message: "acme/tdd is not approved"},

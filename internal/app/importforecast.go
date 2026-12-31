@@ -79,7 +79,7 @@ func (s *Session) forecastInstall(cfg plan.Config) (forecast, error) {
 			at := cmp.Or(c.Link, c.Destination)
 			message := strings.TrimLeft(strings.TrimPrefix(reasonOf(c), at), ": ")
 			if c.Link != "" && !c.Merge {
-				message = "a link to " + c.Target + ", install needs a real directory"
+				message = "a link to " + c.Target + ", DotCrate needs a real directory"
 			}
 			out.refused = append(out.refused, stop{reasonOf(c), at, message})
 		}

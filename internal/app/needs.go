@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/dboeter/dotcrate/internal/check"
+	"github.com/dboeter/dotcrate/internal/core"
 	"github.com/dboeter/dotcrate/internal/textfmt"
 )
 
@@ -69,7 +70,7 @@ func NeedsOf(dirty []string, planErr string, findings []FindingView, verdicts []
 			// install would refuse; the listing says whose the links are
 			need.Text += "; " + textfmt.Plural(links, "link") + " in the way"
 			need.Command = "dotcrate import"
-		} else if slices.ContainsFunc(verdicts, func(v VerdictView) bool { return v.Code == "INVALID" }) {
+		} else if slices.ContainsFunc(verdicts, func(v VerdictView) bool { return v.Code == "INVALID" || v.Action == core.ActionRefuse }) {
 			need.Command = "" // install would refuse; the user repairs it by hand
 		}
 		out = append(out, need)
