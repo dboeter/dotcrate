@@ -178,14 +178,19 @@ func pickPaths(b app.BrowseView, picks []string) ([]string, error) {
 
 // candidatesScreen is what dotcrate add shows when nothing is picked.
 func candidatesScreen(b app.BrowseView, verbose bool) screen {
-	s := screen{head: bold(plural(len(b.Candidates), "component")+" in "+repository(b.URL)) + "   " + dim(b.Ref+" @ "+short(b.Commit))}
+	all, pin := plural(len(b.Candidates), "component"), "   "+dim(b.Ref+" @ "+short(b.Commit))
+	s := screen{head: bold(all+" in "+repository(b.URL)) + pin}
 	if len(b.Candidates) == 0 {
-		s.head = answer(attention, "No "+app.ComponentKinds+" in "+repository(b.URL)) + "   " + dim(b.Ref+" @ "+short(b.Commit))
+		s.head = answer(attention, "No "+app.ComponentKinds+" in "+repository(b.URL)) + pin
 		return s
 	}
 	var rows []row
-	example := ""
+	example, had := "", 0
 	for _, c := range b.Candidates {
+		if c.Problem == "" && c.Vendored != "" && !verbose {
+			had++
+			continue
+		}
 		r := row{mark: unmarked, what: component(string(c.Type), c.Name), where: dim(cut(textfmt.FirstLine(c.Description, 0), 48))}
 		if verbose {
 			r.where = dim(textfmt.FirstLine(c.Description, 0))
@@ -195,7 +200,7 @@ func candidatesScreen(b app.BrowseView, verbose bool) screen {
 		}
 		switch {
 		case c.Problem != "":
-			r.mark, r.where = stopped, plain(c.Problem)
+			r.mark, r.where = stopped, plain(strings.TrimSuffix(c.Problem, "; dotcrate check would reject it"))
 		case c.Vendored != "":
 			r.mark, r.where = fine, dim("you have it, from "+c.Vendored)
 		case example == "":
@@ -207,6 +212,14 @@ func candidatesScreen(b app.BrowseView, verbose bool) screen {
 		rows = append(rows, r)
 	}
 	s.add(table(rows, verbose)...)
+	switch {
+	case had == 1 && len(b.Candidates) == 1:
+		s.head = answer(fine, "You have the only component of "+repository(b.URL)) + pin
+	case had == len(b.Candidates):
+		s.head = answer(fine, "You have all "+all+" of "+repository(b.URL)) + pin
+	case had > 0:
+		s.add(dim(fmt.Sprintf("  %d more that you have already, -v lists %s", had, agree(had, "it", "them"))))
+	}
 	if example != "" {
 		s.next = append(s.next, hint{"dotcrate add " + addressOf(b) + " --pick " + word(example, "<name>"), ""})
 	}

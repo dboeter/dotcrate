@@ -144,17 +144,18 @@ hand-writing `sources.yml`:
 
 ### Vendoring more from a source
 
-Bare `dotcrate add` lists the declared sources with their URL, ref, pin, and
-component count. `dotcrate add <source>` (a declared name wins over a URL or
+Bare `dotcrate add` lists the declared sources with their ref, pin and
+component count, and with `-v` their URL. `dotcrate add <source>` (a declared name wins over a URL or
 path that matches it), or `v` on a source in the TUI, browses that
 source's repository again **at the commit `dotcrate.lock` pins**, so
 what is already vendored stays as it is. Every candidate already in
 `upstream/` is marked vendored and cannot be picked; this goes by where
 the candidate would land through each entry taking that URL, not by
-name, so a wildcard include counts.
+name, so a wildcard include counts. The CLI only counts those, and names
+them with `-v`.
 
-A pick then goes one of two ways, and both the CLI and the TUI show
-which before writing (`PlanAdd`):
+A pick then goes one of two ways (`PlanAdd`). The TUI shows which before it
+writes, and the CLI names the source that each pick went to:
 
 - **Extends** an existing entry at the browsed commit whose layout fits
   (`components.Hosts`): one more `includePaths` glob on that entry

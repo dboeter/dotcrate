@@ -226,7 +226,7 @@ func (w importWords) others(p app.ImportPreview, f future) []row {
 		}
 	}
 	if len(does) > 0 {
-		out = append(out, row{where: plain("also does what waits already, "+list(does)+"   ") + accent("→ dotcrate install --dry-run")})
+		out = append(out, row{where: plain("also has other work waiting, "+list(does)+"   ") + accent("→ dotcrate install --dry-run")})
 	}
 	return out
 }

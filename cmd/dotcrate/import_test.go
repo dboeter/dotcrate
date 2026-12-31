@@ -449,7 +449,7 @@ func TestImportPreviewCountsWhatWaitsAnyway(t *testing.T) {
   import    copies 1 file to ~/config/skills/tidy
   install   then manages the equal copies in claude
             then puts it in codex
-            also does what waits already, 3 files to add and 1 to replace   → dotcrate install --dry-run
+            also has other work waiting, 3 files to add and 1 to replace   → dotcrate install --dry-run
 
 → dotcrate import skills/tidy --from claude --apply ID
 `)

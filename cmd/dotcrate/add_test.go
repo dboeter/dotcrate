@@ -116,12 +116,21 @@ func TestAddListsThenVendorsPicks(t *testing.T) {
 `)
 	says("a source", "2 components in "+name+`   main @ COMMIT
 
+    skills/tdd   tests first
+
+  1 more that you have already, -v lists it
+
+→ dotcrate add acme --pick tdd
+→ dotcrate update acme   gets what is new there
+`, "acme")
+	says("a source -v", "2 components in "+name+`   main @ COMMIT
+
   ✓ skills/pdf   you have it, from acme
     skills/tdd   tests first
 
 → dotcrate add acme --pick tdd
 → dotcrate update acme   gets what is new there
-`, "acme")
+`, "acme", "-v")
 	if out, err := do(cfg, home, "add", "acme", "--pick", "pdf"); err == nil || out != "✗ You have skills/pdf already, from acme\n→ dotcrate update acme   gets what is new there\n" {
 		t.Fatalf("adding pdf twice: %v\n%s", err, out)
 	}
@@ -134,6 +143,9 @@ func TestAddListsThenVendorsPicks(t *testing.T) {
 
 → dotcrate review
 `, "acme", "--pick", "tdd")
+	says("a source without more", "✓ You have all 2 components of "+name+`   main @ COMMIT
+→ dotcrate update acme   gets what is new there
+`, "acme")
 	if !exists(filepath.Join(repo, "upstream", "acme", "skills", "tdd", "SKILL.md")) {
 		t.Fatal("tdd not vendored into acme")
 	}
@@ -159,6 +171,26 @@ func TestAddListsThenVendorsPicks(t *testing.T) {
 		mustSay(t, strings.Join(c.args, " "), sha.ReplaceAllString(mustDo(t, cfg, home, c.args...), "SHA"), c.want)
 	}
 	mustHave(t, "history", mustDo(t, cfg, home, "history", "acme"), "3 changes to acme\n", "   acme           ", "   \"longer files\"\n")
+}
+
+// A component that the checks would refuse says why, and is not the example.
+func TestAddSaysWhyAComponentIsBroken(t *testing.T) {
+	b := app.BrowseView{URL: "https://example.com/acme/skills", Ref: "main", Commit: "0123456789", Candidates: []app.CandidateView{
+		{Type: app.Skills, Name: "a", Path: "skills/a", Problem: "frontmatter lacks name; dotcrate check would reject it"},
+		{Type: app.Skills, Name: "b", Path: "skills/b", Description: "works"},
+	}}
+	mustSay(t, "the list", seen(candidatesScreen(b, false)), `2 components in acme/skills   main @ 0123456
+
+  ✗ skills/a   frontmatter lacks name
+    skills/b   works
+
+→ dotcrate add https://example.com/acme/skills --pick b
+`)
+	b.Source, b.Candidates = "acme", b.Candidates[1:]
+	b.Candidates[0].Vendored = "acme"
+	mustSay(t, "the list of a source without more", seen(candidatesScreen(b, false)), `✓ You have the only component of acme/skills   main @ 0123456
+→ dotcrate update acme   gets what is new there
+`)
 }
 
 // dotcrate add lists hook components, vendors a picked one with the library
