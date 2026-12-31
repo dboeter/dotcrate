@@ -112,7 +112,7 @@ func importCommand(a importArgs) command {
 		if a.apply != "" {
 			rep, err := s.Import(ctx, app.ComponentType(a.typ), a.name, a.from, a.apply)
 			if err != nil {
-				return screen{}, w.refused(ctx, s, a, err)
+				return screen{}, w.refused(a, err)
 			}
 			f, err := finderFor(cfg, home)
 			if err != nil {
@@ -122,7 +122,7 @@ func importCommand(a importArgs) command {
 		}
 		p, err := s.PreviewImport(ctx, app.ComponentType(a.typ), a.name, a.from)
 		if err != nil {
-			return screen{}, w.refused(ctx, s, a, err)
+			return screen{}, w.refused(a, err)
 		}
 		return w.preview(p), nil
 	}
@@ -135,7 +135,7 @@ type importWords struct {
 
 // refused words why a component cannot be imported. When its copies only
 // differ, it shows how, and the command that takes each.
-func (w importWords) refused(ctx context.Context, s *app.Session, a importArgs, err error) error {
+func (w importWords) refused(a importArgs, err error) error {
 	if errors.Is(err, app.ErrStaleImport) {
 		again := "dotcrate import " + word(a.id(), "<component>")
 		if a.from != "" {
@@ -146,17 +146,12 @@ func (w importWords) refused(ctx context.Context, s *app.Session, a importArgs, 
 	if !errors.Is(err, app.ErrNotImportable) {
 		return err
 	}
-	if a.from == "" {
-		if l, lerr := s.Imports(ctx); lerr == nil {
-			for _, c := range l.Components {
-				if all := sides(c); c.Type == app.ComponentType(a.typ) && c.Name == a.name && c.Config == nil && len(all) > 1 && len(usable(all)) > 0 {
-					return failure{w.choice(a.id(), all), err}
-				}
-			}
-		}
+	e := (*app.NotImportableError)(nil)
+	if errors.As(err, &e) && len(e.Choices) > 0 {
+		return failure{w.choice(a.id(), sides(e.Copies), e.Choices), err}
 	}
 	says := screen{head: answer(stopped, a.id()+" cannot be imported"), next: []hint{{"dotcrate import", "lists what can"}}}
-	if e := (*app.NotImportableError)(nil); errors.As(err, &e) && len(e.Copies) > 0 {
+	if e != nil && len(e.Copies) > 0 {
 		says.blocks = w.reasons(e.Copies)
 		if same := e.Copies[0].SameAs; same != "" && a.from != "" {
 			says.next = []hint{{"dotcrate import " + word(a.id(), "<component>") + " --from " + same, ""}}
@@ -224,10 +219,10 @@ type side struct {
 	unread  bool
 }
 
-func sides(c app.ImportComponent) []side {
+func sides(copies []app.ImportCopy) []side {
 	var out []side
 	at := map[int]int{}
-	for _, p := range c.Copies {
+	for _, p := range copies {
 		i, seen := at[p.Variant]
 		if !seen || p.Variant == 0 {
 			i = len(out)
@@ -268,7 +263,9 @@ func usable(all []side) []string {
 	return out
 }
 
-func (w importWords) choice(id string, all []side) screen {
+// choice shows how the copies of id differ, and the command that takes each that
+// one of choices has.
+func (w importWords) choice(id string, all []side, choices []string) screen {
 	s := screen{head: answer(stopped, id+" is not the same everywhere, pick one")}
 	var rows []row
 	for i, d := range all {
@@ -283,7 +280,9 @@ func (w importWords) choice(id string, all []side) screen {
 	}
 	s.add(table(rows, false)...)
 	for _, from := range usable(all) {
-		s.next = append(s.next, hint{"dotcrate import " + word(id, "<component>") + " --from " + from, ""})
+		if slices.Contains(choices, from) {
+			s.next = append(s.next, hint{"dotcrate import " + word(id, "<component>") + " --from " + from, ""})
+		}
 	}
 	return s
 }
@@ -307,7 +306,7 @@ func (w importWords) listing(l app.ImportListing) screen {
 	var rest []app.ImportComponent
 	example, easy := "", false // one that needs no choice, when there is one
 	for _, c := range l.Components {
-		from := usable(sides(c))
+		from := usable(sides(c.Copies))
 		switch {
 		case c.Npx != nil && c.Npx.URL != "" && borrow[c.Npx.URL+"\n"+c.Npx.Ref+"\n"+c.Npx.Path] && c.Config == nil:
 			theirs = append(theirs, c)
@@ -365,7 +364,7 @@ func (w importWords) managed(ids []string) []text {
 
 func (w importWords) importable(c app.ImportComponent) row {
 	r := row{mark: unmarked, what: component(string(c.Type), c.Name), more: w.copies(c, "")}
-	all := sides(c)
+	all := sides(c.Copies)
 	var where []string
 	for _, d := range all {
 		where = append(where, strings.Join(d.where, ", "))

@@ -77,7 +77,7 @@ func addCommand(a addArgs, interactive bool) command {
 			}
 			source = a.url
 		}
-		had := s.Components()
+		had, gone := s.Components(), undeclared(cfg, a.verbose)
 		if len(a.picks) == 0 && interactive {
 			if source != "" {
 				err = runAddSource(s, tui.Options{Approval: interactive}, source, a.name)
@@ -87,7 +87,7 @@ func addCommand(a addArgs, interactive bool) command {
 			if err != nil {
 				return screen{}, err
 			}
-			return pickedScreen(cfg, home, had, a.verbose)
+			return pickedScreen(cfg, home, had, takenOut(cfg.RepoRoot, gone), a.verbose)
 		}
 		var b app.BrowseView
 		if source != "" {
@@ -132,7 +132,7 @@ func addCommand(a addArgs, interactive bool) command {
 		}
 		failed := rep.Errors() > 0
 		rep.Findings = s.Findings() // these know what no runtime selects
-		out := addedScreen(f, s.Components(), b, lines, rep, a.verbose)
+		out := addedScreen(f, s.Components(), b, lines, rep, takenOut(cfg.RepoRoot, gone), a.verbose)
 		if failed {
 			return out, errReported
 		}
@@ -194,9 +194,10 @@ func (a addArgs) unknownSource(source string, err error) error {
 // runAdd and runAddSource open the picker; a test replaces them.
 var runAdd, runAddSource = tui.RunAdd, tui.RunAddSource
 
-// addedScreen says what an add brought. comps is what the config has now.
-func addedScreen(f finder, comps []app.ComponentView, b app.BrowseView, lines []app.AddLine, rep app.Report, verbose bool) screen {
-	s := screen{head: answer(fine, "Added "+plural(len(lines), "component")+" from "+repository(b.URL)) + "   " + dim(b.Ref+" @ "+short(b.Commit))}
+// addedScreen says what an add brought, and that it took out the sources gone.
+// comps is what the config has now.
+func addedScreen(f finder, comps []app.ComponentView, b app.BrowseView, lines []app.AddLine, rep app.Report, gone []changedSource, verbose bool) screen {
+	s := screen{head: answer(fine, "Added "+plural(len(lines), "component")+" from "+repository(b.URL)+andRemoved(gone)) + "   " + dim(b.Ref+" @ "+short(b.Commit))}
 	var items []item
 	var brought []app.ComponentView
 	for _, l := range lines {
@@ -216,6 +217,7 @@ func addedScreen(f finder, comps []app.ComponentView, b app.BrowseView, lines []
 		}
 	}
 	s.list(items, verbose, "") // the review shows each of them
+	s.blocks = append(s.blocks, blocksOf(gone)...)
 	s.noteUnselected(brought)
 	s.noteErrors(f, rep.Findings, verbose)
 	return s
@@ -231,8 +233,9 @@ func (s *screen) noteErrors(f finder, vs []app.FindingView, verbose bool) {
 }
 
 // pickedScreen says what the user picked in the terminal interface, once
-// that has closed. had is what the config had before.
-func pickedScreen(cfg plan.Config, home string, had []app.ComponentView, verbose bool) (screen, error) {
+// that has closed. had is what the config had before, and gone are the sources
+// that it took out.
+func pickedScreen(cfg plan.Config, home string, had []app.ComponentView, gone []changedSource, verbose bool) (screen, error) {
 	s, err := app.Load(cfg.RepoRoot, home)
 	if err != nil {
 		return screen{}, err
@@ -257,8 +260,9 @@ func pickedScreen(cfg plan.Config, home string, had []app.ComponentView, verbose
 	if len(items) == 0 {
 		return screen{head: answer("", "Nothing added")}, nil
 	}
-	out := screen{head: answer(fine, "Added "+plural(len(items), "component"))}
+	out := screen{head: answer(fine, "Added "+plural(len(items), "component")+andRemoved(gone))}
 	out.list(items, verbose, "")
+	out.blocks = append(out.blocks, blocksOf(gone)...)
 	out.noteUnselected(brought)
 	out.noteErrors(f, s.Findings(), verbose)
 	return out, nil

@@ -65,14 +65,17 @@ func TestStageLeavesTheConfigAlone(t *testing.T) {
 	}
 }
 
-// sources.yml can have "src-a/" for what the lock has as src-a. An update of it
-// is staged and applied as any other.
+// sources.yml can have "src-a/" for what the lock has as src-a, and "upstream/"
+// for upstream. An update of it is staged and applied as any other.
 func TestStageFindsAPathWithASlash(t *testing.T) {
 	needVendir(t)
 	urlA, headA := gitRepo(t, map[string]string{"f.md": "a1\n"})
 	urlB, _ := gitRepo(t, map[string]string{"f.md": "b1\n"})
 	repo := twoSources(t, urlA, urlB)
-	sources := strings.Replace(readFile(t, filepath.Join(repo, "sources.yml")), "path: src-a\n", "path: src-a/\n", 1)
+	sources := strings.NewReplacer("path: src-a\n", "path: src-a/\n", "path: upstream\n", "path: upstream/\n").Replace(readFile(t, filepath.Join(repo, "sources.yml")))
+	if strings.Count(sources, "/\n") != 2 {
+		t.Fatalf("no slash in\n%s", sources)
+	}
 	if err := os.WriteFile(filepath.Join(repo, "sources.yml"), []byte(sources), 0o644); err != nil {
 		t.Fatal(err)
 	}

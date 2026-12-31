@@ -216,10 +216,11 @@ directories:
 	}
 }
 
-// vendir takes a path cleaned, and writes it so into the lock. What reads or
-// edits sources.yml goes by the same name for it, and leaves the file as it is.
+// vendir takes a path cleaned, that of the directory too, and writes it so into
+// the lock. What reads or edits sources.yml goes by the same name for it, and
+// leaves the file as it is.
 func TestAPathOfASourceHasOneSpelling(t *testing.T) {
-	orig := "directories:\n  - path: upstream\n    contents:\n      - path: ./a//skills/\n        git:\n          url: u\n          ref: v1\n        includePaths:\n          - x/**\n"
+	orig := "directories:\n  - path: ./upstream/\n    contents:\n      - path: ./a//skills/\n        git:\n          url: u\n          ref: v1\n        includePaths:\n          - x/**\n"
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "sources.yml"), []byte(orig), 0o644); err != nil {
 		t.Fatal(err)
@@ -235,6 +236,10 @@ func TestAPathOfASourceHasOneSpelling(t *testing.T) {
 	}
 	if got, err := AddIncludePaths([]byte(orig), map[string][]string{"a/skills": {"y/**"}}); err != nil || string(got) != orig+"          - y/**\n" {
 		t.Errorf("one more path: %v\n%s", err, got)
+	}
+	got, err := AddContents([]byte(orig), []Content{{Path: "b", URL: "w", Ref: "main"}})
+	if err != nil || strings.Count(string(got), "contents:") != 1 {
+		t.Errorf("one more source: %v\n%s", err, got)
 	}
 }
 

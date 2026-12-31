@@ -27,8 +27,20 @@ var ErrNotImportable = errors.New("not importable")
 type NotImportableError struct {
 	text string
 	// Copies are those that the import could have taken, when each of them is
-	// Blocked.
+	// Blocked or when there are Choices.
 	Copies []ImportCopy
+	// Choices are the runtimes whose copy a from can name, when the copies differ.
+	Choices []string
+}
+
+// notImportable refuses an import of name for the reason why. It could have taken
+// one of copies.
+func notImportable(typ ComponentType, name, why string, copies []ImportCopy, choices []string) error {
+	e := &NotImportableError{text: fmt.Sprintf("cannot import %s/%s: %s", typ, name, why), Choices: choices}
+	if len(choices) > 0 || !slices.ContainsFunc(copies, func(p ImportCopy) bool { return p.Blocked == "" }) {
+		e.Copies = copies
+	}
+	return e
 }
 
 func (e *NotImportableError) Error() string        { return e.text }
@@ -198,11 +210,7 @@ func (s *Session) copiesOf(ctx context.Context, typ ComponentType, name string) 
 func (s *Session) previewImport(ctx context.Context, typ ComponentType, name, from string) (ImportPreview, error) {
 	var copies []ImportCopy // those that it can take
 	refuse := func(format string, args ...any) (ImportPreview, error) {
-		e := &NotImportableError{text: fmt.Sprintf("cannot import %s/%s: %s", typ, name, fmt.Sprintf(format, args...))}
-		if !slices.ContainsFunc(copies, func(p ImportCopy) bool { return p.Blocked == "" }) {
-			e.Copies = copies
-		}
-		return ImportPreview{}, e
+		return ImportPreview{}, notImportable(typ, name, fmt.Sprintf(format, args...), copies, nil)
 	}
 	t, ok := typ.internal()
 	if !ok {
@@ -226,9 +234,9 @@ func (s *Session) previewImport(ctx context.Context, typ ComponentType, name, fr
 	copies = slices.DeleteFunc(slices.Clone(c.Copies), func(p ImportCopy) bool { return from != "" && p.Runtime != from })
 	root := adapters.ConfigLocation(s.repo, t)
 	dest := filepath.Join(root.Path, root.EntryBase(name))
-	src, why := s.pickCopy(ctx, t, c, view, from, dest)
+	src, choices, why := s.pickCopy(ctx, t, c, view, from, dest)
 	if why != "" {
-		return refuse("%s", why)
+		return ImportPreview{}, notImportable(typ, name, why, copies, choices)
 	}
 
 	out := ImportPreview{
@@ -286,7 +294,11 @@ func chooseCopy(c ImportComponent, view InventoryView, from string) (ImportCopy,
 	for _, rt := range view.places() {
 		for _, l := range rt.Locations {
 			if l.State != FoundOK && l.State != FoundAbsent && (from == "" || from == rt.Name) {
-				links = append(links, fmt.Sprintf("%s was not read: %s", l.Path, l.Reason))
+				said := " was not read: " + l.Reason
+				if rest, ok := strings.CutPrefix(l.Reason, l.Path+" "); ok {
+					said = " was not read, it " + rest
+				}
+				links = append(links, l.Path+said)
 			}
 		}
 	}
@@ -348,25 +360,29 @@ func chooseCopy(c ImportComponent, view InventoryView, from string) (ImportCopy,
 	return c.Copies[first], ""
 }
 
-// pickCopy is chooseCopy, but it asks for no choice when the config refuses
-// each copy that there is to choose from. Then the reason is that of the config.
-func (s *Session) pickCopy(ctx context.Context, t components.Type, c ImportComponent, view InventoryView, from, dest string) (ImportCopy, string) {
-	src, why := chooseCopy(c, view, from)
+// pickCopy is chooseCopy, with the runtimes to choose from when that picks none. A
+// copy that the config refuses is no choice, and when that is each of them, the
+// reason is that of the config.
+func (s *Session) pickCopy(ctx context.Context, t components.Type, c ImportComponent, view InventoryView, from, dest string) (src ImportCopy, choices []string, why string) {
+	src, why = chooseCopy(c, view, from)
 	if why == "" || from != "" {
-		return src, why
+		return src, nil, why
 	}
-	full := ""
+	refused := ""
 	for _, p := range c.Copies {
 		if p.Blocked != "" {
 			continue
 		}
 		_, no, err := s.roomFor(ctx, t, p, dest)
 		if err != nil || no == "" { // an error comes back with the copy that is chosen
-			return src, why
+			choices = append(choices, p.Runtime)
 		}
-		full = cmp.Or(full, no)
+		refused = cmp.Or(refused, no)
 	}
-	return src, cmp.Or(full, why)
+	if len(choices) == 0 {
+		why = cmp.Or(refused, why)
+	}
+	return src, choices, why
 }
 
 // roomFor checks that the config has no other component where src would

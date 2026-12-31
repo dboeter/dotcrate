@@ -261,11 +261,11 @@ func ParseSources(data []byte) ([]Source, error) {
 	}
 	var out []Source
 	for _, d := range v.Directories {
-		if d.Path != "upstream" {
+		if !isUpstream(d.Path) {
 			continue
 		}
 		for _, c := range d.Contents {
-			at := contentPath(c.Path)
+			at := asLocked(c.Path)
 			name, _, _ := strings.Cut(at, "/")
 			s := Source{Name: name, ContentPath: at, NewRootPath: c.NewRootPath, IncludePaths: c.IncludePaths, ExcludePaths: c.ExcludePaths}
 			if c.Git != nil {
@@ -289,7 +289,7 @@ func SetSourceRefs(orig []byte, refs map[string]string) ([]byte, error) {
 	found := map[string]bool{}
 	changed := false
 	for _, dir := range seqItems(mapValue(root, "directories")) {
-		if p := mapValue(dir, "path"); p == nil || p.Value != "upstream" {
+		if p := mapValue(dir, "path"); p == nil || !isUpstream(p.Value) {
 			continue
 		}
 		for _, c := range seqItems(mapValue(dir, "contents")) {
@@ -297,7 +297,7 @@ func SetSourceRefs(orig []byte, refs map[string]string) ([]byte, error) {
 			if p == nil {
 				continue
 			}
-			name, _, _ := strings.Cut(contentPath(p.Value), "/")
+			name, _, _ := strings.Cut(asLocked(p.Value), "/")
 			ref, ok := refs[name]
 			if !ok {
 				continue
@@ -445,7 +445,7 @@ func AddIncludePaths(orig []byte, add map[string][]string) ([]byte, error) {
 	}
 	found := map[string]bool{}
 	for _, dir := range seqItems(mapValue(root, "directories")) {
-		if p := mapValue(dir, "path"); p == nil || p.Value != "upstream" {
+		if p := mapValue(dir, "path"); p == nil || !isUpstream(p.Value) {
 			continue
 		}
 		for _, c := range seqItems(mapValue(dir, "contents")) {
@@ -453,7 +453,7 @@ func AddIncludePaths(orig []byte, add map[string][]string) ([]byte, error) {
 			if p == nil {
 				continue
 			}
-			at := contentPath(p.Value)
+			at := asLocked(p.Value)
 			globs, ok := add[at]
 			if !ok {
 				continue
@@ -539,7 +539,7 @@ func SetLockPins(orig []byte, pins map[string]string) ([]byte, error) {
 	}
 	found := map[string]bool{}
 	for _, dir := range seqItems(mapValue(root, "directories")) {
-		if p := mapValue(dir, "path"); p == nil || p.Value != "upstream" {
+		if p := mapValue(dir, "path"); p == nil || !isUpstream(p.Value) {
 			continue
 		}
 		for _, c := range seqItems(mapValue(dir, "contents")) {
@@ -582,7 +582,7 @@ func upstreamContents(root *yaml.Node, file string) (*yaml.Node, error) {
 	}
 	var up *yaml.Node
 	for _, d := range seqItems(dirs) {
-		if p := mapValue(d, "path"); p != nil && p.Value == "upstream" {
+		if p := mapValue(d, "path"); p != nil && isUpstream(p.Value) {
 			up = d
 		}
 	}

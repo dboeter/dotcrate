@@ -204,7 +204,7 @@ func TestAddedScreen(t *testing.T) {
 		return out
 	}
 	screen := func(verbose bool, selected ...string) (string, []hint) {
-		s := addedScreen(finder{}, comps(selected...), b, lines, rep, verbose)
+		s := addedScreen(finder{}, comps(selected...), b, lines, rep, nil, verbose)
 		return seen(s), s.next
 	}
 	out, next := screen(true, "skills/tdd", "skills/tdd-extra", "agents/tdd")

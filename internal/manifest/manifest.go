@@ -242,14 +242,18 @@ type vendirFile struct {
 	} `yaml:"directories"`
 }
 
-// contentPath is a path of sources.yml as vendir writes it into the lock, so
-// that one name finds both. The file keeps its own spelling.
-func contentPath(p string) string {
+// asLocked is a path of sources.yml as vendir writes it into the lock, so that
+// one name finds both. The file keeps its own spelling.
+func asLocked(p string) string {
 	if p == "" { // vendir refuses that, and Clean makes it a dot
 		return p
 	}
 	return path.Clean(p)
 }
+
+// isUpstream reports whether dir, the path of a directory in sources.yml or in
+// the lock, is the one with the sources.
+func isUpstream(dir string) bool { return asLocked(dir) == "upstream" }
 
 func sourceNames(repoRoot, file string) ([]string, error) {
 	data, err := os.ReadFile(filepath.Join(repoRoot, file))
@@ -265,7 +269,7 @@ func sourceNames(repoRoot, file string) ([]string, error) {
 	}
 	var out []string
 	for _, d := range v.Directories {
-		if d.Path != "upstream" {
+		if !isUpstream(d.Path) {
 			continue
 		}
 		for _, c := range d.Contents {
@@ -276,7 +280,7 @@ func sourceNames(repoRoot, file string) ([]string, error) {
 			if file != "sources.yml" {
 				at = portablePath(at)
 			}
-			if name, _, _ := strings.Cut(contentPath(at), "/"); !slices.Contains(out, name) {
+			if name, _, _ := strings.Cut(asLocked(at), "/"); !slices.Contains(out, name) {
 				out = append(out, name)
 			}
 		}

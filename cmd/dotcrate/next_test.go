@@ -191,7 +191,7 @@ func TestAnErrorInTheConfigIsTheNextStep(t *testing.T) {
 			t.Errorf("with %s, %s says\n%s", name, c.says, out)
 		}
 		if c.says == "check" { // else these fail themselves
-			mustSay(t, "history", mustDo(t, cfg, home, "history"), "✓ No changes recorded yet\n"+next)
+			mustSay(t, "history", mustDo(t, cfg, home, "history"), "Your config has no sources\n"+next)
 			mustSay(t, "import", mustDo(t, cfg, home, "import"), "✓ Nothing to import\n"+next)
 		}
 	}

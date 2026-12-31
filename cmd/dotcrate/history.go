@@ -28,6 +28,9 @@ func historyCommand(source string, verbose bool) command {
 		if err != nil {
 			return screen{}, err
 		}
+		if source == "" && len(s.Sources()) == 0 { // the history can still have changes of one that went
+			return screen{head: answer("", "Your config has no sources"), otherwise: []hint{borrowHint}}, nil
+		}
 		views, err := s.History(source)
 		if errors.As(err, new(app.NoSourceError)) {
 			return screen{}, failure{screen{head: answer(stopped, "Your config and its history have no source "+source), next: []hint{{"dotcrate history", "lists the changes to your sources"}}}, err}

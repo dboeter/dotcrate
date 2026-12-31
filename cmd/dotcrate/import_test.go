@@ -229,11 +229,26 @@ func TestImportOffersNoChoiceThatTheConfigRefuses(t *testing.T) {
 
 → dotcrate import   lists what can
 `)
-	// one that equals it is a choice
+	// one that equals it is the only choice
 	write(t, filepath.Join(cfg.RepoRoot, "skills", "tidy", "SKILL.md"), "---\nname: tidy\ndescription: Another one.\n---\n")
-	if out, err := importOutput(t, cfg, home, "skills/tidy"); err == nil || !strings.Contains(out, "--from codex") {
-		t.Errorf("with an equal one: %v\n%s", err, out)
+	if out, err = importOutput(t, cfg, home, "skills/tidy"); err == nil {
+		t.Error("an import chose between two different copies")
 	}
+	mustSay(t, "with an equal one", out, `✗ skills/tidy is not the same everywhere, pick one
+
+  claude
+  codex    SKILL.md differs, ref/form.md is missing here
+
+→ dotcrate import skills/tidy --from codex
+`)
+	// install.yml would give each of them another name
+	if err := os.Rename(filepath.Join(cfg.RepoRoot, "skills", "tidy"), filepath.Join(cfg.RepoRoot, "skills", "other")); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(cfg.RepoRoot, "skills", "other", "SKILL.md"), skillText("other"))
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills: all\noverrides:\n  own/tidy: neat\n")
+	mustSay(t, "with an override", outputOf(cfg, home, "import", "skills/tidy"), "✗ skills/tidy cannot be imported\n\n"+
+		"  install.yml renames own/tidy to neat, which would rename the import too; remove that override first\n\n→ dotcrate import   lists what can\n")
 }
 
 // A directory that is none has its name once.
@@ -241,6 +256,7 @@ func TestImportNamesWhatItCannotReadOnce(t *testing.T) {
 	cfg, home := importHome(t)
 	write(t, filepath.Join(home, ".codex", "skills"), "x")
 	mustHave(t, "the listing", mustDo(t, cfg, home, "import"), "\n  ! ~/.codex/skills   codex   not read, it is not a directory\n")
+	mustHave(t, "a preview of what is there", outputOf(cfg, home, "import", "skills/tidy", "--from", "codex"), "\n  ~/.codex/skills was not read, it is not a directory\n")
 }
 
 // A copy that DotCrate cannot compare is a choice too: the listing asks for

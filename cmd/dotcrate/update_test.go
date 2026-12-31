@@ -2,16 +2,17 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 
-	"github.com/dboeter/dotcrate/internal/components"
-	"github.com/dboeter/dotcrate/internal/fetch"
 	"github.com/dboeter/dotcrate/internal/history"
+	"github.com/dboeter/dotcrate/internal/manifest"
 	"github.com/dboeter/dotcrate/internal/plan"
+	"github.com/dboeter/dotcrate/internal/tui"
 	"github.com/dboeter/dotcrate/internal/vet/vettest"
 )
 
@@ -70,6 +71,8 @@ var commitID = regexp.MustCompile(`\b[0-9a-f]{7}\b`)
 
 func TestUpdateNamesASourceThatItRemoves(t *testing.T) {
 	cfg, home, _ := borrowed(t, "alpha", "beta")
+	write(t, filepath.Join(cfg.RepoRoot, "upstream", ".DS_Store"), "x") // no source
+	mustSay(t, "update with nothing to do", mustDo(t, cfg, home, "update"), "✓ All 2 sources are up to date\n")
 	sources := filepath.Join(cfg.RepoRoot, "sources.yml")
 	drop := func(name string) { // the last one
 		doc := read(t, sources)
@@ -101,6 +104,63 @@ func TestUpdateNamesASourceThatItRemoves(t *testing.T) {
 		mustSay(t, args+" without a source", outputOf(cfg, home, strings.Fields(args)...), head+"\n\n  ✗ sources.yml   names no source, but alpha is left; add it there again, or delete upstream/ and dotcrate.lock\n")
 	}
 	mustSay(t, "update without a source", mustDo(t, cfg, home, "update"), "✓ No sources to update yet\n→ dotcrate check   says what stops the install\n")
+	mustSay(t, "history without a source", mustDo(t, cfg, home, "history"), "Your config has no sources\n→ dotcrate check   says what stops the install\n")
+}
+
+// An add syncs every source, so it takes one out as well.
+func TestAddNamesASourceThatItRemoves(t *testing.T) {
+	const want = `, removed beta   main @ COMMIT
+
+  + skills/alpha-b   alpha
+
+  beta   no longer in sources.yml, was at COMMIT
+  - skills/beta-a
+
+→ dotcrate review
+`
+	drop := func(cfg plan.Config) {
+		sources := filepath.Join(cfg.RepoRoot, "sources.yml")
+		doc := read(t, sources)
+		at, _ := entry(t, doc, "beta")
+		write(t, sources, doc[:at])
+	}
+	cfg, home, from := borrowed(t, "alpha", "beta")
+	drop(cfg)
+	out := commitID.ReplaceAllString(mustDo(t, cfg, home, "add", from["alpha"].url, "--pick", "alpha-b"), "COMMIT")
+	if head := "✓ Added 1 component from "; !strings.HasPrefix(out, head) || !strings.HasSuffix(out, want) {
+		t.Errorf("add says\n%s", out)
+	}
+
+	cfg, home, from = borrowed(t, "alpha", "beta")
+	drop(cfg)
+	t.Cleanup(func() { runAdd = tui.RunAdd })
+	runAdd = func(f tui.Facade, _ tui.Options, url, ref, name string) error { // the picker
+		b, err := f.Browse(t.Context(), url, ref)
+		if err == nil {
+			_, err = f.Add(t.Context(), b, name, []string{"skills/alpha-b"})
+		}
+		return err
+	}
+	inv, err := route([]string{"add", from["alpha"].url, "-v"}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := inv.on(cfg, home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	whole := regexp.MustCompile(`\b[0-9a-f]{40}\b`)
+	mustSay(t, "add by the picker", whole.ReplaceAllString(seen(s), "COMMIT"), `✓ Added 1 component, removed beta
+
+  + skills/alpha-b   alpha
+      + upstream/alpha/skills/alpha-b/SKILL.md
+
+  beta   no longer in sources.yml, was at COMMIT
+  - skills/beta-a
+      - upstream/beta/skills/beta-a/SKILL.md
+
+→ dotcrate review
+`)
 }
 
 // One update can move a source and remove another. -v adds each file of both.
@@ -130,13 +190,18 @@ func TestUpdateNamesWhatMovesAndWhatGoes(t *testing.T) {
 // A long list is counted. The history names each component that moved, but it has
 // no entry for a source that went.
 func TestUpdateCountsWhatGoesWithASource(t *testing.T) {
-	var had []components.Component
+	cfg := plan.Config{RepoRoot: t.TempDir()}
+	const doc = "directories:\n  - path: upstream\n    contents:\n      - path: "
+	write(t, filepath.Join(cfg.RepoRoot, "sources.yml"), doc+"alpha\n")
+	write(t, manifest.LockPath(cfg.RepoRoot), doc+"beta\n        git: {sha: 0123456789}\n")
 	for i := range foldAbove + 1 {
-		had = append(had, components.Component{Type: components.Skill, Origin: "beta", Name: fmt.Sprintf("s%02d", i)})
+		name := fmt.Sprintf("s%02d", i)
+		write(t, filepath.Join(cfg.RepoRoot, "upstream", "beta", "skills", name, "SKILL.md"), skillText(name))
 	}
-	report := []fetch.Change{{Kind: fetch.ChangePin, Path: "upstream/beta", Old: "0123456789"}}
-	mustSay(t, "update", seen(updated("", []string{"alpha"}, had, &history.Recorder{}, report, false)), "✓ Removed beta\n\n  beta   no longer in sources.yml, was at 0123456\n  - 16 skills\n")
-	if out := seen(updated("", []string{"alpha"}, had, &history.Recorder{}, report, true)); strings.Count(out, "\n  - skills/s") != len(had) {
+	write(t, filepath.Join(cfg.RepoRoot, "upstream", "tmp", "x"), "x") // which never was a source
+	mustSay(t, "update", seen(updated("", []string{"alpha"}, undeclared(cfg, false), &history.Recorder{}, nil, false)),
+		"✓ Removed beta and tmp\n\n  beta   no longer in sources.yml, was at 0123456\n  - 16 skills\n\n  tmp    not in sources.yml\n")
+	if out := seen(updated("", []string{"alpha"}, undeclared(cfg, true), &history.Recorder{}, nil, true)); strings.Count(out, "\n  - skills/s") != foldAbove+1 {
 		t.Errorf("update -v says\n%s", out)
 	}
 }
@@ -167,15 +232,27 @@ func TestASourceThatIsNoRepositoryNeedsOneUpdate(t *testing.T) {
 	if got := read(t, lock); strings.Contains(got, "kit") || strings.Count(got, "path: ") != strings.Count(locked, "path: ") {
 		t.Errorf("the lock still has more than alpha:\n%s", got)
 	}
+
+	// on a second computer upstream/ has nothing of it
+	write(t, sources, doc+kit)
+	mustDo(t, cfg, home, "update")
+	if err := os.Rename(filepath.Join(cfg.RepoRoot, "upstream", "kit"), filepath.Join(t.TempDir(), "kit")); err != nil {
+		t.Fatal(err)
+	}
+	write(t, sources, doc)
+	mustSay(t, "update without its files", mustDo(t, cfg, home, "update"), "✓ Removed kit\n\n  kit   no longer in sources.yml\n\n→ dotcrate install\n")
 }
 
-// vendir takes "alpha/" for "alpha", and so does every command.
+// vendir takes "alpha/" for "alpha" and "./upstream/" for "upstream", and so does
+// every command.
 func TestASlashAfterThePathOfASource(t *testing.T) {
 	cfg, home, from := borrowed(t, "alpha")
 	sources := filepath.Join(cfg.RepoRoot, "sources.yml")
-	write(t, sources, strings.Replace(read(t, sources), "- path: alpha\n", "- path: alpha/\n", 1))
+	const dir, path = "- path: ./upstream/\n", "- path: alpha/\n"
+	write(t, sources, strings.NewReplacer("- path: upstream\n", dir, "- path: alpha\n", path).Replace(read(t, sources)))
 	mustSay(t, "status", mustDo(t, cfg, home, "status"), "✓ 1 component installed, nothing to do\n\n  claude   1 skill\n")
 	mustSay(t, "update", mustDo(t, cfg, home, "update"), "✓ Your source is up to date\n")
+	mustSay(t, "update alpha", mustDo(t, cfg, home, "update", "alpha"), "✓ alpha is up to date\n")
 	mustHave(t, "add alpha", mustDo(t, cfg, home, "add", "alpha"), "\n    skills/alpha-b   ", "\n→ dotcrate add alpha --pick alpha-b\n")
 	mustHave(t, "more of alpha", mustDo(t, cfg, home, "add", from["alpha"].url, "--pick", "alpha-b"), "✓ Added 1 component from ", "\n  + skills/alpha-b   alpha\n")
 	write(t, filepath.Join(from["alpha"].dir, "skills", "alpha-a", "SKILL.md"), skillText("alpha-a")+"More.\n")
@@ -184,7 +261,7 @@ func TestASlashAfterThePathOfASource(t *testing.T) {
 	if out := mustDo(t, cfg, home, "history"); !regexp.MustCompile(`alpha +[0-9a-f]{7} → [0-9a-f]{7}\n`).MatchString(out) {
 		t.Errorf("history lacks the commits of the update:\n%s", out)
 	}
-	if got := read(t, sources); !strings.Contains(got, "- path: alpha/\n") {
+	if got := read(t, sources); !strings.Contains(got, dir) || !strings.Contains(got, path) {
 		t.Errorf("sources.yml lost its own spelling:\n%s", got)
 	}
 }

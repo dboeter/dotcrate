@@ -391,7 +391,7 @@ func TestALongListNamesWhatListsAllOfIt(t *testing.T) {
 	if got := seen(screen{blocks: [][]text{changedComponents(comps, false)}}); got != "  + 16 skills\n  dotcrate history -v names each of them\n" {
 		t.Errorf("an update says\n%s", got)
 	}
-	mustSay(t, "an add", seen(addedScreen(finder{}, nil, b, lines, app.Report{}, false)), "✓ Added 16 components from acme/skills   main @ aaaaaaa\n\n  + acme   16 skills\n")
+	mustSay(t, "an add", seen(addedScreen(finder{}, nil, b, lines, app.Report{}, nil, false)), "✓ Added 16 components from acme/skills   main @ aaaaaaa\n\n  + acme   16 skills\n")
 }
 
 func TestUninstallSaysWhatWentAndWhatStays(t *testing.T) {

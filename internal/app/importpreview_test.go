@@ -239,7 +239,7 @@ func TestImportScenariosPreview(t *testing.T) {
 		{"linked-skill", Skills, "tidy-notes", "claude", "cannot be compared with it"},
 		{"shared-skills-directory", Skills, "draw-charts", "", "it is a link"},
 		{"shared-skills-directory", Skills, "gone", "", "it is a link"},
-		{"linked-agents-directory", Agents, "planner", "", "agents is a link and was not followed"},
+		{"linked-agents-directory", Agents, "planner", "", "agents was not read, it is a link and was not followed"},
 		{"same-name-other-content", Skills, "tidy-notes", "", "already has another version"},
 		{"translated-definition", Agents, "checker", "", "choose one with --from claude"},
 		{"translated-definition", Agents, "checker", "claude", ""},
