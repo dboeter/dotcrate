@@ -219,10 +219,16 @@ func TestImportOffersNoChoiceThatTheConfigRefuses(t *testing.T) {
 	cfg, home := importHome(t)
 	write(t, filepath.Join(home, ".codex", "skills", "tidy", "SKILL.md"), "---\nname: tidy\ndescription: Another one.\n---\n")
 	write(t, filepath.Join(cfg.RepoRoot, "skills", "tidy", "SKILL.md"), "---\nname: tidy\ndescription: The one of the config.\n---\n")
-	const want = "✗ skills/tidy cannot be imported\n\n  the config already has another version, ~/config/skills/tidy (compared with the copy of claude: SKILL.md differs, ref/form.md is missing here); an import never overwrites, so move one of them away first\n\n→ dotcrate import   lists what can\n"
-	if out, err := importOutput(t, cfg, home, "skills/tidy"); err == nil || out != want {
-		t.Errorf("without --from: %v\n%s", err, out)
+	out, err := importOutput(t, cfg, home, "skills/tidy")
+	if err == nil {
+		t.Error("an import went on over another version in the config")
 	}
+	mustSay(t, "the refusal", out, `✗ skills/tidy cannot be imported
+
+  the config already has another version, ~/config/skills/tidy (compared with the copy of claude: SKILL.md differs, ref/form.md is missing here); an import never overwrites, so move one of them away first
+
+→ dotcrate import   lists what can
+`)
 	// one that equals it is a choice
 	write(t, filepath.Join(cfg.RepoRoot, "skills", "tidy", "SKILL.md"), "---\nname: tidy\ndescription: Another one.\n---\n")
 	if out, err := importOutput(t, cfg, home, "skills/tidy"); err == nil || !strings.Contains(out, "--from codex") {
