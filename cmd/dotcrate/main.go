@@ -63,7 +63,7 @@ func main() {
 func dotcrate(args []string, interactive bool) int {
 	inv, err := route(args, interactive)
 	if err != nil {
-		_ = show(os.Stderr, explain(err))
+		_ = show(os.Stderr, explain("", err))
 		return 2
 	}
 	s, err := inv.start()
@@ -74,7 +74,7 @@ func dotcrate(args []string, interactive bool) int {
 		return 0
 	}
 	if !errors.Is(err, errReported) {
-		_ = show(os.Stderr, explain(err))
+		_ = show(os.Stderr, explain("", err))
 	}
 	return 1
 }
@@ -149,6 +149,9 @@ func (inv invocation) start() (screen, error) {
 // that the config needs now.
 func (inv invocation) on(cfg plan.Config, home string) (screen, error) {
 	s, err := inv.run(cfg, home)
+	if err != nil && !errors.Is(err, errReported) {
+		err = failure{explain(home, err), err}
+	}
 	if s.head != "" && s.next == nil && (err == nil || errors.Is(err, errReported)) {
 		if s.next = nextAfter(inv, cfg.RepoRoot, home); len(s.next) == 0 {
 			s.next = s.otherwise

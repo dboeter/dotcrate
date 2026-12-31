@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -172,26 +173,51 @@ func TestNextStepWhenOnlyAFetchIsMissing(t *testing.T) {
 // A verb that has nothing to say about an error in the config sends the user
 // to the one that does.
 func TestAnErrorInTheConfigIsTheNextStep(t *testing.T) {
-	for name, c := range map[string]struct {
-		yml   string
-		loads bool
-	}{
-		"a name that is not there": {"runtimes:\n  claude:\n    skills: [nope]\n", true},
-		"no YAML":                  {"runtimes: [\n", false},
+	for name, c := range map[string]struct{ yml, says string }{
+		"a name that is not there": {"runtimes:\n  claude:\n    skills: [nope]\n", "check"},
+		"no YAML":                  {"runtimes: [\n", "status"},
 	} {
 		home := t.TempDir()
 		cfg := plan.Config{RepoRoot: filepath.Join(home, "cfg")}
 		write(t, filepath.Join(cfg.RepoRoot, "install.yml"), c.yml)
-		const next = "→ dotcrate check   says what stops the install\n"
+		next := "→ dotcrate " + c.says + "   says what stops the install\n"
 		mustSay(t, "with "+name+", update", mustDo(t, cfg, home, "update"), "✓ No sources to update yet\n"+next)
-		out, err := do(cfg, home, "check")
-		if err == nil || strings.Contains(out, "→") {
-			t.Errorf("with %s, check = %v\n%s", name, err, out)
+		if out := outputOf(cfg, home, c.says); !strings.Contains(out, "✗ ") || strings.Contains(out, "→") {
+			t.Errorf("with %s, %s says\n%s", name, c.says, out)
 		}
-		if c.loads { // else these fail themselves
+		if c.says == "check" { // else these fail themselves
 			mustSay(t, "history", mustDo(t, cfg, home, "history"), "✓ No changes recorded yet\n"+next)
 			mustSay(t, "import", mustDo(t, cfg, home, "import"), "✓ Nothing to import\n"+next)
 		}
+	}
+}
+
+// When check names the error that keeps the config from loading, no other verb
+// has more to say about it.
+func TestCheckNamesAManifestThatIsNoYAML(t *testing.T) {
+	for _, name := range []string{"sources.yml", "dotcrate.lock"} {
+		cfg, home := vendoredRepo(t)
+		write(t, filepath.Join(cfg.RepoRoot, name), "directories: [\n")
+		out, err := do(cfg, home, "check")
+		if !errors.Is(err, errReported) || !strings.Contains(out, "\n  ✗ "+name+"   yaml: line 1: did not find expected node content\n") || strings.Contains(out, "→") {
+			t.Errorf("with a broken %s, check = %v\n%s", name, err, out)
+		}
+	}
+}
+
+// The checks are about the config, so they do not need what DotCrate keeps
+// about an install. Without that, status says what is wrong.
+func TestCheckGoesOnWithoutTheInstallState(t *testing.T) {
+	cfg, home := vendoredRepo(t)
+	write(t, filepath.Join(home, ".dotcrate", "state.json"), "{bad")
+	mustSay(t, "check", mustDo(t, cfg, home, "check"), "✓ No errors, 1 warning\n\n  ! skills/gamma   src-a   not approved yet\n\n→ dotcrate status   says what stops the install\n")
+	out, err := do(cfg, home, "status")
+	if err == nil || !strings.HasPrefix(out, "✗ state ~/.dotcrate/state.json: ") {
+		t.Errorf("status = %v\n%s", err, out)
+	}
+	write(t, filepath.Join(cfg.RepoRoot, "skills", "alpha", "SKILL.md"), "no front matter\n")
+	if _, err := do(cfg, home, "check"); !errors.Is(err, errReported) {
+		t.Errorf("check with an error = %v", err)
 	}
 }
 

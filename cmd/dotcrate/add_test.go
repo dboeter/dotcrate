@@ -297,8 +297,8 @@ func TestAddSaysWhyAComponentIsBroken(t *testing.T) {
 	// without the name it would become another source
 	mustHave(t, "the list for a name", seen(candidatesScreen(b, addArgs{name: "mine"})), "\n→ dotcrate add https://example.com/acme/skills --name mine --pick b\n")
 	mustHave(t, "the list for an unsafe name", seen(candidatesScreen(b, addArgs{ref: "v1", name: "a b"})), " --ref v1 --name <name> --pick b\n")
-	if _, err := pickPaths(b, addArgs{ref: "v1", name: "mine", picks: []string{"nope"}}); err == nil || seen(explain(err)) != "✗ acme/skills has no \"nope\"\n→ dotcrate add https://example.com/acme/skills --ref v1 --name mine   lists what it has\n" {
-		t.Errorf("a wrong pick = %v\n%s", err, seen(explain(err)))
+	if _, err := pickPaths(b, addArgs{ref: "v1", name: "mine", picks: []string{"nope"}}); err == nil || seen(explain("", err)) != "✗ acme/skills has no \"nope\"\n→ dotcrate add https://example.com/acme/skills --ref v1 --name mine   lists what it has\n" {
+		t.Errorf("a wrong pick = %v\n%s", err, seen(explain("", err)))
 	}
 	b.Source, b.Candidates = "acme", b.Candidates[1:]
 	b.Candidates[0].Vendored = "acme"
@@ -327,7 +327,7 @@ func TestAddOfARepositoryThatGitCannotRead(t *testing.T) {
 	}
 	// what git says about a repository that is private or not there
 	err := unreadable("https://github.com/acme/nope", "", errors.New("git ls-remote: exit status 128\n  | fatal: could not read Username for 'https://github.com': terminal prompts disabled"))
-	mustSay(t, "a private repository", seen(explain(err)), `✗ Cannot read acme/nope
+	mustSay(t, "a private repository", seen(explain("", err)), `✗ Cannot read acme/nope
 
   | fatal: could not read Username for 'https://github.com': terminal prompts disabled
 
@@ -458,7 +458,7 @@ func TestPickErrorsKeepANameOnOneLine(t *testing.T) {
 		if err == nil {
 			t.Fatalf("pick %s was accepted", pick)
 		}
-		if out := seen(explain(err)); !strings.Contains(out, `skills/x\nadded`) || strings.Contains(out, "\nadded") {
+		if out := seen(explain("", err)); !strings.Contains(out, `skills/x\nadded`) || strings.Contains(out, "\nadded") {
 			t.Errorf("pick %s:\n%s", pick, out)
 		}
 	}
@@ -472,5 +472,5 @@ func TestPickNamesEveryMissingCandidate(t *testing.T) {
 	if err == nil {
 		t.Fatal("two names that the repository does not have were accepted")
 	}
-	mustSay(t, "the refusal", seen(explain(err)), "✗ example.com/a has no \"skills/one\" or \"skills/two\"\n→ dotcrate add https://example.com/a.git   lists what it has\n")
+	mustSay(t, "the refusal", seen(explain("", err)), "✗ example.com/a has no \"skills/one\" or \"skills/two\"\n→ dotcrate add https://example.com/a.git   lists what it has\n")
 }

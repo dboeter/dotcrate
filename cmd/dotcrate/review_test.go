@@ -37,7 +37,7 @@ func reviewWith(s *app.Session, key, answers string, interactive bool) (string, 
 	end, err := reviewRun(s, key, strings.NewReader(answers), printer{w: &out}, interactive, false)
 	out.WriteString(seen(end))
 	if err != nil && !errors.Is(err, errReported) {
-		out.WriteString(seen(explain(err)))
+		out.WriteString(seen(explain("", err)))
 	}
 	return out.String(), err
 }

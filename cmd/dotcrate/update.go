@@ -80,7 +80,7 @@ func updateCommand(a updateArgs) command {
 		s := updated(a.source, len(slices.Compact(names)), rec, report, a.verbose)
 		s.add(warnings...)
 		if err != nil {
-			f := failure{explain(err), err}
+			f := failure{explain(home, err), err}
 			if errors.Is(err, fetch.ErrNoLock) {
 				f.says.next = []hint{{"dotcrate update", "pins every source"}}
 			}

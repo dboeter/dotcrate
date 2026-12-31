@@ -12,6 +12,7 @@ import (
 	"github.com/dboeter/dotcrate/internal/check"
 	"github.com/dboeter/dotcrate/internal/components"
 	"github.com/dboeter/dotcrate/internal/core"
+	"github.com/dboeter/dotcrate/internal/flock"
 	"github.com/dboeter/dotcrate/internal/plan"
 	"github.com/dboeter/dotcrate/internal/textfmt"
 	"github.com/dboeter/dotcrate/internal/vet"
@@ -121,7 +122,9 @@ func (f finder) item(v app.FindingView) item {
 		it.what = plain(inside(f.cfg.RepoRoot, f.home, v.Path))
 	default: // a file of the config, a source or a name
 		it.what, it.files = plain(v.Path), nil
-		if line, ok := strings.CutPrefix(why, v.Path+":"); ok {
+		if said, ok := strings.CutPrefix(why, v.Path+": "); ok {
+			why = said
+		} else if line, ok := strings.CutPrefix(why, v.Path+":"); ok {
 			why = "line " + line
 		}
 	}
@@ -189,7 +192,7 @@ func parseCheck(args []string, _ bool) (invocation, error) {
 // checkCommand is dotcrate check. It fails when it finds an error.
 func checkCommand(verbose bool) command {
 	return func(cfg plan.Config, home string) (screen, error) {
-		s, err := app.Load(cfg.RepoRoot, home)
+		found, loads, err := findings(cfg, home)
 		if err != nil {
 			return screen{}, err
 		}
@@ -197,12 +200,38 @@ func checkCommand(verbose bool) command {
 		if err != nil {
 			return screen{}, err
 		}
-		out := checkScreen(f, s.Findings(), verbose)
-		if slices.ContainsFunc(s.Findings(), func(v app.FindingView) bool { return v.Level == check.LevelError }) {
+		out := checkScreen(f, found, verbose)
+		if slices.ContainsFunc(found, func(v app.FindingView) bool { return v.Level == check.LevelError }) {
+			if !loads { // no other verb says more about it
+				out.next = []hint{}
+			}
 			return out, errReported
 		}
 		return out, nil
 	}
+}
+
+// findings runs the checks. They are about the config alone, so they go on when
+// the facade cannot load the config or the record of the last install. Only the
+// facade knows what no runtime selects.
+func findings(cfg plan.Config, home string) (vs []app.FindingView, loads bool, err error) {
+	s, err := app.Load(cfg.RepoRoot, home)
+	if err == nil {
+		return s.Findings(), true, nil
+	}
+	if errors.Is(err, flock.ErrHeld) {
+		return nil, false, err
+	}
+	release, err := flock.AcquireShared(core.RepoLockPath(home, cfg.RepoRoot))
+	if err != nil {
+		return nil, false, err
+	}
+	defer release()
+	found, err := check.Run(cfg, home)
+	for _, v := range found {
+		vs = append(vs, findingView(v))
+	}
+	return vs, false, err
 }
 
 // errReported fails a command whose screen says what is wrong already.

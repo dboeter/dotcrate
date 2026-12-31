@@ -169,7 +169,9 @@ that item is the verb just run, or is check after `check`, `install`, `add` or
 `status`, which name the errors. For drift that only the user can repair, it
 names `status`, unless `status` or `install` just said it. When a pinned source
 is not there yet, `install` comes before the errors about names, since only its
-fetch shows which of them are wrong. The
+fetch shows which of them are wrong. When the facade cannot load the config or
+the record of the last install, it names `status`, which fails with the reason.
+`check` is about the config alone and goes on without that record. The
 [guide](../guide.md#what-you-see) says what a script can rely on.
 
 Commits record state changes of the source of truth: a ref bump that

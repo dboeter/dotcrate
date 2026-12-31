@@ -65,7 +65,7 @@ func asTyped(t *testing.T, interactive bool, args ...string) (string, error) {
 	out := captureStdout(t, func() { s, err = inv.start() }) // what review shows on the way
 	out += seen(s)
 	if err != nil && !errors.Is(err, errReported) {
-		out += seen(explain(err))
+		out += seen(explain("", err))
 	}
 	return out, err
 }

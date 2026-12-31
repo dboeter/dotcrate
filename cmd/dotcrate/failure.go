@@ -27,16 +27,17 @@ func misuse(words string, next hint) error {
 
 // explain is the screen of an error. One that no command worded shows its
 // own text: the first line as the answer, the others below it.
-func explain(err error) screen {
+func explain(home string, err error) screen {
 	if f := (failure{}); errors.As(err, &f) {
 		return f.says
 	}
+	words := shortened(home, textfmt.EscapeError(err))
 	if e := (*fetch.SyncError)(nil); errors.As(err, &e) {
 		s := screen{head: answer(stopped, "The download failed")}
-		s.add(errorLines(textfmt.EscapeError(err))...)
+		s.add(errorLines(words)...)
 		return s
 	}
-	first, rest, _ := strings.Cut(textfmt.EscapeError(err), "\n")
+	first, rest, _ := strings.Cut(words, "\n")
 	s := screen{head: answer(stopped, first)}
 	if rest != "" {
 		s.add(errorLines(rest)...)
@@ -75,7 +76,7 @@ func noConfig(err error, home, userConfig string) error {
 		at := tilde(home, filepath.Join(userConfig, configdir.Name))
 		return failure{screen{head: answer(stopped, "No config in this folder or in "+at), next: next}, err}
 	}
-	s := explain(err)
+	s := explain(home, err)
 	s.next = next
 	return failure{s, err}
 }

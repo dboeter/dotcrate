@@ -20,8 +20,8 @@ func nextAfter(inv invocation, repo, home string) []hint {
 	switch {
 	case errors.Is(err, flock.ErrHeld): // by a command that runs now
 		return nil
-	case err != nil:
-		return []hint{{"dotcrate check", whatStops}}
+	case err != nil: // the config or the record of the last install: status needs both
+		return []hint{{"dotcrate status", whatStops}}
 	}
 	needs := s.Needs()
 	if installsNothing(s) { // it only lacks DotCrate's own list of the skills

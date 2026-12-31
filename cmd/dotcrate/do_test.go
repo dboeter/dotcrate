@@ -16,7 +16,7 @@ import (
 func do(cfg plan.Config, home string, args ...string) (string, error) {
 	inv, err := route(args, false)
 	if err != nil {
-		return seen(explain(err)), err
+		return seen(explain("", err)), err
 	}
 	if inv.run == nil {
 		return seen(inv.says), nil
@@ -24,7 +24,7 @@ func do(cfg plan.Config, home string, args ...string) (string, error) {
 	s, err := inv.on(cfg, home)
 	out := seen(s)
 	if err != nil && !errors.Is(err, errReported) {
-		out += seen(explain(err))
+		out += seen(explain("", err))
 	}
 	return out, err
 }

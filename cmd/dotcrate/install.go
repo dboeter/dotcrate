@@ -151,7 +151,7 @@ func installCommand(verbose bool) command {
 			err = failure{r.screen("Nothing installed, ", verbose), err}
 		}
 		if err != nil && s.head == "" && len(s.blocks) > 0 { // it fetched before that
-			f := failure{explain(err), err}
+			f := failure{explain(home, err), err}
 			f.says.blocks = slices.Concat(f.says.blocks, s.blocks)
 			return screen{}, f
 		}
