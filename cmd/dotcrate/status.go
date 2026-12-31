@@ -97,7 +97,7 @@ func attentionItems(f finder, v app.ConfigView, waits []string) []item {
 			unapproved = append(unapproved, item{kind: string(c.Type), name: c.Installed, what: component(string(c.Type), c.Installed), where: c.Source, mark: attention, why: dim(notApproved)})
 		}
 	}
-	rest, own := drift(f.home, v.Status, first, len(waits) > 0)
+	rest, own := drift(f.home, v.Status, first, stillToCome(f.cfg))
 	out := slices.Concat(f.errors(found), awaited(f.cfg.RepoRoot, waits, found), unapproved, rest)
 	if len(out) == 0 {
 		return own
@@ -108,8 +108,8 @@ func attentionItems(f finder, v app.ConfigView, waits []string) []item {
 // drift lists what is installed and differs from the plan, and apart
 // from that DotCrate's own list of the skills, which follows from them.
 // first holds the components with an error or without an approval: what
-// they lack comes after that. fetches: install fetches a source first.
-func drift(home string, verdicts []app.VerdictView, first map[string]bool, fetches bool) (out, own []item) {
+// they lack comes after that.
+func drift(home string, verdicts []app.VerdictView, first map[string]bool, still coming) (out, own []item) {
 	var stops []obstacle
 	var settings []item
 	var order []place
@@ -120,14 +120,12 @@ func drift(home string, verdicts []app.VerdictView, first map[string]bool, fetch
 			stops = append(stops, obstacle{at: it, path: v.Destination, reason: cmp.Or(v.Reason, v.Destination+": cannot be read"), link: v.Link})
 			continue
 		}
-		file, known := beforeFetch(fetches, it, verdictFile(home, v, it))
+		file, known := still.before(it, verdictFile(home, v, it))
 		if !known {
 			continue
 		}
 		if v.Key != "" {
-			if key, any := (fates{file}).row(home, it, driftWords); any {
-				settings = append(settings, key)
-			}
+			settings = withKey(settings, home, v, it, file)
 			continue
 		}
 		k := placeOf(it)
@@ -161,6 +159,19 @@ func drift(home string, verdicts []app.VerdictView, first map[string]bool, fetch
 		}
 	}
 	return append(blocked(home, stops), out...), own
+}
+
+// withKey adds a line about f, a key of a settings file, when it needs one. All
+// keys of a file that nobody can read have one line.
+func withKey(rows []item, home string, v app.VerdictView, at item, f file) []item {
+	it, any := fates{f}.row(home, at, driftWords)
+	if v.Action == core.ActionRelease && v.Reason != "" {
+		it = givenUp(home, at, v.Destination, v.Reason)
+	}
+	if !any || slices.ContainsFunc(rows, func(r item) bool { return r.name == it.name }) {
+		return rows
+	}
+	return append(rows, it)
 }
 
 const ownList = "DotCrate's own list of your skills"

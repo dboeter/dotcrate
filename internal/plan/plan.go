@@ -60,11 +60,14 @@ func (c Config) Before(sources []string) (Config, error) {
 	if err != nil {
 		return c, err
 	}
-	known := manifest.Install{Overrides: maps.Clone(inst.Overrides), Runtimes: map[string]manifest.Runtime{}, Presets: inst.Presets}
-	maps.DeleteFunc(known.Overrides, func(key, name string) bool {
-		origin, shipped, _ := strings.Cut(key, "/")
-		return slices.Contains(sources, origin) && name != shipped && components.CheckInstalledName(name) == nil // the others are wrong for any component
-	})
+	known := manifest.Install{Overrides: map[string]string{}, Runtimes: map[string]manifest.Runtime{}, Presets: inst.Presets, Awaits: map[string]string{}}
+	for key, name := range inst.Overrides {
+		if origin, _, _ := strings.Cut(key, "/"); slices.Contains(sources, origin) {
+			known.Awaits[key] = name
+		} else {
+			known.Overrides[key] = name
+		}
+	}
 	resolved, err := components.Resolve(here, known.Overrides)
 	if err != nil { // the checks say why, and the shipped names are left
 		if resolved, err = components.Resolve(here, nil); err != nil {
@@ -83,7 +86,8 @@ func (c Config) Before(sources []string) (Config, error) {
 	return c, nil
 }
 
-// knownOf is l with only the names that a component of type t in here has.
+// knownOf is l with only the names that a component of type t in here has, and
+// with what it can select of the others.
 func knownOf(l manifest.IncludeList, t components.Type, here []components.Component) manifest.IncludeList {
 	names := map[string]bool{}
 	for _, c := range here {
@@ -91,12 +95,17 @@ func knownOf(l manifest.IncludeList, t components.Type, here []components.Compon
 			names[c.Installed] = true
 		}
 	}
+	l.Awaits, l.AwaitsAll = nil, l.All
+	if l.All {
+		others := slices.DeleteFunc(slices.Sorted(maps.Keys(names)), func(n string) bool { return slices.Contains(l.Exclude, n) })
+		l.Awaits = slices.Concat(l.Exclude, others)
+	}
 	keep := func(list []string) []string {
 		var out []string
 		for _, n := range list {
 			if names[n] || strings.HasPrefix(n, "preset:") { // which is no name
 				out = append(out, n)
-			} else {
+			} else if !l.All {
 				l.Awaits = append(l.Awaits, n)
 			}
 		}

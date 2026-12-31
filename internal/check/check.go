@@ -201,6 +201,7 @@ func Config(cfg plan.Config, home string) ([]Finding, error) {
 	}
 	findings := collision(discovered, inst.Overrides)
 	findings = append(findings, noOpOverrides(inst.Overrides)...)
+	findings = append(findings, awaitedOverrides(inst.Awaits)...)
 	findings = append(findings, lockCoherence(cfg)...)
 	findings = append(findings, planValidation(cfg, home)...)
 	findings = append(findings, vetted(cfg)...)
@@ -478,6 +479,18 @@ func noOpOverrides(overrides map[string]string) []Finding {
 		if name := key[strings.LastIndex(key, "/")+1:]; overrides[key] == name {
 			out = append(out, errorf(GateOverride, "install.yml",
 				"override %s renames to its shipped name %q; delete it", key, name))
+		}
+	}
+	return out
+}
+
+// awaitedOverrides finds what is wrong with an override whatever its component
+// is, for the overrides of a source that is not fetched yet.
+func awaitedOverrides(overrides map[string]string) []Finding {
+	out := noOpOverrides(overrides)
+	for _, key := range slices.Sorted(maps.Keys(overrides)) {
+		if err := components.CheckOverride(key, overrides[key]); err != nil {
+			out = append(out, errorf(GateCollision, "install.yml", "%v", err)) // as when it is there
 		}
 	}
 	return out

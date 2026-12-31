@@ -14,21 +14,30 @@ import (
 
 // A source install would fetch first can hold a component install.yml
 // names: the dry run says the plan waits on that fetch, not that install
-// would refuse the config.
+// would refuse the config. It fails, since the plan of -v is not all of it.
 func TestDryRunNamesAFetchThePlanWaitsOn(t *testing.T) {
 	cfg, home := vendoredRepo(t)
 	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills: [alpha, gamma]\n")
 	if err := os.RemoveAll(filepath.Join(cfg.RepoRoot, "upstream", "src-a")); err != nil {
 		t.Fatal(err)
 	}
-	mustSay(t, "the dry run", mustDo(t, cfg, home, "install", "--dry-run"), `1 component would change
+	const known = `1 component would change
 
   + skills/alpha   claude
 
   ! Install fetches src-a first, which can change more than this shows
 
 → dotcrate install
-`)
+`
+	out, err := do(cfg, home, "install", "--dry-run")
+	mustSay(t, "the dry run", out, known)
+	verbose, verr := do(cfg, home, "install", "--dry-run", "-v")
+	if lines, _, _ := strings.Cut(verbose, "\n\n"); strings.Count(lines, "\t# ") != 1 || !strings.HasSuffix(lines, "\t# own/alpha, selected by list") {
+		t.Errorf("the plan is\n%s", verbose)
+	}
+	if !errors.Is(err, errReported) || !errors.Is(verr, errReported) {
+		t.Errorf("the dry run = %v, with -v %v", err, verr)
+	}
 }
 
 // settingsConfig is a config whose claude runtime owns keys of
@@ -447,7 +456,7 @@ func TestDryRunClaimsNothingAheadOfAFetch(t *testing.T) {
 	if err := os.RemoveAll(source); err != nil {
 		t.Fatal(err)
 	}
-	mustSay(t, "ahead of a fetch, the dry run", mustDo(t, cfg, home, "install", "--dry-run"), `Install would fetch src-a first, only then it is clear what changes
+	mustSay(t, "ahead of a fetch, the dry run", outputOf(cfg, home, "install", "--dry-run"), `Install would fetch src-a first, only then it is clear what changes
 → dotcrate install
 `)
 }

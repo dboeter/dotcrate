@@ -146,7 +146,7 @@ func planTypes(cfg plan.Config, owner string, d destinations) ([]plan.Record, er
 	var records []plan.Record
 	for _, t := range components.Types {
 		list := includeList(rt, t)
-		if !list.Selected() && len(list.Awaits) == 0 {
+		if !list.Selected() && !list.AwaitsAny() {
 			continue
 		}
 		root, ok := d.roots[t]

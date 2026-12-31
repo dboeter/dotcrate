@@ -10,6 +10,8 @@ import (
 	"github.com/dboeter/dotcrate/internal/core"
 	"github.com/dboeter/dotcrate/internal/fetch"
 	"github.com/dboeter/dotcrate/internal/flock"
+	"github.com/dboeter/dotcrate/internal/manifest"
+	"github.com/dboeter/dotcrate/internal/plan"
 )
 
 // Before a source is fetched, nobody knows what it brings. So a command names
@@ -85,16 +87,39 @@ func awaited(repo string, sources []string, found []app.FindingView) []item {
 	return out
 }
 
-// beforeFetch is f, a file or a key of it, as far as it is known what install
-// does with it. When install fetches first, that is false for what only the
-// fetch decides: a component that the config seems to have dropped, since all
-// that a source brought looks like that without it, and a key that registers
-// hooks, since those of a source can be in it too. That somebody changed it
-// there is known.
-func beforeFetch(fetches bool, it item, f file) (file, bool) {
-	dropped := slices.Contains([]fate{fateDropped, fateGone, fateKept, fateOther, fateReplaced}, f.fate) &&
-		slices.Contains([]string{kindSkill, kindAgent, kindHook}, it.kind)
-	if !fetches || f.fate == fateFine || it.removed || !dropped && !it.registers {
+// coming is what a fetch can still bring each runtime, by its lists in
+// install.yml. It is empty when install fetches nothing first.
+type coming map[string]manifest.Runtime
+
+func stillToCome(cfg plan.Config) coming {
+	inst, err := cfg.LoadInstall()
+	if err != nil || len(cfg.Without) == 0 {
+		return nil
+	}
+	return inst.Runtimes
+}
+
+// has reports whether it can be a component that the fetch brings.
+func (c coming) has(it item) bool {
+	l, _ := c[it.where].List(it.kind)
+	return l.Awaited(it.name)
+}
+
+// hooks reports whether the fetch can bring runtime a hook.
+func (c coming) hooks(runtime string) bool {
+	l, _ := c[runtime].List(kindHook)
+	return l.AwaitsAny()
+}
+
+// before is f, a file or a key of it, as far as it is known what install does
+// with it. That is false for what only the fetch decides: a component that can
+// come, since all that a source brought looks dropped without it, and a key that
+// registers hooks, since one that comes can be in it too. That somebody changed
+// it there is known.
+func (c coming) before(it item, f file) (file, bool) {
+	dropped := slices.Contains([]fate{fateDropped, fateGone, fateKept, fateOther, fateReplaced}, f.fate)
+	waits := dropped && c.has(it) || it.registers && !it.removed && c.hooks(it.where)
+	if !waits || f.fate == fateFine {
 		return f, true
 	}
 	open := file{path: f.path, name: f.name, fate: fateOpen}

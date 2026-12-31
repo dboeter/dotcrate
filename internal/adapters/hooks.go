@@ -13,7 +13,6 @@ import (
 	"unicode"
 
 	"github.com/dboeter/dotcrate/internal/components"
-	"github.com/dboeter/dotcrate/internal/manifest"
 	"github.com/dboeter/dotcrate/internal/plan"
 )
 
@@ -121,14 +120,6 @@ func (h hookComponent) requirementsMet(selected map[string]hookComponent, awaite
 	return nil
 }
 
-// awaited reports whether list selects the hook lib and no component has that
-// name, but a source can that cfg is without. A name that list leaves out waits
-// in Awaits too.
-func awaited(cfg plan.Config, list manifest.IncludeList, resolved []components.Component, lib string) bool {
-	known := slices.ContainsFunc(resolved, func(c components.Component) bool { return c.Type == components.Hook && c.Name == lib })
-	return len(cfg.Without) > 0 && !known && slices.Contains(list.Awaits, lib) != list.All
-}
-
 // HookEvents names the events for which the hook with its HOOK.md at path is
 // installed, as far as that file says so.
 func HookEvents(home, path string) []string {
@@ -198,7 +189,7 @@ func hookFragment(cfg plan.Config, f hookFormat, hooksDir string) ([]byte, error
 	groups := map[string]any{}
 	for _, name := range slices.Sorted(maps.Keys(byName)) {
 		h := byName[name]
-		if err := h.requirementsMet(byName, func(lib string) bool { return awaited(cfg, list, resolved, lib) }, f.runtime); err != nil {
+		if err := h.requirementsMet(byName, list.Awaited, f.runtime); err != nil {
 			return nil, err
 		}
 		if h.library() {

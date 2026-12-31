@@ -147,6 +147,86 @@ func TestAWaitingSourceHidesNothingElse(t *testing.T) {
 				"uninstall": "✗ Nothing removed, src-a must be fetched first\n" + next,
 			},
 		},
+		// no fetch brings back what install.yml does not ask for any more
+		"a runtime is taken out": {
+			before: func(t *testing.T, c config) {
+				selects(t, c, "    skills: all\n    hooks: all\n  codex:\n    skills: all\n")
+			},
+			after: func(t *testing.T, c config) { selects(t, c, "    skills: all\n    hooks: all\n") },
+			want: map[string]string{
+				"status":            "! 2 components and 1 source need attention\n\n  ! src-a                  " + away + "  - skills/alpha   codex   no longer selected\n  - skills/gamma   codex   no longer selected\n\n" + next,
+				"install --dry-run": "2 components would change\n\n  - skills/alpha   codex\n  - skills/gamma   codex\n" + more + "\n→ dotcrate install\n",
+			},
+		},
+		"the hooks are taken out": {
+			after: func(t *testing.T, c config) { selects(t, c, "    skills: all\n") },
+			want: map[string]string{
+				"status":            "! 1 component and 1 source need attention\n\n  ! src-a              " + away + "  - hooks/g   claude   no longer selected\n\n" + next,
+				"install --dry-run": "1 component would change\n\n  - hooks/g   claude\n" + more + "\n→ dotcrate install\n",
+			},
+		},
+		"an own skill is taken out of a list": {
+			before: func(t *testing.T, c config) { selects(t, c, "    skills: [alpha, gamma]\n") },
+			after:  func(t *testing.T, c config) { selects(t, c, "    skills: [gamma]\n") },
+			want: map[string]string{
+				"status":            "! 1 component and 1 source need attention\n\n  ! src-a                   " + away + "  - skills/alpha   claude   no longer selected\n\n" + next,
+				"install --dry-run": "1 component would change\n\n  - skills/alpha   claude\n" + more + "\n→ dotcrate install\n",
+			},
+		},
+		"a borrowed skill is left out": {
+			after: func(t *testing.T, c config) {
+				selects(t, c, "    skills: {all: true, exclude: [gamma]}\n    hooks: all\n")
+			},
+			want: map[string]string{
+				"status": "! 1 component and 1 source need attention\n\n  ! src-a                   " + away + "  - skills/gamma   claude   no longer selected\n\n" + next,
+			},
+		},
+		"an own skill loses a file": {
+			before: func(t *testing.T, c config) {
+				write(t, filepath.Join(c.RepoRoot, "skills", "alpha", "ref.md"), "more\n")
+			},
+			after: func(t *testing.T, c config) {
+				at := filepath.Join(c.RepoRoot, "skills", "alpha", "ref.md")
+				if err := os.Rename(at, filepath.Join(c.home, "ref.md")); err != nil {
+					t.Fatal(err)
+				}
+			},
+			want: map[string]string{
+				"status":            "! 1 component and 1 source need attention\n\n  ! src-a                   " + away + "  ~ skills/alpha   claude   out of date\n\n" + next,
+				"install --dry-run": "1 component would change\n\n  ~ skills/alpha   claude\n" + more + "\n→ dotcrate install\n",
+			},
+		},
+		// a settings file that nobody can read stops an install only when
+		// something can still have a key for it
+		"the settings of a runtime that is taken out": {
+			before: func(t *testing.T, c config) {
+				write(t, filepath.Join(c.RepoRoot, "hooks", "g", "HOOK.md"), strings.Replace(claudeStop, "claude:", strings.TrimSuffix(strings.SplitN(codexStop, "\n", 3)[2], "---\n")+"claude:", 1))
+				selects(t, c, "    skills: all\n    hooks: all\n  codex:\n    hooks: all\n")
+			},
+			after: func(t *testing.T, c config) {
+				write(t, filepath.Join(c.home, ".codex", "hooks.json"), "{\n")
+				selects(t, c, "    skills: all\n    hooks: all\n")
+			},
+			want: map[string]string{
+				"status": "! 1 component, 1 settings file and 1 source need attention\n\n  ! src-a                " + away + "  - hooks/g      codex   no longer selected\n" +
+					"  ! hooks.json   codex   stays as it is, no longer managed: not one valid JSON object\n\n" + next,
+				"install --dry-run": "1 component would change\n\n  - hooks/g      codex\n  ! hooks.json   codex   stays as it is, no longer managed: not one valid JSON object\n" + more + "\n→ dotcrate install\n",
+			},
+		},
+		"the settings that a borrowed hook can need": {
+			before: func(t *testing.T, c config) {
+				hooks := filepath.Join(c.RepoRoot, "upstream", "src-a", "hooks")
+				if err := os.Rename(filepath.Join(c.RepoRoot, "hooks"), hooks); err != nil {
+					t.Fatal(err)
+				}
+				vettest.Approve(c.RepoRoot)
+			},
+			after: func(t *testing.T, c config) { write(t, installed(c, "settings.json"), "{\n") },
+			want: map[string]string{
+				"status":            "! 1 settings file and 1 source need attention\n\n  ! src-a                    " + away + "  ✗ settings.json   claude   not one valid JSON object\n",
+				"install --dry-run": "✗ Install would stop, something is in the way\n\n  ✗ settings.json   claude   not one valid JSON object\n" + more,
+			},
+		},
 	} {
 		for args, want := range c.want {
 			t.Run(name+"/"+args, func(t *testing.T) {
@@ -214,6 +294,26 @@ func TestWhatNoFetchSolvesComesBeforeTheFetch(t *testing.T) {
 			yml: all + "overrides:\n  src-a/gamma: \"a b\"\n",
 			want: map[string]string{
 				"install --dry-run": "✗ Install would stop, 1 error to fix first\n\n  ✗ install.yml   override src-a/gamma: installed name \"a b\" is not a plain name (letters, digits, \".\", \"_\", \"-\"; starting with a letter, digit or \"_\")\n" + more,
+			},
+		},
+		"an override of nothing to its own name": {
+			yml: all + "overrides:\n  own/nope: nope\n",
+			want: map[string]string{
+				"uninstall": "✗ Nothing removed, 1 error to fix first\n\n  ✗ install.yml   override key \"own/nope\" matches no discovered component (want origin/name)\n",
+				"review":    "✗ Nothing reviewed, 1 error to fix first\n\n  ✗ install.yml   override key \"own/nope\" matches no discovered component (want origin/name)\n",
+			},
+		},
+		"a name twice": {
+			yml: strings.Replace(names, "gamma", "gamma, gamma", 1),
+			want: map[string]string{
+				"status":            "! 1 error and 1 source need attention\n\n  ✗ install.yml   claude   skills: include list names skill \"gamma\" twice\n  ! src-a                  not fetched yet\n",
+				"install --dry-run": "✗ Install would stop, 1 error to fix first\n\n  ✗ install.yml   claude   skills: include list names skill \"gamma\" twice\n" + more,
+			},
+		},
+		"a name left out twice": {
+			yml: "runtimes:\n  claude:\n    skills: {all: true, exclude: [gamma, gamma]}\n",
+			want: map[string]string{
+				"install --dry-run": "✗ Install would stop, 1 error to fix first\n\n  ✗ install.yml   claude   skills: exclude repeats \"gamma\"\n" + more,
 			},
 		},
 		"an own skill with an error": {

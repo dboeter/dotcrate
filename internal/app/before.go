@@ -5,7 +5,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/dboeter/dotcrate/internal/adapters"
 	"github.com/dboeter/dotcrate/internal/check"
+	"github.com/dboeter/dotcrate/internal/components"
 	"github.com/dboeter/dotcrate/internal/core"
 	"github.com/dboeter/dotcrate/internal/flock"
 )
@@ -41,24 +43,26 @@ func (s *Session) Before(sources []string) (ConfigView, error) {
 		})
 		return known.recompute()
 	})
-	known.verdicts = refusedAgain(known.verdicts)
+	known.refuseAgain()
 	return known.view(nil), err
 }
 
-// refusedAgain makes one INVALID verdict of the STALE keys in a settings file
+// refuseAgain makes one INVALID verdict of the STALE keys in a settings file
 // that nobody can read. Install gives such a file up when no component has a key
-// for it, but the sources that are to come had those keys.
-func refusedAgain(vs []core.Verdict) []core.Verdict {
+// for it, but a hook that is to come can have one.
+func (s *Session) refuseAgain() {
 	var out []core.Verdict
-	for _, v := range vs {
-		if v.Code == core.StatusStale && v.Key != "" && v.Reason != "" {
+	for _, v := range s.verdicts {
+		at, _ := adapters.PlaceOf(s.home, v.Destination)
+		hooks, _ := s.draft.Runtimes[at.Runtime].List(components.Hook.Dir())
+		if v.Code == core.StatusStale && v.Key != "" && v.Reason != "" && hooks.AwaitsAny() {
 			v = core.Verdict{Code: core.StatusInvalid, Destination: v.Destination, Reason: v.Reason}
 		}
 		if !slices.Contains(out, v) {
 			out = append(out, v)
 		}
 	}
-	return out
+	s.verdicts = out
 }
 
 func (s *Session) view(dirty []string) ConfigView {

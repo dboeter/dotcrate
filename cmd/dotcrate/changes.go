@@ -86,9 +86,9 @@ const goneAlready = "already gone"
 // changes words a forecast for people: by component, settings key and file
 // of a runtime. ran words it for an install that has run.
 type changes struct {
-	home    string
-	ran     bool
-	fetches bool // a source first, so f leaves that out (plan.Config.Before)
+	home   string
+	ran    bool
+	coming coming // what the forecast leaves out, since it is not fetched yet
 }
 
 // sum says in one line what an install does: what it writes, or when that is
@@ -158,7 +158,7 @@ func (w changes) items(f forecast) []item {
 	groups, at := map[place]fates{}, map[place]item{}
 	for _, c := range f.files {
 		switch {
-		case c.Action == core.ActionRefuse, w.fetches && c.Merge && c.Action == core.ActionRelease: // nobody can read it
+		case c.Action == core.ActionRefuse, c.Merge && c.Action == core.ActionRelease && w.coming.hooks(w.thing(c).where): // nobody can read it
 			stops = append(stops, w.obstacle(c))
 		case c.Merge:
 			settings = append(settings, w.settings(c, f.keys[c.Destination], f.own)...)
@@ -169,7 +169,7 @@ func (w changes) items(f forecast) []item {
 			}
 		default:
 			it := w.thing(c)
-			file, known := beforeFetch(w.fetches, it, w.file(c, it))
+			file, known := w.coming.before(it, w.file(c, it))
 			if !known {
 				continue
 			}
@@ -310,10 +310,7 @@ func (s *screen) noteTakenOver(items []item, verbose bool) {
 func (w changes) settings(c core.Change, keys []core.KeyChange, own map[string]bool) []item {
 	at := w.thing(c)
 	if c.Action == core.ActionRelease {
-		at.kind = kindSettings
-		f := file{path: c.Destination, fate: fateKept, says: "stays as it is, no longer managed: " + shortened(w.home, reasonAlone(c.Reason, c.Destination))}
-		it, _ := fates{f}.row(w.home, at, w.say)
-		return []item{it}
+		return []item{givenUp(w.home, at, c.Destination, c.Reason)}
 	}
 	at.kind = kindSetting
 	hidden := map[string]bool{}
@@ -329,7 +326,7 @@ func (w changes) settings(c core.Change, keys []core.KeyChange, own map[string]b
 			f.fate = fateEdited
 		}
 		at.registers, at.removed = registersHooks(w.home, c.Destination, k.Key) && !own[at.name], k.Removed
-		f, known := beforeFetch(w.fetches, at, f)
+		f, known := w.coming.before(at, f)
 		hidden[at.name] = !known
 		it, _ := fates{f}.row(w.home, at, w.say)
 		if !it.registers { // the HOOK.md has the values
@@ -355,6 +352,15 @@ func (w changes) settings(c core.Change, keys []core.KeyChange, own map[string]b
 		out[at].files = append(out[at].files, p.files...)
 	}
 	return slices.DeleteFunc(out, func(it item) bool { return hidden[it.name] })
+}
+
+// givenUp is the line about the settings file at path that nobody can read, when
+// no component has a key for it any more.
+func givenUp(home string, at item, path, reason string) item {
+	at.kind, at.name, at.detail = kindSettings, path, ""
+	f := file{path: path, fate: fateKept, says: "stays as it is, no longer managed: " + shortened(home, reasonAlone(reason, path))}
+	it, _ := fates{f}.row(home, at, func(fate) string { return "" })
+	return it
 }
 
 var keyFates = map[string]fate{

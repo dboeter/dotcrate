@@ -405,6 +405,30 @@ func TestNoOpOverrideFailsRealRenamePasses(t *testing.T) {
 	}
 }
 
+// An override can be wrong whatever its component is. That is known before the
+// source with that component is fetched.
+func TestAnOverrideThatWaitsIsCheckedToo(t *testing.T) {
+	cfg, home := cleanFixture(t)
+	for name, want := range map[string]string{
+		"beta": `override src-a/beta renames to its shipped name "beta"; delete it`,
+		"a b":  `override src-a/beta: installed name "a b" is not a plain name`,
+		"new":  "",
+	} {
+		write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills: all\noverrides:\n  src-a/beta: \""+name+"\"\n")
+		known, err := cfg.Before([]string{"src-a"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		found, err := Config(known, home)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want == "" && len(found) > 0 || want != "" && (len(found) != 1 || !strings.HasPrefix(found[0].Message, want) || found[0].Path != "install.yml") {
+			t.Errorf("%q: %v, want %q", name, found, want)
+		}
+	}
+}
+
 // matrix: block
 func TestInvalidPlanFailsPlanGate(t *testing.T) {
 	cfg, _ := cleanFixture(t)

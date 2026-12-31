@@ -63,4 +63,10 @@ func TestStatusRuntimesBeforeTheFirstFetch(t *testing.T) {
 	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills: [gamma]\n")
 	mustSay(t, "with a name", outputOf(cfg, home, "status", "--runtimes"),
 		"✗ Nothing checked, src-a must be fetched first\n→ dotcrate install   fetches src-a first\n")
+
+	// a renamed skill cannot be written without front matter, which no fetch solves
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills: all\noverrides:\n  own/alpha: neat\n")
+	write(t, filepath.Join(cfg.RepoRoot, "skills", "alpha", "SKILL.md"), "no front matter\n")
+	const broken = "✗ Nothing checked, 1 error to fix first\n\n  ✗ skills/neat   SKILL.md   frontmatter: missing opening delimiter\n"
+	mustSay(t, "status --runtimes with a broken skill and a source to fetch", outputOf(cfg, home, "status", "--runtimes"), broken)
 }

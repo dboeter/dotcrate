@@ -28,10 +28,19 @@ type IncludeList struct {
 	Names   []string
 	Exclude []string
 	Preset  string
-	// Awaits are the names that plan.Config.Before took out of Names or Exclude.
-	// install.yml never sets it.
-	Awaits []string
+	// Awaits are the names that a source can have which is still to be fetched, or
+	// with AwaitsAll the only names that do not wait for it: the list leaves them
+	// out, or a component that is here has them. Only plan.Config.Before sets them.
+	Awaits    []string
+	AwaitsAll bool
 }
+
+// Awaited reports whether the list selects a component name of a source that is
+// still to be fetched.
+func (l IncludeList) Awaited(name string) bool { return l.AwaitsAll != slices.Contains(l.Awaits, name) }
+
+// AwaitsAny reports whether the list can select anything of such a source.
+func (l IncludeList) AwaitsAny() bool { return l.AwaitsAll || len(l.Awaits) > 0 }
 
 // Selected reports whether the list asks for the type at all: an empty
 // literal list or an absent key does not.
@@ -189,6 +198,9 @@ type Install struct {
 	Runtimes  map[string]Runtime `yaml:"runtimes"`
 	Overrides map[string]string  `yaml:"overrides"`
 	Presets   Presets            `yaml:"presets"`
+	// Awaits are the overrides of the sources that are still to be fetched. Only
+	// plan.Config.Before sets them.
+	Awaits map[string]string `yaml:"-"`
 }
 
 // LoadInstall reads install.yml; a missing file is an empty manifest.

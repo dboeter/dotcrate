@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io/fs"
@@ -376,7 +377,8 @@ var borrowHint = hint{"dotcrate add <git-url>", "borrow from a repository"}
 
 // dryRunCommand is dotcrate install --dry-run: it shows what install would
 // change, and fetches and writes nothing (ADR 0024). verbose prints the
-// whole plan before that, for scripts. It fails when install would refuse.
+// whole plan before that, for scripts. It fails when install would refuse, or
+// when only a fetch can tell.
 func dryRunCommand(verbose bool) command {
 	return withRepoReadLock(func(cfg plan.Config, home string) (screen, error) {
 		return dryRun(cfg, home, verbose)
@@ -391,6 +393,11 @@ func dryRun(cfg plan.Config, home string, verbose bool) (screen, error) {
 	if err != nil {
 		return screen{}, err
 	}
+	var s screen
+	var untold error
+	if len(stale) > 0 {
+		s.plan, untold = asItIs(cfg, home, verbose)
+	}
 	if cfg, err = cfg.Before(stale); err != nil {
 		return screen{}, err
 	}
@@ -399,16 +406,9 @@ func dryRun(cfg plan.Config, home string, verbose bool) (screen, error) {
 	}
 	records, err := validPlan(cfg, home)
 	if err != nil {
-		if refused == nil {
-			refused = refuseErrors(cfg, home)
-		}
-		if refused == nil {
-			return screen{}, err
-		}
-		return screen{}.wouldStop(refused, nil, stale, verbose)
+		return s.wouldStop(cmp.Or(refused, refuseErrors(cfg, home), err), nil, stale, verbose)
 	}
-	var s screen
-	if verbose {
+	if verbose && s.plan == nil {
 		if s.plan, err = recordLines(cfg, records); err != nil {
 			return s, err
 		}
@@ -417,23 +417,23 @@ func dryRun(cfg plan.Config, home string, verbose bool) (screen, error) {
 	if err != nil {
 		return s, err
 	}
-	w := changes{home: home, fetches: len(cfg.Without) > 0}
+	w := changes{home: home, coming: stillToCome(cfg)}
 	items := w.items(f)
-	if refused == nil {
-		refused = firstRefusal(cfg, home, items)
-	}
-	if refused != nil {
+	if refused = cmp.Or(refused, firstRefusal(cfg, home, items)); refused != nil {
 		return s.wouldStop(refused, items, stale, verbose)
 	}
 	switch sum, own := w.sum(items), onlyOwn(items); {
 	case own && len(records) <= 1, len(stale) > 0 && (own || sum == ""):
 		who, err := finderFor(cfg, home)
+		if err != nil {
+			return s, err
+		}
 		none := who.nothingYet(stale)
 		none.plan = s.plan
 		if !own {
 			none.list(items, verbose, "-v")
 		}
-		return none, err
+		return none, untold
 	case sum != "":
 		s.head = answer("", sum)
 	default:
@@ -445,7 +445,30 @@ func dryRun(cfg plan.Config, home string, verbose bool) (screen, error) {
 	s.list(items, verbose, "-v")
 	s.noteTakenOver(items, verbose)
 	s.add(fetchNote(stale)...)
-	return s, nil
+	return s, untold
+}
+
+// asItIs is the plan of cfg with the sources on the disk as they are now,
+// although install fetches some of them first. The error is errReported when
+// install would refuse that, since a script then cannot go by it.
+func asItIs(cfg plan.Config, home string, verbose bool) (lines []text, err error) {
+	records, err := validPlan(cfg, home)
+	if err != nil {
+		return nil, errReported
+	}
+	if verbose {
+		if lines, err = recordLines(cfg, records); err != nil {
+			return nil, err
+		}
+	}
+	f, err := foresee(cfg, home, records)
+	if err != nil {
+		return lines, err
+	}
+	if firstRefusal(cfg, home, changes{home: home}.items(f)) != nil {
+		err = errReported
+	}
+	return lines, err
 }
 
 func fetchNote(stale []string) []text {
@@ -573,6 +596,14 @@ func refusePlan(cfg plan.Config, home, head string, err error, verbose bool) err
 	for _, v := range found {
 		if v.Gate == check.GatePlan || v.Gate == check.GateCollision {
 			views = append(views, findingView(v))
+		}
+	}
+	if r := (*core.RecordError)(nil); len(views) == 0 && errors.As(err, &r) { // a file that no plan can write
+		if c, ok := f.component(app.FindingView{Path: r.Record.Source}); ok {
+			content, _ := check.Component(cfg, c)
+			for _, v := range content {
+				views = append(views, findingView(v))
+			}
 		}
 	}
 	if errs := f.errors(views); len(errs) > 0 {

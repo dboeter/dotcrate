@@ -53,6 +53,24 @@ func TestNothingIsSaidOfASourceBeforeItsFetch(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// A script goes by the plan and the exit code (ADR 0024). So the dry run
+	// fails when install would refuse the source as it is here.
+	dry := func(name string, fails bool, want string) {
+		t.Helper()
+		for _, verbose := range []bool{false, true} {
+			args := []string{"install", "--dry-run", "-v"}
+			if !verbose {
+				args = args[:2]
+			}
+			out, err := do(cfg, home, args...)
+			if errors.Is(err, errReported) != fails || err != nil && !fails {
+				t.Errorf("%s: %v = %v", name, args, err)
+			}
+			if !verbose {
+				mustSay(t, name+": the dry run", out, want)
+			}
+		}
+	}
 	for _, c := range []struct {
 		name   string
 		change func()
@@ -70,7 +88,11 @@ func TestNothingIsSaidOfASourceBeforeItsFetch(t *testing.T) {
 		if _, err := do(cfg, home, "status", "--strict"); !errors.Is(err, errReported) {
 			t.Errorf("%s: status --strict = %v", c.name, err)
 		}
-		mustSay(t, c.name+": the dry run", mustDo(t, cfg, home, "install", "--dry-run"), first)
+		dry(c.name, true, first)
+		lines, _, _ := strings.Cut(outputOf(cfg, home, "install", "--dry-run", "-v"), "\n\n")
+		if two := strings.Contains(lines, "# acme/two, selected by all"); two == (c.name == "the source is gone") || !strings.Contains(lines, "# own/mine, selected by all") {
+			t.Errorf("%s: the plan is\n%s", c.name, lines)
+		}
 		for _, args := range [][]string{{"review"}, {"review", "skills/one"}} {
 			out, err := do(cfg, home, args...)
 			if !strings.HasSuffix(out, " Nothing to review yet\n"+next) || c.waits && !errors.Is(err, errReported) {
@@ -96,7 +118,7 @@ func TestNothingIsSaidOfASourceBeforeItsFetch(t *testing.T) {
 	} {
 		write(t, filepath.Join(acme, "hooks", "guard", "HOOK.md"), doc)
 		mustSay(t, name+": status", mustDo(t, cfg, home, "status"), "! 1 source needs attention\n\n  "+changed+"\n"+next)
-		mustSay(t, name+": the dry run", outputOf(cfg, home, "install", "--dry-run"), first)
+		dry(name, true, first)
 		mustSay(t, name+": uninstall", outputOf(cfg, home, "uninstall"), "✗ Nothing removed, acme must be fetched first\n"+next)
 		mustHave(t, name+": install", mustDo(t, cfg, home, "install"), "✓ Already up to date, 4 components\n")
 	}
@@ -108,7 +130,7 @@ func TestNothingIsSaidOfASourceBeforeItsFetch(t *testing.T) {
 	write(t, yml, all+"  codex:\n    agents: all\n")
 	write(t, filepath.Join(acme, "agents", "aide.md"), "---\nname: aide\ndescription: d\nskills: one\n---\n")
 	mustSay(t, "an agent definition: status", mustDo(t, cfg, home, "status"), "! 1 source needs attention\n\n  "+changed+"\n"+next)
-	mustSay(t, "an agent definition: the dry run", mustDo(t, cfg, home, "install", "--dry-run"), first)
+	dry("an agent definition", true, first)
 	mustDo(t, cfg, home, "install")
 	write(t, yml, all)
 	own := filepath.Join(cfg.RepoRoot, "hooks", "own")
@@ -118,7 +140,7 @@ func TestNothingIsSaidOfASourceBeforeItsFetch(t *testing.T) {
 		t.Fatal(err)
 	}
 	mustSay(t, "a file of a hook: status", mustDo(t, cfg, home, "status"), "! 1 source needs attention\n\n  "+changed+"\n"+next)
-	mustSay(t, "a file of a hook: the dry run", mustDo(t, cfg, home, "install", "--dry-run"), first)
+	dry("a file of a hook", true, first)
 	mustSay(t, "a file of a hook: uninstall", outputOf(cfg, home, "uninstall"), "✗ Nothing removed, acme must be fetched first\n"+next)
 	if err := os.Rename(own, filepath.Join(t.TempDir(), "own")); err != nil {
 		t.Fatal(err)
@@ -167,9 +189,10 @@ func TestNothingIsSaidOfASourceBeforeItsFetch(t *testing.T) {
 		change  func()
 		status  string
 	}{
-		"in a list, the source is gone":  {"    skills: [mine, one, two]\n", away, "! 1 source needs attention\n\n  " + gone},
-		"in a list, a skill is gone":     {"    skills: [mine, one, two]\n", func() { _ = os.Rename(filepath.Dir(one), filepath.Join(t.TempDir(), "one")) }, "! 1 source needs attention\n\n  " + changed},
-		"left out, the source is gone":   {"    skills: {all: true, exclude: [two]}\n", away, "! 1 source needs attention\n\n  " + gone},
+		"in a list, the source is gone": {"    skills: [mine, one, two]\n", away, "! 1 source needs attention\n\n  " + gone},
+		"in a list, a skill is gone":    {"    skills: [mine, one, two]\n", func() { _ = os.Rename(filepath.Dir(one), filepath.Join(t.TempDir(), "one")) }, "! 1 source needs attention\n\n  " + changed},
+		"left out, the source is gone": {"    skills: {all: true, exclude: [two]}\n", away,
+			"! 1 component and 1 source need attention\n\n  ! acme                  not fetched yet\n  - skills/two   claude   no longer selected\n"},
 		"overridden, the source is gone": {"    skills: all\noverrides:\n  acme/one: uno\n", away, "! 1 source needs attention\n\n  " + gone},
 	} {
 		write(t, yml, "runtimes:\n  claude:\n    hooks: all\n"+c.selects)
@@ -187,19 +210,25 @@ func TestNothingIsSaidOfASourceBeforeItsFetch(t *testing.T) {
 	write(t, mine, skillText("mine")+"more\n")
 	mustSay(t, "an own change: status", mustDo(t, cfg, home, "status"), "! 1 component and 1 source need attention\n\n"+
 		"  ! acme                   not fetched yet\n  ~ skills/mine   claude   out of date\n\n"+next)
-	mustSay(t, "an own change: the dry run", mustDo(t, cfg, home, "install", "--dry-run"),
+	dry("an own change", true,
 		"1 component would change\n\n  ~ skills/mine   claude\n\n  ! Install fetches acme first, which can change more than this shows\n\n→ dotcrate install\n")
+	mustDo(t, cfg, home, "install")
+
+	// what is here can be all that there is, as when sources.yml asks for more
+	sources := filepath.Join(cfg.RepoRoot, "sources.yml")
+	asks := read(t, sources)
+	write(t, sources, strings.Replace(asks, "{one,two}", "{one,three,two}", 1))
+	dry("more is asked for", false, first)
 	mustDo(t, cfg, home, "install")
 
 	// an edit of what the source brings stays in sight, but the fetch can leave
 	// nothing that replaces it, as when sources.yml does not ask for it any more
 	write(t, filepath.Join(home, ".claude", "skills", "one", "SKILL.md"), "my edit\n")
-	sources := filepath.Join(cfg.RepoRoot, "sources.yml")
-	write(t, sources, strings.Replace(read(t, sources), "skills/{one,two}/**", "skills/two/**", 1))
+	write(t, sources, strings.Replace(asks, "{one,two}", "two", 1))
 	write(t, filepath.Join(acme, "skills", "two", "SKILL.md"), skillText("two")+"more\n")
 	mustSay(t, "an edit: status", mustDo(t, cfg, home, "status"), "! 1 component and 1 source need attention\n\n"+
 		"  ! acme                  changed since the last fetch\n  ! skills/one   claude   edited there, install can replace your edit\n\n"+next)
-	mustSay(t, "an edit: the dry run", mustDo(t, cfg, home, "install", "--dry-run"),
+	dry("an edit", true,
 		strings.Replace(first, "\n", "\n\n  ! skills/one   claude   edited there, install can replace your edit\n\n", 1))
 	mustSay(t, "an edit: install", mustDo(t, cfg, home, "install"),
 		"✓ Installed, nothing to write, DotCrate stopped managing 1 component\n\n  Fetched acme first, as dotcrate.lock has it\n\n  ! skills/one   claude   left there, you edited it\n")

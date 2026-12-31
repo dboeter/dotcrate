@@ -854,7 +854,7 @@ func writeAtomic(path string, data []byte) error {
 }
 
 func cloneInstall(in manifest.Install) manifest.Install {
-	out := manifest.Install{Overrides: maps.Clone(in.Overrides), Runtimes: map[string]manifest.Runtime{}, Presets: manifest.Presets{}}
+	out := manifest.Install{Overrides: maps.Clone(in.Overrides), Runtimes: map[string]manifest.Runtime{}, Presets: manifest.Presets{}, Awaits: in.Awaits}
 	for k, rt := range in.Runtimes {
 		out.Runtimes[k] = rt.Clone()
 	}

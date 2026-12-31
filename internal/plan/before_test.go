@@ -64,17 +64,38 @@ runtimes:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := map[string]string{"one/same": "same", "one/bad": "a b", "own/nope": "other"}; !reflect.DeepEqual(inst.Overrides, want) {
+	if want := map[string]string{"own/nope": "other"}; !reflect.DeepEqual(inst.Overrides, want) {
 		t.Errorf("overrides = %v, want %v", inst.Overrides, want)
+	}
+	if want := map[string]string{"one/x": "x2", "one/same": "same", "one/bad": "a b"}; !reflect.DeepEqual(inst.Awaits, want) {
+		t.Errorf("the overrides that wait = %v, want %v", inst.Awaits, want)
 	}
 	for name, want := range map[string]manifest.IncludeList{
 		"claude":   {Names: []string{"mine"}, Preset: "p", Awaits: []string{"x"}},
-		"codex":    {Awaits: []string{"x2"}},
-		"opencode": {All: true, Awaits: []string{"x2"}},
+		"codex":    {Awaits: []string{"y", "x2", "mine"}, AwaitsAll: true},
+		"opencode": {All: true, Awaits: []string{"x2", "mine", "y"}, AwaitsAll: true},
 		"pi":       {Names: []string{"preset:p", "y"}},
 	} {
 		if got := inst.Runtimes[name].Skills; !reflect.DeepEqual(got, want) {
 			t.Errorf("skills of %s = %+v, want %+v", name, got, want)
+		}
+	}
+	for _, c := range []struct {
+		runtime, name string
+		want          bool
+	}{
+		{"claude", "x", true}, {"claude", "mine", false}, {"claude", "z", false}, // a list of names
+		{"codex", "z", true}, {"codex", "mine", false}, {"codex", "x2", false}, // all but some
+		{"opencode", "z", true}, {"opencode", "mine", false}, {"opencode", "x2", false},
+		{"pi", "z", false}, {"antigravity", "z", false},
+	} {
+		if got := inst.Runtimes[c.runtime].Skills.Awaited(c.name); got != c.want {
+			t.Errorf("%s waits for the skill %s: %v", c.runtime, c.name, got)
+		}
+	}
+	for name, want := range map[string]bool{"claude": true, "codex": true, "pi": false} {
+		if got := inst.Runtimes[name].Skills.AwaitsAny(); got != want {
+			t.Errorf("%s waits for a skill: %v", name, got)
 		}
 	}
 	if got := inst.Runtimes["claude"].Agents; !reflect.DeepEqual(got, manifest.IncludeList{Awaits: []string{"a"}}) {
