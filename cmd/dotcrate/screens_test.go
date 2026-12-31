@@ -284,18 +284,66 @@ func TestALongListFoldsButKeepsWhatIsTheUsers(t *testing.T) {
 `)
 }
 
-// After an install, dotcrate status names what is there. It names nothing that
-// went, and after a halfway stop only what is left to do.
-func TestALongListOfWhatWentHasNoWayToSeeAllOfIt(t *testing.T) {
+// After an install, dotcrate status names all that is there. It cannot tell
+// what of that is new, and it names nothing that went. So the install that knows
+// it names each of them.
+func TestALongListNamesWhatNoCommandCanNameLater(t *testing.T) {
+	const names = "s01, s02, s03, s04, s05, s06, s07, s08, s09, s10, s11, s12, s13,\n             s14, s15, s16"
 	cfg, home := manyHome(t, foldAbove+2)
 	mustDo(t, cfg, home, "install")
-	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills: [s01]\n  codex:\n    skills: [s01]\n")
-	mustSay(t, "install", mustDo(t, cfg, home, "install"), "✓ Installed, 16 components changed\n\n  - claude   16 skills\n  - codex    16 skills\n")
+	for i := range foldAbove + 1 {
+		name := fmt.Sprintf("s%02d", i+1)
+		write(t, filepath.Join(cfg.RepoRoot, "skills", name, "SKILL.md"), skillText(name)+"more\n")
+	}
+	mustSay(t, "a change of some", mustDo(t, cfg, home, "install"), "✓ Installed, 16 components changed\n\n  ~ claude   16 skills\n  ~ codex    16 skills\n\n  ~ skills   "+names+"\n")
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills: [s17]\n  codex:\n    skills: [s17]\n")
+	mustSay(t, "a removal", mustDo(t, cfg, home, "install"), "✓ Installed, 16 components changed\n\n  - claude   16 skills\n  - codex    16 skills\n\n  - skills   "+names+"\n")
+
+	// all of a runtime is what status -v lists for it
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude: {skills: all}\n  codex: {skills: [s17]}\n  pi: {skills: all}\n")
+	if out := mustDo(t, cfg, home, "install"); !strings.HasSuffix(out, "\n  + claude   16 skills\n  + pi       17 skills\n\n  + skills   "+strings.Replace(names, "s16", "s16, s17", 1)+"\n") {
+		t.Errorf("a new runtime, and more for an old one:\n%s", out)
+	}
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude: {skills: all}\n  codex: {skills: [s17]}\n  pi: {skills: all}\n  opencode: {skills: all}\n")
+	mustSay(t, "a new runtime", mustDo(t, cfg, home, "install"), "✓ Installed, 17 components changed\n\n  + opencode   17 skills\n  dotcrate status -v names each of them\n")
 
 	cfg, home = manyHome(t, foldAbove+2)
 	noWrite(t, filepath.Join(home, ".codex", "skills"))
 	mustSay(t, "a halfway stop", outputOf(cfg, home, "install"),
-		"✗ Install stopped halfway, 17 components changed\n\n  ✗ mkdir ~/.codex/skills/s01: permission denied\n\n  + claude   17 skills\n\n→ dotcrate install   does the rest, once that is solved\n")
+		"✗ Install stopped halfway, 17 components changed\n\n  ✗ mkdir ~/.codex/skills/s01: permission denied\n\n  + claude   17 skills\n\n  + skills   "+strings.Replace(names, "s16", "s16, s17", 1)+"\n\n→ dotcrate install   does the rest, once that is solved\n")
+}
+
+// A long list of the checks folds as that of status does.
+func TestCheckFoldsALongList(t *testing.T) {
+	cfg, home := vendoredRepo(t)
+	for i := range foldAbove {
+		name := fmt.Sprintf("s%02d", i+1)
+		write(t, filepath.Join(cfg.RepoRoot, "upstream", "src-a", "skills", name, "SKILL.md"), skillText(name)+"eval $(x)\n")
+	}
+	write(t, filepath.Join(cfg.RepoRoot, "skills", "alpha", "SKILL.md"), skillText("alpha")+"eval $(x)\n")
+	mustSay(t, "check", mustDo(t, cfg, home, "check"), `✓ No errors, 32 warnings
+
+  ! src-a   16 skills   not approved yet
+  -v names each of them
+
+  Suspicious lines in 16 files, -v lists them
+
+→ dotcrate review
+`)
+	mustHave(t, "check -v", mustDo(t, cfg, home, "check", "-v"), "\n  ! skills/s15     src-a   not approved yet\n", "\n  Suspicious lines, read them once\n", "\n  ! skills/s15     SKILL.md:5   eval\n")
+	// and the refusal of an install says once that nobody approved them
+	mustSay(t, "install", outputOf(cfg, home, "install"), "✗ Nothing installed, 16 components are not approved\n\n  ! src-a   16 skills\n  -v names each of them\n\n→ dotcrate review\n")
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills: [alpha, gamma, s01]\n")
+	mustSay(t, "install of two", outputOf(cfg, home, "install"), "✗ Nothing installed, 2 components are not approved\n\n  ! skills/gamma   src-a\n  ! skills/s01     src-a\n\n→ dotcrate review\n")
+	mustSay(t, "the dry run of two", outputOf(cfg, home, "install", "--dry-run"), `✗ Install would stop, 2 components are not approved
+
+  Otherwise it would change
+  + skills/alpha   claude
+  + skills/gamma   claude   not approved yet
+  + skills/s01     claude   not approved yet
+
+→ dotcrate review
+`)
 }
 
 // What names each thing of a long list must still do so after the command ran.

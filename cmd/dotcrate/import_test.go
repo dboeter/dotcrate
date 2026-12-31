@@ -318,7 +318,10 @@ func TestImportFailsOnACheckError(t *testing.T) {
 	if !errors.Is(err, errReported) {
 		t.Errorf("import = %v", err)
 	}
-	mustHave(t, "the import", out, "✓ Imported skills/tidy, 2 files\n\n  ✗ skills/tidy   SKILL.md   ", " to fix before dotcrate install, or delete ~/config/skills/tidy\n")
+	mustHave(t, "the import", out, "✓ Imported skills/tidy, 2 files\n\n  ✗ skills/tidy   SKILL.md   ")
+	if !strings.HasSuffix(out, " to fix before dotcrate install, or delete ~/config/skills/tidy\n") { // dotcrate check says the same error
+		t.Errorf("the import ends with a next step that says it again:\n%s", out)
+	}
 }
 
 // A name with a line break cannot add a line of its own to an error.
@@ -454,5 +457,33 @@ func TestImportPreviewCountsWhatWaitsAnyway(t *testing.T) {
             also has other work waiting, 3 files to add and 1 to replace   → dotcrate install --dry-run
 
 → dotcrate import skills/tidy --from claude --apply ID
+`)
+}
+
+// What is left out for one reason has the reason once, also with -v. What
+// DotCrate placed is no part of that: dotcrate status -v names it.
+func TestImportSaysOnceWhyItLeavesThingsOut(t *testing.T) {
+	cfg, home := manyHome(t, 2)
+	mustDo(t, cfg, home, "install")
+	for _, name := range []string{"_lib", "drafts"} {
+		write(t, filepath.Join(home, ".claude", "skills", name, "notes.md"), "no skill\n")
+	}
+	write(t, filepath.Join(home, ".codex", "skills", "drafts", "notes.md"), "no skill\n")
+	mustSay(t, "import", mustDo(t, cfg, home, "import"), `✓ Nothing to import
+
+  Left out, -v lists them
+    2 without a SKILL.md or HOOK.md
+
+  DotCrate manages 2 components here already
+`)
+	mustSay(t, "import -v", mustDo(t, cfg, home, "import", "-v"), `✓ Nothing to import
+
+  Left out
+    2 without a SKILL.md or HOOK.md
+      ~/.claude/skills/_lib
+      ~/.claude/skills/drafts
+      ~/.codex/skills/drafts
+
+  DotCrate manages 2 components here already, dotcrate status -v names them
 `)
 }

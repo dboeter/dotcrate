@@ -8,6 +8,7 @@ import (
 	"github.com/dboeter/dotcrate/internal/configdir"
 	"github.com/dboeter/dotcrate/internal/core"
 	"github.com/dboeter/dotcrate/internal/fetch"
+	"github.com/dboeter/dotcrate/internal/history"
 	"github.com/dboeter/dotcrate/internal/textfmt"
 )
 
@@ -31,18 +32,52 @@ func explain(home string, err error) screen {
 	if f := (failure{}); errors.As(err, &f) {
 		return f.says
 	}
-	words := shortened(home, textfmt.EscapeError(err))
-	if e := (*fetch.SyncError)(nil); errors.As(err, &e) {
-		s := screen{head: answer(stopped, "The download failed")}
-		s.add(errorLines(words)...)
-		return s
-	}
-	first, rest, _ := strings.Cut(words, "\n")
+	first, rest, _ := strings.Cut(shortened(home, textfmt.EscapeError(err)), "\n")
 	s := screen{head: answer(stopped, first)}
 	if rest != "" {
 		s.add(errorLines(rest)...)
 	}
 	return s
+}
+
+// downloadFailed words a run of vendir that failed: why, and what git said about
+// which source. verbose shows all that vendir printed, which starts with the
+// config. Another error stays as it is.
+func downloadFailed(home string, err error, verbose bool) error {
+	e := (*fetch.SyncError)(nil)
+	if !errors.As(err, &e) {
+		return err
+	}
+	head := "The download failed"
+	if why := history.Why(err); why != "" {
+		head += ", " + why
+	}
+	s := screen{head: answer(stopped, head)}
+	source, said := e.Said()
+	if verbose || len(said) == 0 {
+		s.add(errorLines(withoutPassword(shortened(home, textfmt.EscapeError(e))))...)
+		return failure{s, err}
+	}
+	var rows []row
+	for i, l := range said {
+		r := row{what: plain(source), where: plain(withoutPassword(shortened(home, l)))}
+		if i > 0 {
+			r.what = ""
+		}
+		rows = append(rows, r)
+	}
+	s.add(table(rows, false)...)
+	s.add(signIn(strings.Join(said, "\n"))...)
+	s.add(dim("  -v shows all that vendir printed"))
+	return failure{s, err}
+}
+
+// signIn explains what git says of a repository that it needs a login for.
+func signIn(said string) []text {
+	if !strings.Contains(said, "could not read Username") {
+		return nil
+	}
+	return []text{"  It is not there, or it is private and git cannot sign in"}
 }
 
 // cause is the first line of err, and the others. The record of the plan that

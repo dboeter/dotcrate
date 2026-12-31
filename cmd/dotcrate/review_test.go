@@ -171,7 +171,7 @@ skills/gamma   src-a, shown in full
 		t.Fatalf("a review with nothing pending = %v, %q", err, out)
 	}
 	// the name of the source works too, as in the ledger
-	if out, err := reviewWith(mustLoad(t, cfg, home), "src-a/gamma", "", true); err != nil || !strings.HasSuffix(out, "\n✓ Approved already\n") {
+	if out, err := reviewWith(mustLoad(t, cfg, home), "src-a/gamma", "", true); err != nil || !strings.HasPrefix(out, "skills/gamma   src-a, shown in full\n") || !strings.HasSuffix(out, "\n✓ Approved already\n") {
 		t.Fatalf("a review of src-a/gamma = %v\n%s", err, out)
 	}
 	for key, want := range map[string]string{

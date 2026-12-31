@@ -102,8 +102,8 @@ func (f future) then(verb string) string {
 // install says what the next dotcrate install does because of the import.
 func (w importWords) install(p app.ImportPreview, blocked bool, before []app.ImportRefusal) []row {
 	var out []row
-	for _, f := range p.Fetches {
-		out = append(out, row{where: plain("first fetches " + f + ", this preview shows it as it is now")})
+	if len(p.Fetches) > 0 {
+		out = append(out, row{where: plain("first fetches " + list(p.Fetches) + ", only then it is clear what else changes")})
 	}
 	if len(before) > 0 {
 		words := "cannot run yet, also without this import: "
@@ -207,6 +207,7 @@ func (w importWords) others(p app.ImportPreview, f future) []row {
 	waiting := map[app.ImportEffect]int{}
 	for _, o := range p.Others {
 		switch {
+		case o.Already && len(p.Fetches) > 0: // which can change that
 		case o.Already:
 			waiting[o.Effect]++
 		case w.verbose || !strings.HasSuffix(o.Path, "skill-index.txt"): // DotCrate's own list of the skills

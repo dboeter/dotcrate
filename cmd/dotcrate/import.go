@@ -264,6 +264,13 @@ func (w importWords) listing(l app.ImportListing) screen {
 		s.add("  " + mark(attention) + " " + plain("The list of npx skills cannot be read, so what it installed is not named: "+l.NpxError))
 	}
 	s.add(w.leftOut(l, rest)...)
+	if l.Managed > 0 {
+		words := "  DotCrate manages " + plural(l.Managed, "component") + " here already"
+		if w.verbose {
+			words += ", dotcrate status -v names " + agree(l.Managed, "it", "them")
+		}
+		s.add(dim(words))
+	}
 	if len(rows) > 0 {
 		s.next = []hint{{"dotcrate import " + example, "preview one"}}
 	}
@@ -556,9 +563,6 @@ func (w importWords) leftOut(l app.ImportListing, rest []app.ImportComponent) []
 		groups[why] = append(groups[why], c)
 	}
 	var out []text
-	if l.Managed > 0 {
-		out = append(out, dim(fmt.Sprintf("    %d already managed by DotCrate", l.Managed)))
-	}
 	for _, why := range []string{leftHas, leftOurs, leftShapeless, leftLinked, leftTranslated, leftUnread} {
 		if n := len(groups[why]); n > 0 {
 			out = append(out, dim(fmt.Sprintf("    %d %s", n, why)))
@@ -567,6 +571,12 @@ func (w importWords) leftOut(l app.ImportListing, rest []app.ImportComponent) []
 			continue
 		}
 		for _, c := range groups[why] {
+			if why == leftShapeless { // so it is a directory, no component
+				for _, p := range c.Copies {
+					out = append(out, "      "+plain(tilde(w.home, p.Path)))
+				}
+				continue
+			}
 			out = append(out, "      "+component(string(c.Type), c.Name))
 			for _, m := range w.copies(c) {
 				out = append(out, "        "+m)
@@ -637,7 +647,7 @@ func (w importWords) imported(f finder, a importArgs, rep app.ImportReport) (scr
 	if errs == 0 {
 		return s, nil
 	}
-	s.next = nil
+	s.next = []hint{} // dotcrate check says the same
 	s.add("  " + bold(plural(errs, "error")+" to fix before dotcrate install") + dim(", or delete "+dest))
 	return s, errReported
 }

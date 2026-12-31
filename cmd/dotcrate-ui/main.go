@@ -4,13 +4,17 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 
 	"github.com/charmbracelet/x/term"
@@ -24,38 +28,80 @@ import (
 )
 
 func main() {
-	noOpen := flag.Bool("no-open", false, "print the launch URL and do not open a browser")
-	showVersion := flag.Bool("version", false, "print the version and exit")
-	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: dotcrate-ui [--no-open|--version]")
+	noOpen := false
+	if code, done := parse(os.Args[1:], os.Stdout, os.Stderr, &noOpen); done {
+		os.Exit(code)
 	}
-	flag.Parse()
-	if flag.NArg() != 0 {
-		flag.Usage()
-		os.Exit(2)
+	userConfig := ""
+	home, err := os.UserHomeDir()
+	if err == nil {
+		userConfig, err = configdir.UserDir(home)
 	}
-	if *showVersion {
-		fmt.Println("dotcrate-ui " + version.String())
-		return
+	if err == nil {
+		err = run(noOpen, home, userConfig)
 	}
-	if err := run(*noOpen); err != nil {
-		// An error can name a component, and a name can hold control
-		// characters.
-		fmt.Fprintln(os.Stderr, "dotcrate-ui: "+textfmt.EscapeError(err))
+	if err != nil {
+		fmt.Fprint(os.Stderr, failed(err, home, userConfig))
 		os.Exit(1)
 	}
 }
 
-func run(noOpen bool) error {
+// help and the errors read as those of dotcrate do.
+const help = `dotcrate-ui, all that dotcrate does in your browser
+
+  dotcrate-ui   opens it
+  --no-open     only print its address
+  --version
+
+→ dotcrate --help   the same in your terminal
+`
+
+// parse reads the command line. done says that this is all, with the exit code.
+func parse(args []string, out, errs io.Writer, noOpen *bool) (code int, done bool) {
+	f := flag.NewFlagSet("dotcrate-ui", flag.ContinueOnError)
+	f.SetOutput(io.Discard)
+	f.BoolVar(noOpen, "no-open", false, "")
+	showVersion := f.Bool("version", false, "")
+	err := f.Parse(args)
+	words := ""
+	switch {
+	case errors.Is(err, flag.ErrHelp):
+		_, _ = fmt.Fprint(out, help)
+		return 0, true
+	case err != nil:
+		words = err.Error()
+		if name, ok := strings.CutPrefix(words, "flag provided but not defined: -"); ok {
+			words = "--" + name + " is not a flag of dotcrate-ui"
+		}
+	case f.NArg() > 0:
+		words = fmt.Sprintf("dotcrate-ui takes no %q", f.Arg(0))
+	case *showVersion:
+		_, _ = fmt.Fprintln(out, "dotcrate-ui "+version.String())
+		return 0, true
+	default:
+		return 0, false
+	}
+	_, _ = fmt.Fprint(errs, "✗ "+textfmt.EscapeLine(words)+"\n→ dotcrate-ui --help\n")
+	return 2, true
+}
+
+// failed words why it does not start. An error can name a component, and a name
+// can hold control characters.
+func failed(err error, home, userConfig string) string {
+	short := func(s string) string {
+		if home == "" {
+			return s
+		}
+		return strings.ReplaceAll(s, home+string(filepath.Separator), "~"+string(filepath.Separator))
+	}
+	if errors.Is(err, configdir.ErrNone) {
+		return "✗ No config in this folder or in " + short(filepath.Join(userConfig, configdir.Name)) + "\n→ dotcrate init\n"
+	}
+	return "✗ " + strings.ReplaceAll(short(textfmt.EscapeError(err)), "\n", "\n  ") + "\n"
+}
+
+func run(noOpen bool, home, userConfig string) error {
 	cwd, err := os.Getwd()
-	if err != nil {
-		return err
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return err
-	}
-	userConfig, err := configdir.UserDir(home)
 	if err != nil {
 		return err
 	}

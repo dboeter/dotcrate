@@ -29,8 +29,10 @@ func TestNextFor(t *testing.T) {
 		{"nothing to do", "status", false, nil, hint{}},
 		{"most urgent first", "add", true, []app.Need{review, drift}, hint{"dotcrate review", ""}},
 		{"drift after status", "status", false, []app.Need{drift}, hint{"dotcrate install", ""}},
-		// the output of these two does not show what is left to do
-		{"after check", "check", false, []app.Need{review}, hint{"dotcrate review", "2 components wait for your approval"}},
+		// check lists what waits for a review, and history lists nothing of what is left to do
+		{"a review after check", "check", false, []app.Need{review}, hint{"dotcrate review", ""}},
+		{"drift after check", "check", false, []app.Need{drift}, hint{"dotcrate install", "what is installed differs from the config"}},
+		{"a review after history", "history", false, []app.Need{review}, hint{"dotcrate review", "2 components wait for your approval"}},
 		{"after history", "history", false, []app.Need{drift}, hint{"dotcrate install", "what is installed differs from the config"}},
 		// install does not write through a link
 		{"a link", "status", false, []app.Need{links}, hint{"dotcrate import", whoseLinks}},

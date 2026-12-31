@@ -96,8 +96,13 @@ func addCommand(a addArgs, interactive bool) command {
 		}
 		if len(a.picks) == 0 {
 			out := candidatesScreen(b, a, had)
-			if slices.Contains(fetchesFirst(s), source) { // so what it brought already cannot be told
-				out.next = []hint{fetchHint([]string{source})}
+			v, waits := known(s)
+			waits = slices.DeleteFunc(waits, func(name string) bool { return !slices.Contains(b.Vendored, name) })
+			if len(waits) > 0 { // so what the config has of it cannot be told
+				out.next = []hint{fetchHint(waits)}
+				if slices.ContainsFunc(v.Needs, func(n app.Need) bool { return n.Kind == app.NeedUnpinned }) {
+					out.next = []hint{{"dotcrate update", ""}} // install fetches nothing before that
+				}
 			}
 			return out, nil
 		}
@@ -115,7 +120,7 @@ func addCommand(a addArgs, interactive bool) command {
 		context.AfterFunc(ctx, stop)
 		rep, err := s.Add(ctx, b, a.name, paths)
 		if err != nil {
-			return screen{}, err
+			return screen{}, downloadFailed(home, err, a.verbose)
 		}
 		f, err := finderFor(cfg, home)
 		if err != nil {
@@ -144,9 +149,7 @@ func unreadable(url, ref string, err error) error {
 	}
 	s := screen{head: answer(stopped, "Cannot read "+at)}
 	s.add(errorLines(cmp.Or(rest, first))...)
-	if strings.Contains(rest, "could not read Username") {
-		s.add("  It is not there, or it is private and git cannot sign in")
-	}
+	s.add(signIn(rest)...)
 	return failure{s, err}
 }
 

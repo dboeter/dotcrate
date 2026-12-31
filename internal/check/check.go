@@ -201,7 +201,7 @@ func Config(cfg plan.Config, home string) ([]Finding, error) {
 	}
 	findings := collision(discovered, inst.Overrides)
 	findings = append(findings, noOpOverrides(inst.Overrides)...)
-	findings = append(findings, lockCoherence(cfg.RepoRoot)...)
+	findings = append(findings, lockCoherence(cfg)...)
 	findings = append(findings, planValidation(cfg, home)...)
 	findings = append(findings, vetted(cfg)...)
 	return findings, nil
@@ -484,8 +484,10 @@ func noOpOverrides(overrides map[string]string) []Finding {
 }
 
 // lock coherence gate: upstream/, sources.yml, and dotcrate.lock must
-// name exactly the same sources.
-func lockCoherence(repoRoot string) []Finding {
+// name exactly the same sources. One that cfg is Without can still be missing
+// from upstream/, since a fetch puts it there.
+func lockCoherence(cfg plan.Config) []Finding {
+	repoRoot := cfg.RepoRoot
 	vend, err := upstreamDirs(repoRoot)
 	if err != nil {
 		return []Finding{errorf(GateLock, "upstream", "%v", err)}
@@ -518,7 +520,8 @@ func lockCoherence(repoRoot string) []Finding {
 				missing = append(missing, labels[i])
 			}
 		}
-		if len(missing) > 0 {
+		fetched := p[0] || !slices.Contains(cfg.Without, name)
+		if len(missing) > 1 || len(missing) == 1 && fetched {
 			out = append(out, errorf(GateLock, name, "named in %s but missing from %s",
 				strings.Join(have, " and "), strings.Join(missing, " and ")))
 		}

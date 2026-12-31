@@ -40,16 +40,31 @@ func statusCommand(strict, verbose bool) command {
 		if err != nil {
 			return screen{}, err
 		}
-		items := attentionItems(f, s)
-		if len(s.Records()) <= 1 && onlyOwn(items) {
-			out := f.nothingYet(fetchesFirst(s))
+		all, _ := s.Before(nil)
+		items := attentionItems(f, all, nil)
+		v, waits := known(s)
+		if len(waits) > 0 && len(items) > 0 {
+			if cfg, err = cfg.Before(waits); err != nil {
+				return screen{}, err
+			}
+			if f, err = finderFor(cfg, home); err != nil {
+				return screen{}, err
+			}
+			items = attentionItems(f, v, waits)
+		}
+		if len(all.Records) <= 1 && onlyOwn(items) {
+			out := f.nothingYet(fetchesFirst(v, waits))
 			if strict && len(items) > 0 {
 				return out, errReported
 			}
 			return out, nil
 		}
 		if len(items) == 0 {
-			return cleanScreen(home, s, verbose), nil
+			rest := ", nothing to do"
+			if len(waits) > 0 { // those are next, and can bring more
+				rest = ""
+			}
+			return cleanScreen(home, all.Records, rest, verbose), nil
 		}
 		what, n := tally(items)
 		out := screen{head: answer(attention, what+" "+agree(n, "needs", "need")+" attention")}
@@ -65,60 +80,36 @@ func statusCommand(strict, verbose bool) command {
 // install, the borrowed components that wait for a review, and what is
 // installed and differs from the plan. An error in a component no runtime
 // selects blocks nothing, so it is left to dotcrate check, as install
-// leaves it. Of a source that is not fetched yet it names the source, and
-// what somebody changed at a runtime.
-func attentionItems(f finder, s *app.Session) []item {
-	w := waiting{notFetched(s), s.PlanError() != ""}
-	all, solves := f.once(s.Findings()), f.solvedBy(w.sources)
-	found := slices.DeleteFunc(slices.Clone(all), func(v app.FindingView) bool {
-		return v.Level == check.LevelError && !v.Unselected && v.Gate != check.GateLock && solves(v)
-	})
-	out := f.errors(found)
-	waits := map[string]bool{}
+// leaves it. waits are the sources that v leaves out, since they are not
+// fetched yet.
+func attentionItems(f finder, v app.ConfigView, waits []string) []item {
+	found := f.once(v.Findings)
+	first := map[string]bool{}
 	for _, v := range found {
 		if c, ok := f.component(v); ok && v.Level == check.LevelError && !v.Unselected {
-			waits[c.Type.Dir()+"/"+c.Key()] = true
+			first[c.Type.Dir()+"/"+c.Key()] = true
 		}
 	}
 	var unapproved []item
-	for _, c := range s.Components() {
+	for _, c := range v.Components {
 		if c.Selected && c.Approval == app.ApprovalNeedsReview {
-			waits[c.ID] = true
+			first[c.ID] = true
 			unapproved = append(unapproved, item{kind: string(c.Type), name: c.Installed, what: component(string(c.Type), c.Installed), where: c.Source, mark: attention, why: dim(notApproved)})
 		}
 	}
-	known := slices.DeleteFunc(slices.Clone(unapproved), func(it item) bool { return slices.Contains(w.sources, it.where) })
-	rest, own, hidden := drift(f.home, s.Status(), waits, w)
-	if hidden || len(found) < len(all) || len(known) < len(unapproved) {
-		out = append(out, changedSources(w.sources, found)...)
-	}
-	out = slices.Concat(out, known, rest)
-	if w.noPlan && len(w.sources) > 0 {
-		out = append(out, w.edits(f.cfg, f.home)...)
-	}
+	rest, own := drift(f.home, v.Status, first, len(waits) > 0)
+	out := slices.Concat(f.errors(found), awaited(f.cfg.RepoRoot, waits, found), unapproved, rest)
 	if len(out) == 0 {
 		return own
 	}
 	return out
 }
 
-// changedSources is a line for each of sources that found has no error about.
-func changedSources(sources []string, found []app.FindingView) []item {
-	var out []item
-	for _, name := range sources {
-		if !slices.ContainsFunc(found, func(v app.FindingView) bool { return v.Gate == check.GateLock && v.Path == name }) {
-			out = append(out, item{kind: kindSource, name: name, what: plain(name), mark: attention, why: dim("changed since the last fetch"), odd: true})
-		}
-	}
-	return out
-}
-
 // drift lists what is installed and differs from the plan, and apart
 // from that DotCrate's own list of the skills, which follows from them.
-// waits holds the components with an error or without an approval: what
-// they lack comes after that. hidden: something is left out, since only the
-// fetch of w decides about it.
-func drift(home string, verdicts []app.VerdictView, waits map[string]bool, w waiting) (out, own []item, hidden bool) {
+// first holds the components with an error or without an approval: what
+// they lack comes after that. fetches: install fetches a source first.
+func drift(home string, verdicts []app.VerdictView, first map[string]bool, fetches bool) (out, own []item) {
 	var stops []obstacle
 	var settings []item
 	var order []place
@@ -129,9 +120,8 @@ func drift(home string, verdicts []app.VerdictView, waits map[string]bool, w wai
 			stops = append(stops, obstacle{at: it, path: v.Destination, reason: cmp.Or(v.Reason, v.Destination+": cannot be read"), link: v.Link})
 			continue
 		}
-		file, known := w.see(v.Origin, it, verdictFile(home, v, it))
+		file, known := beforeFetch(fetches, it, verdictFile(home, v, it))
 		if !known {
-			hidden = true
 			continue
 		}
 		if v.Key != "" {
@@ -148,7 +138,7 @@ func drift(home string, verdicts []app.VerdictView, waits map[string]bool, w wai
 		if file.name == hookFile && file.fate != fateFine {
 			at[k] = at[k].registered(adapters.HookEvents(home, v.Destination))
 		}
-		later[k] = later[k] || waits[v.ComponentID]
+		later[k] = later[k] || first[v.ComponentID]
 		groups[k] = append(groups[k], file)
 	}
 	var postponed []item // what comes after an approval or a fix
@@ -170,7 +160,7 @@ func drift(home string, verdicts []app.VerdictView, waits map[string]bool, w wai
 			out = append(out, it)
 		}
 	}
-	return append(blocked(home, stops), out...), own, hidden
+	return append(blocked(home, stops), out...), own
 }
 
 const ownList = "DotCrate's own list of your skills"
@@ -229,10 +219,10 @@ func driftWords(f fate) string {
 }
 
 // cleanScreen says what is installed where, when nothing needs attention.
-func cleanScreen(home string, s *app.Session, verbose bool) screen {
+func cleanScreen(home string, records []app.RecordView, rest string, verbose bool) screen {
 	byRuntime := map[string][]item{}
 	var all []item
-	for _, r := range s.Records() {
+	for _, r := range records {
 		if r.Owner == "shared" { // DotCrate's own list of the skills
 			continue
 		}
@@ -242,10 +232,7 @@ func cleanScreen(home string, s *app.Session, verbose bool) screen {
 		all = append(all, it)
 	}
 	what, _ := tally(componentsFirst(all))
-	out := screen{head: answer(fine, what+" installed, nothing to do")}
-	if len(fetchesFirst(s)) > 0 { // that is next, and can bring more
-		out.head = answer(fine, what+" installed")
-	}
+	out := screen{head: answer(fine, what+" installed"+rest)}
 	var rows []row
 	size := func(rt string) int { return len(merged(byRuntime[rt])) }
 	for _, rt := range slices.SortedFunc(maps.Keys(byRuntime), func(a, b string) int {

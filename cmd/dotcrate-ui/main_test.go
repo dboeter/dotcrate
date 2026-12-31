@@ -82,3 +82,33 @@ func TestOpenFindsTheConfigAndBindsLoopback(t *testing.T) {
 		_ = ln.Close()
 	}
 }
+
+// dotcrate-ui words its help and its errors as dotcrate does.
+func TestHelpAndErrorsReadAsThoseOfDotcrate(t *testing.T) {
+	for args, want := range map[string]struct {
+		out, err string
+		code     int
+	}{
+		"--help":      {out: help},
+		"-h":          {out: help},
+		"--nope":      {err: "✗ --nope is not a flag of dotcrate-ui\n→ dotcrate-ui --help\n", code: 2},
+		"no\x1b[2Jpe": {err: "✗ dotcrate-ui takes no \"no\\x1b[2Jpe\"\n→ dotcrate-ui --help\n", code: 2},
+	} {
+		var out, err strings.Builder
+		if code, done := parse(strings.Fields(args), &out, &err, new(bool)); !done || code != want.code || out.String() != want.out || err.String() != want.err {
+			t.Errorf("%s: exit %d, %v\n%s%s", args, code, done, out.String(), err.String())
+		}
+	}
+	noOpen := false
+	if _, done := parse([]string{"--no-open"}, nil, nil, &noOpen); done || !noOpen {
+		t.Error("--no-open does not start it without a browser")
+	}
+	empty, home := t.TempDir(), t.TempDir()
+	_, err := open(noEnv, empty, home, filepath.Join(home, ".config"), listenLoopback, ui.Options{})
+	if got := failed(err, home, filepath.Join(home, ".config")); got != "✗ No config in this folder or in "+filepath.FromSlash("~/.config/dotcrate")+"\n→ dotcrate init\n" {
+		t.Errorf("no config:\n%s", got)
+	}
+	if got := failed(errors.New("sources.yml: bad\n  line 2\x1b[2J"), home, ""); got != "✗ sources.yml: bad\n    line 2\\x1b[2J\n" {
+		t.Errorf("another error:\n%s", got)
+	}
+}

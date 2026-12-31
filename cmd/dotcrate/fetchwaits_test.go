@@ -15,7 +15,7 @@ import (
 // visible, and so does an error that no fetch solves.
 func TestAWaitingSourceHidesNothingElse(t *testing.T) {
 	const (
-		away  = "named in sources.yml and dotcrate.lock but missing from upstream/\n"
+		away  = "not fetched yet\n"
 		next  = "→ dotcrate install   fetches src-a first\n"
 		first = "Install would fetch src-a first, only then it is clear what changes\n\n"
 		more  = "\n  ! Install fetches src-a first, which can change more than this shows\n"
@@ -36,7 +36,7 @@ func TestAWaitingSourceHidesNothingElse(t *testing.T) {
 		"a borrowed skill is edited": {
 			after: func(t *testing.T, c config) { write(t, installed(c, "skills/gamma/SKILL.md"), "mine\n") },
 			want: map[string]string{
-				"status":            "! 1 error and 1 component need attention\n\n  ✗ src-a                   " + away + "  ! skills/gamma   claude   " + edit + "\n" + next,
+				"status":            "! 1 component and 1 source need attention\n\n  ! src-a                   " + away + "  ! skills/gamma   claude   " + edit + "\n" + next,
 				"install --dry-run": first + "  ! skills/gamma   claude   " + edit + "\n→ dotcrate install\n",
 			},
 		},
@@ -49,7 +49,7 @@ func TestAWaitingSourceHidesNothingElse(t *testing.T) {
 				link(t, at+".old", at)
 			},
 			want: map[string]string{
-				"status":            "! 1 error and 1 component need attention\n\n  ✗ src-a                   " + away + "  ! skills/gamma   claude   something else is in its place\n\n" + next,
+				"status":            "! 1 component and 1 source need attention\n\n  ! src-a                   " + away + "  ! skills/gamma   claude   something else is in its place\n\n" + next,
 				"install --dry-run": first + "  ! skills/gamma   claude   something else is in its place\n\n→ dotcrate install\n",
 			},
 		},
@@ -62,7 +62,7 @@ func TestAWaitingSourceHidesNothingElse(t *testing.T) {
 				link(t, filepath.Join(c.home, "gamma"), at)
 			},
 			want: map[string]string{
-				"status": "! 1 error and 1 file need attention\n\n  ✗ src-a                             " + away +
+				"status": "! 1 file and 1 source need attention\n\n  ! src-a                             " + away +
 					"  ✗ ~/.claude/skills/gamma   claude   a link to ~/gamma, DotCrate needs a real directory\n\n→ dotcrate import   says whose the links are\n",
 				"install --dry-run": "✗ Install would stop, something is in the way\n\n  ✗ ~/.claude/skills/gamma   claude   a link to ~/gamma, DotCrate needs a real directory\n" +
 					more + "\n→ dotcrate import   says whose the links are\n",
@@ -79,14 +79,14 @@ func TestAWaitingSourceHidesNothingElse(t *testing.T) {
 				}
 			},
 			want: map[string]string{
-				"status":            "! 1 error and 1 component need attention\n\n  ✗ src-a                   " + away + "  ! skills/gamma   claude   something else is in its place\n\n" + next,
+				"status":            "! 1 component and 1 source need attention\n\n  ! src-a                   " + away + "  ! skills/gamma   claude   something else is in its place\n\n" + next,
 				"install --dry-run": first + "  ! skills/gamma   claude   something else is in its place\n\n→ dotcrate install\n",
 			},
 		},
 		"a hook is taken out of the settings": {
 			after: func(t *testing.T, c config) { write(t, installed(c, "settings.json"), "{}\n") },
 			want: map[string]string{
-				"status":            "! 1 error and 1 setting need attention\n\n  ✗ src-a                    " + away + "  + settings.json   claude   hooks.Stop, missing\n\n" + next,
+				"status":            "! 1 setting and 1 source need attention\n\n  ! src-a                    " + away + "  + settings.json   claude   hooks.Stop, missing\n\n" + next,
 				"install --dry-run": "1 setting would change\n\n  + settings.json   claude   hooks.Stop\n" + more + "\n→ dotcrate install\n",
 			},
 		},
@@ -97,15 +97,15 @@ func TestAWaitingSourceHidesNothingElse(t *testing.T) {
 				write(t, installed(c, "skills/gamma/SKILL.md"), "mine\n")
 			},
 			want: map[string]string{
-				"status":            "! 1 error and 2 components need attention\n\n  ✗ src-a                   " + away + "  ! skills/alpha   claude   " + edit + "  ! skills/gamma   claude   " + edit + "\n" + next,
-				"install --dry-run": "✗ Install fetches src-a first, only then it is clear what changes\n\n  ! skills/alpha   claude   " + edit + "  ! skills/gamma   claude   " + edit + "\n→ dotcrate install\n",
+				"status":            "! 2 components and 1 source need attention\n\n  ! src-a                   " + away + "  ~ skills/alpha   claude   edited there, install replaces your edit\n  ! skills/gamma   claude   " + edit + "\n" + next,
+				"install --dry-run": "1 component would change\n\n  ~ skills/alpha   claude   replaces your edit, after a backup\n  ! skills/gamma   claude   " + edit + more + "\n→ dotcrate install\n",
 			},
 		},
 		"nothing else is left to select": {
 			before: func(t *testing.T, c config) { selects(t, c, "    skills: {all: true, exclude: [alpha]}\n") },
 			want: map[string]string{
-				"status":            "! 1 error needs attention\n\n  ✗ src-a   " + away + "\n" + next,
-				"install --dry-run": "✗ Install fetches src-a first, only then it is clear what changes\n→ dotcrate install\n",
+				"status":            "! 1 source needs attention\n\n  ! src-a   " + away + "\n" + next,
+				"install --dry-run": strings.TrimSuffix(first, "\n") + "→ dotcrate install\n",
 			},
 		},
 		"a file that is not there": {
@@ -113,7 +113,7 @@ func TestAWaitingSourceHidesNothingElse(t *testing.T) {
 				selects(t, c, "    skills: all\n    hooks: all\n    instructions: missing.md\n")
 			},
 			want: map[string]string{
-				"status":            "! 2 errors need attention\n\n  ✗ src-a                  " + away + "  ✗ install.yml   claude   instructions \"missing.md\" for runtime claude is not a file in the config\n",
+				"status":            "! 1 error and 1 source need attention\n\n  ✗ install.yml   claude   instructions \"missing.md\" for runtime claude is not a file in the config\n  ! src-a                  " + away,
 				"install --dry-run": "✗ Install would stop, 1 error to fix first\n\n  ✗ install.yml   claude   instructions \"missing.md\" for runtime claude is not a file in the config\n" + more,
 			},
 		},
@@ -122,7 +122,7 @@ func TestAWaitingSourceHidesNothingElse(t *testing.T) {
 				write(t, filepath.Join(c.RepoRoot, "hooks", "g", "HOOK.md"), strings.Replace(claudeStop, "Stop:", "Stopp:", 1))
 			},
 			want: map[string]string{
-				"status":            "! 2 errors need attention\n\n  ✗ src-a               " + away + "  ✗ hooks/g   HOOK.md   claude block: unknown claude event \"Stopp\"\n",
+				"status":            "! 1 error and 1 source need attention\n\n  ✗ hooks/g   HOOK.md   claude block: unknown claude event \"Stopp\"\n  ! src-a               " + away,
 				"install --dry-run": "✗ Install would stop, 1 error to fix first\n\n  ✗ hooks/g   HOOK.md   claude block: unknown claude event \"Stopp\"\n" + more,
 			},
 		},
@@ -143,7 +143,7 @@ func TestAWaitingSourceHidesNothingElse(t *testing.T) {
 				vettest.Approve(c.RepoRoot)
 			},
 			want: map[string]string{
-				"status":    "! 1 error needs attention\n\n  ✗ src-a   " + away + "\n" + next,
+				"status":    "! 1 source needs attention\n\n  ! src-a   " + away + "\n" + next,
 				"uninstall": "✗ Nothing removed, src-a must be fetched first\n" + next,
 			},
 		},
@@ -173,13 +173,151 @@ func TestAWaitingSourceHidesNothingElse(t *testing.T) {
 	}
 }
 
+// An error, a review or something in the way that no fetch solves is known while
+// a source is away, also when install.yml names what that source has. Install
+// would fetch and then refuse, so it is not the next step.
+func TestWhatNoFetchSolvesComesBeforeTheFetch(t *testing.T) {
+	const (
+		names  = "runtimes:\n  claude:\n    skills: [alpha, delta, gamma]\n"
+		all    = "runtimes:\n  claude:\n    skills: all\n"
+		more   = "\n  ! Install fetches src-a first, which can change more than this shows\n"
+		broken = "SKILL.md   frontmatter: missing opening delimiter"
+	)
+	for name, c := range map[string]struct {
+		yml    string
+		change func(t *testing.T, repo, claude string)
+		want   map[string]string
+	}{
+		"an override of an own component that is gone": {
+			yml: all + "overrides:\n  own/nope: new\n",
+			want: map[string]string{
+				"status":            "! 1 error and 1 source need attention\n\n  ✗ install.yml   override key \"own/nope\" matches no discovered component (want origin/name)\n  ! src-a         not fetched yet\n",
+				"install --dry-run": "✗ Install would stop, 1 error to fix first\n\n  ✗ install.yml   override key \"own/nope\" matches no discovered component (want origin/name)\n" + more,
+				"uninstall":         "✗ Nothing removed, 1 error to fix first\n\n  ✗ install.yml   override key \"own/nope\" matches no discovered component (want origin/name)\n",
+			},
+		},
+		"an override of what another source lacks": {
+			yml: names + "overrides:\n  src-a/gamma: g2\n  src-b/nope: new\n",
+			want: map[string]string{
+				"status":            "! 1 error and 1 source need attention\n\n  ✗ install.yml   override key \"src-b/nope\" matches no discovered component (want origin/name)\n  ! src-a         not fetched yet\n",
+				"install --dry-run": "✗ Install would stop, 1 error to fix first\n\n  ✗ install.yml   override key \"src-b/nope\" matches no discovered component (want origin/name)\n" + more,
+			},
+		},
+		"an override to the same name": {
+			yml: all + "overrides:\n  src-a/gamma: gamma\n",
+			want: map[string]string{
+				"status":            "! 1 error and 1 source need attention\n\n  ✗ install.yml   override src-a/gamma renames to its shipped name \"gamma\"; delete it\n  ! src-a         not fetched yet\n",
+				"install --dry-run": "✗ Install would stop, 1 error to fix first\n\n  ✗ install.yml   override src-a/gamma renames to its shipped name \"gamma\"; delete it\n" + more,
+			},
+		},
+		"an override to no name": {
+			yml: all + "overrides:\n  src-a/gamma: \"a b\"\n",
+			want: map[string]string{
+				"install --dry-run": "✗ Install would stop, 1 error to fix first\n\n  ✗ install.yml   override src-a/gamma: installed name \"a b\" is not a plain name (letters, digits, \".\", \"_\", \"-\"; starting with a letter, digit or \"_\")\n" + more,
+			},
+		},
+		"an own skill with an error": {
+			yml: names,
+			change: func(t *testing.T, repo, claude string) {
+				write(t, filepath.Join(repo, "skills", "alpha", "SKILL.md"), "no front matter\n")
+			},
+			want: map[string]string{
+				"status":            "! 1 error and 1 source need attention\n\n  ✗ skills/alpha   " + broken + "\n  ! src-a                     not fetched yet\n",
+				"install --dry-run": "✗ Install would stop, 1 error to fix first\n\n  ✗ skills/alpha   " + broken + "\n\n  Otherwise it would change\n  ~ skills/alpha   claude\n" + more,
+			},
+		},
+		"a component to approve": {
+			yml: names,
+			change: func(t *testing.T, repo, claude string) {
+				write(t, filepath.Join(repo, "upstream", "src-b", "skills", "delta", "SKILL.md"), skillText("delta")+"more\n")
+			},
+			want: map[string]string{
+				"status":            "! 1 component and 1 source need attention\n\n  ! src-a                  not fetched yet\n  ! skills/delta   src-b   not approved yet\n\n→ dotcrate review\n",
+				"install --dry-run": "✗ Install would stop, skills/delta is not approved\n\n  Otherwise it would change\n  ~ skills/delta   claude\n" + more + "\n→ dotcrate review\n",
+				"import":            "✓ Nothing to import\n\n  DotCrate manages 3 components here already\n\n→ dotcrate review\n",
+			},
+		},
+		"a linked directory": {
+			yml: names,
+			change: func(t *testing.T, repo, claude string) {
+				at := filepath.Join(claude, "skills")
+				if err := os.Rename(at, at+".old"); err != nil {
+					t.Fatal(err)
+				}
+				link(t, at+".old", at)
+			},
+			want: map[string]string{
+				"status":            "! 1 file and 1 source need attention\n\n  ! src-a                       not fetched yet\n  ✗ ~/.claude/skills   claude   a link to ~/.claude/skills.old, DotCrate needs a real directory\n\n→ dotcrate import   says whose the links are\n",
+				"install --dry-run": "✗ Install would stop, something is in the way\n\n  ✗ ~/.claude/skills   claude   a link to ~/.claude/skills.old, DotCrate needs a real directory\n" + more + "\n→ dotcrate import   says whose the links are\n",
+			},
+		},
+		"a file in place of a skill": {
+			yml: names,
+			change: func(t *testing.T, repo, claude string) {
+				at := filepath.Join(claude, "skills", "alpha")
+				if err := os.Rename(at, at+".old"); err != nil {
+					t.Fatal(err)
+				}
+				write(t, at, "mine\n")
+			},
+			want: map[string]string{
+				"status":            "! 1 file and 1 source need attention\n\n  ! src-a                             not fetched yet\n  ✗ ~/.claude/skills/alpha   claude   a file, DotCrate needs a directory there; move it away\n",
+				"install --dry-run": "✗ Install would stop, something is in the way\n\n  ✗ ~/.claude/skills/alpha   claude   a file, DotCrate needs a directory there; move it away\n" + more,
+			},
+		},
+	} {
+		for args, want := range c.want {
+			t.Run(name+"/"+args, func(t *testing.T) {
+				cfg, home := vendoredRepo(t)
+				for file, pin := range map[string]string{"sources.yml": "url: https://example.com/b\n          ref: v1", "dotcrate.lock": "sha: bbbb"} {
+					at := filepath.Join(cfg.RepoRoot, file)
+					write(t, at, read(t, at)+"      - path: src-b\n        git:\n          "+pin+"\n")
+				}
+				write(t, filepath.Join(cfg.RepoRoot, "upstream", "src-b", "skills", "delta", "SKILL.md"), skillText("delta"))
+				vettest.Approve(cfg.RepoRoot)
+				mustDo(t, cfg, home, "install")
+				source := filepath.Join(cfg.RepoRoot, "upstream", "src-a")
+				if err := os.Rename(source, filepath.Join(t.TempDir(), "src-a")); err != nil {
+					t.Fatal(err)
+				}
+				write(t, filepath.Join(cfg.RepoRoot, "install.yml"), c.yml)
+				if c.change != nil {
+					c.change(t, cfg.RepoRoot, filepath.Join(home, ".claude"))
+				}
+				mustSay(t, args, outputOf(cfg, home, strings.Fields(args)...), want)
+				if name == "a component to approve" {
+					if out, err := reviewWith(mustLoad(t, cfg, home), "", "y\n", true); err != nil || !strings.HasPrefix(out, "skills/delta   src-b") || !strings.HasSuffix(out, "\n✓ Approved\n") {
+						t.Errorf("review = %v\n%s", err, out)
+					}
+				}
+			})
+		}
+	}
+}
+
+// An own component that cannot be rendered is an error of the config, which
+// status lists as check does.
+func TestStatusListsWhatCannotBeRendered(t *testing.T) {
+	cfg, home := minimalRepo(t)
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills: all\noverrides:\n  own/tidy: neat\n")
+	write(t, filepath.Join(cfg.RepoRoot, "skills", "tidy", "SKILL.md"), "no front matter\n")
+	const line = "\n  ✗ skills/neat   SKILL.md   frontmatter: missing opening delimiter\n"
+	mustSay(t, "status", mustDo(t, cfg, home, "status"), "! 1 error needs attention\n"+line)
+	mustSay(t, "the dry run", outputOf(cfg, home, "install", "--dry-run"), "✗ Install would stop, 1 error to fix first\n"+line)
+	mustSay(t, "check", outputOf(cfg, home, "check"), "✗ 1 error\n"+line)
+}
+
 // In a long list each source keeps a line of its own, with its name.
 func TestALongListNamesEachSource(t *testing.T) {
-	items := changedSources([]string{"one", "two"}, nil)
+	repo := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(repo, "upstream", "one"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	items := awaited(repo, []string{"one", "two"}, nil)
 	for i := range foldAbove + 1 {
 		items = append(items, item{kind: kindSkill, name: fmt.Sprint(i), where: "claude", mark: changed, why: "out of date"})
 	}
 	var s screen
 	s.list(items, false, "")
-	mustSay(t, "the list", seen(screen{head: "h", blocks: s.blocks}), "h\n\n  ~ claude   16 skills   out of date\n\n  ! one   changed since the last fetch\n  ! two   changed since the last fetch\n")
+	mustSay(t, "the list", seen(screen{head: "h", blocks: s.blocks}), "h\n\n  ~ claude   16 skills   out of date\n\n  ! one   changed since the last fetch\n  ! two   not fetched yet\n")
 }

@@ -1,23 +1,20 @@
 package main
 
 import (
-	"errors"
+	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"github.com/dboeter/dotcrate/internal/app"
 	"github.com/dboeter/dotcrate/internal/check"
-	"github.com/dboeter/dotcrate/internal/components"
 	"github.com/dboeter/dotcrate/internal/core"
 	"github.com/dboeter/dotcrate/internal/fetch"
 	"github.com/dboeter/dotcrate/internal/flock"
-	"github.com/dboeter/dotcrate/internal/plan"
 )
 
 // Before a source is fetched, nobody knows what it brings. So a command names
-// the source and says nothing that the fetch can change. The rest stays in
-// sight: an error that no fetch solves, and what somebody did at a runtime.
+// the source, and for the rest goes by the config without it
+// (plan.Config.Before): then it says nothing that the fetch can change.
 
 // notFetched names the sources that are not here as sources.yml has them: one
 // that is not there, as on a second computer, or one that changed in
@@ -35,99 +32,69 @@ func notFetched(s *app.Session) []string {
 	return stale
 }
 
-// fetchesFirst names the sources that the next install fetches, before it
-// checks anything. It is empty when an error has to be solved before that: one
-// that the fetch does not solve, such as a source without a pin.
-func fetchesFirst(s *app.Session) []string {
-	sources := slices.DeleteFunc(notFetched(s), func(name string) bool {
-		return !slices.ContainsFunc(s.Sources(), func(src app.SourceView) bool { return src.Name == name && src.Pin != "" })
-	})
-	if len(sources) == 0 {
-		return nil
+// known is the config of s without the sources that are not fetched, and those.
+func known(s *app.Session) (app.ConfigView, []string) {
+	waits := notFetched(s)
+	v, err := s.Before(waits)
+	if err != nil { // a command that runs now holds the lock
+		v, _ = s.Before(nil)
+		return v, nil
 	}
-	f, err := finderFor(plan.Config{RepoRoot: s.ConfigDir()}, s.Home())
-	if err != nil {
-		return nil
-	}
-	solves := f.solvedBy(sources)
-	if slices.ContainsFunc(f.once(s.Findings()), func(v app.FindingView) bool {
-		return v.Level == check.LevelError && !v.Unselected && !solves(v)
-	}) {
-		return nil
-	}
-	return sources
+	return v, waits
 }
 
-// solvedBy tells of an error of the checks whether a fetch of sources can solve
-// it: it is about a component of theirs, or about one that they can have.
-func (f finder) solvedBy(sources []string) func(app.FindingView) bool {
-	if len(sources) == 0 {
-		return func(app.FindingView) bool { return false }
+// fetchesFirst names those of waits that the next install fetches. It is empty
+// when an error has to be solved before that, such as a source without a pin.
+func fetchesFirst(v app.ConfigView, waits []string) []string {
+	if slices.ContainsFunc(v.Needs, func(n app.Need) bool { return n.Kind == app.NeedPlan || n.Kind == app.NeedCheck }) {
+		return nil
 	}
-	noPlan := f.solvable(sources)
-	return func(v app.FindingView) bool {
-		switch {
-		case v.Gate == check.GateLock:
-			return slices.Contains(sources, v.Path)
-		case noPlan != "" && strings.HasSuffix(v.Message, noPlan):
-			return true
-		case v.Gate == check.GateCollision:
-			return slices.ContainsFunc(f.comps, func(c components.Component) bool {
-				return slices.Contains(sources, c.Origin) && installedName(c) == v.Path && strings.Contains(v.Message, c.Key())
-			})
-		}
-		return slices.ContainsFunc(sources, func(name string) bool {
-			return strings.HasPrefix(v.Path, filepath.Join(f.cfg.RepoRoot, "upstream", name)+string(filepath.Separator))
-		})
-	}
+	return waits
 }
 
-// solvable says why there is no plan, when a fetch of sources can solve that.
-func (f finder) solvable(sources []string) string {
-	_, err := validPlan(f.cfg, f.home)
-	missing, theirs := components.UnknownError{}, components.OriginError{}
-	switch {
-	case errors.As(err, &missing):
-		return missing.Error()
-	case errors.As(err, &theirs) && slices.Contains(sources, theirs.Origin):
-		return theirs.Error()
-	}
-	return ""
+// refuses reports whether install stops for one of needs, also when it has
+// fetched all that it lacks.
+func refuses(needs []app.Need) bool {
+	return slices.ContainsFunc(needs, func(n app.Need) bool { return n.Kind != app.NeedDrift || n.Command != "dotcrate install" })
 }
 
-// toApprove counts what waits for a review now: the selected components that
-// nobody approved, without those of the sources that are away.
-func toApprove(s *app.Session, away []string) int {
+// toApprove counts what waits for a review now.
+func toApprove(v app.ConfigView) int {
 	n := 0
-	for _, c := range s.Components() {
-		if c.Selected && c.Approval == app.ApprovalNeedsReview && !slices.Contains(away, c.Source) {
+	for _, c := range v.Components {
+		if c.Selected && c.Approval == app.ApprovalNeedsReview {
 			n++
 		}
 	}
 	return n
 }
 
-// waiting holds the sources that are not fetched yet.
-type waiting struct {
-	sources []string
-	noPlan  bool // so everything seems to be dropped
+// awaited is a line for each of sources that found has no error about.
+func awaited(repo string, sources []string, found []app.FindingView) []item {
+	var out []item
+	for _, name := range sources {
+		if slices.ContainsFunc(found, func(v app.FindingView) bool { return v.Gate == check.GateLock && v.Path == name }) {
+			continue
+		}
+		why := "changed since the last fetch"
+		if fi, err := os.Stat(filepath.Join(repo, "upstream", name)); err != nil || !fi.IsDir() {
+			why = "not fetched yet"
+		}
+		out = append(out, item{kind: kindSource, name: name, what: plain(name), mark: attention, why: dim(why), odd: true})
+	}
+	return out
 }
 
-// see is f, a file or a key of it that comes from origin, as far as it is known
-// before the fetch what install does with it. It is false when only the fetch
-// decides that: for what the sources bring, for a key that registers their
-// hooks, and for a component that the config seems to have dropped, since all
-// that a missing source brought looks like that. That somebody changed it there
-// is known.
-func (w waiting) see(origin string, it item, f file) (file, bool) {
-	if len(w.sources) == 0 || f.fate == fateFine || it.removed {
-		return f, true
-	}
-	theirs := it.registers || slices.Contains(w.sources, origin)
-	if slices.Contains([]fate{fateDropped, fateGone, fateKept, fateOther, fateReplaced}, f.fate) {
-		theirs = theirs || w.noPlan || slices.Contains([]string{kindSkill, kindAgent, kindHook}, it.kind)
-	}
-	if !theirs {
+// beforeFetch is f, a file or a key of it, as far as it is known what install
+// does with it. When install fetches first, that is false for what only the
+// fetch decides: a component that the config seems to have dropped, since all
+// that a source brought looks like that without it, and a key that registers
+// hooks, since those of a source can be in it too. That somebody changed it
+// there is known.
+func beforeFetch(fetches bool, it item, f file) (file, bool) {
+	dropped := slices.Contains([]fate{fateDropped, fateGone, fateKept, fateOther, fateReplaced}, f.fate) &&
+		slices.Contains([]string{kindSkill, kindAgent, kindHook}, it.kind)
+	if !fetches || f.fate == fateFine || it.removed || !dropped && !it.registers {
 		return f, true
 	}
 	open := file{path: f.path, name: f.name, fate: fateOpen}
@@ -136,22 +103,9 @@ func (w waiting) see(origin string, it item, f file) (file, bool) {
 	case fateOther:
 		open.says = "something else is in its place"
 	case fateForeign:
-		open.says = "another file is there, install can replace it"
-		if it.kind == kindSetting {
-			open.says = "another value is there, install can replace it"
-		}
+		open.says = "another value is there, install can replace it"
 	default:
 		return f, false
 	}
 	return open, true
-}
-
-// edits lists what somebody changed at the runtimes since the last install, for
-// when there is no plan to compare with.
-func (w waiting) edits(cfg plan.Config, home string) []item {
-	f, err := foresee(cfg, home, nil)
-	if err != nil {
-		return nil
-	}
-	return slices.DeleteFunc(changes{home: home, waits: w}.items(f), func(it item) bool { return it.fate != fateOpen })
 }

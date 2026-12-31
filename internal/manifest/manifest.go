@@ -28,6 +28,9 @@ type IncludeList struct {
 	Names   []string
 	Exclude []string
 	Preset  string
+	// Awaits are the names that plan.Config.Before took out of Names or Exclude.
+	// install.yml never sets it.
+	Awaits []string
 }
 
 // Selected reports whether the list asks for the type at all: an empty
@@ -36,7 +39,7 @@ func (l IncludeList) Selected() bool { return l.All || len(l.Names) > 0 || len(l
 
 // Clone returns a deep copy of l.
 func (l IncludeList) Clone() IncludeList {
-	l.Names, l.Exclude = slices.Clone(l.Names), slices.Clone(l.Exclude)
+	l.Names, l.Exclude, l.Awaits = slices.Clone(l.Names), slices.Clone(l.Exclude), slices.Clone(l.Awaits)
 	return l
 }
 

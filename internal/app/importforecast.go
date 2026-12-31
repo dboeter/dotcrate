@@ -48,6 +48,9 @@ func (s *Session) forecastInstall(cfg plan.Config) (forecast, error) {
 	} else if out.fetches, err = fetch.Stale(s.repo, core.SnapshotDir(s.home, s.repo)); err != nil {
 		return out, err
 	}
+	if cfg, err = cfg.Before(out.fetches); err != nil {
+		return out, err
+	}
 	findings, err := check.ForInstall(cfg, s.home)
 	if err != nil {
 		return out, err

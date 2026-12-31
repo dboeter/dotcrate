@@ -13,6 +13,7 @@ import (
 	"unicode"
 
 	"github.com/dboeter/dotcrate/internal/components"
+	"github.com/dboeter/dotcrate/internal/manifest"
 	"github.com/dboeter/dotcrate/internal/plan"
 )
 
@@ -109,20 +110,23 @@ func parseHook(c components.Component) (hookComponent, error) {
 	return h, nil
 }
 
-// requirementsMet fails when runtime does not select a hook that h requires.
-// all are the components of the config.
-func (h hookComponent) requirementsMet(selected map[string]hookComponent, all []components.Component, runtime string) error {
+// requirementsMet fails when runtime does not select a hook that h requires,
+// and awaited does not have it.
+func (h hookComponent) requirementsMet(selected map[string]hookComponent, awaited func(lib string) bool, runtime string) error {
 	for _, lib := range h.requires {
-		if _, ok := selected[lib]; ok {
-			continue
+		if _, ok := selected[lib]; !ok && !awaited(lib) {
+			return fmt.Errorf("hook %s requires %s, which is not selected for runtime %s; add it to the hooks list", h.c.Name, lib, runtime)
 		}
-		err := fmt.Errorf("hook %s requires %s, which is not selected for runtime %s; add it to the hooks list", h.c.Name, lib, runtime)
-		if !slices.ContainsFunc(all, func(c components.Component) bool { return c.Type == components.Hook && c.Name == lib }) {
-			return components.UnknownError{Err: err}
-		}
-		return components.OriginError{Origin: h.c.Origin, Err: err}
 	}
 	return nil
+}
+
+// awaited reports whether list selects the hook lib and no component has that
+// name, but a source can that cfg is without. A name that list leaves out waits
+// in Awaits too.
+func awaited(cfg plan.Config, list manifest.IncludeList, resolved []components.Component, lib string) bool {
+	known := slices.ContainsFunc(resolved, func(c components.Component) bool { return c.Type == components.Hook && c.Name == lib })
+	return len(cfg.Without) > 0 && !known && slices.Contains(list.Awaits, lib) != list.All
 }
 
 // HookEvents names the events for which the hook with its HOOK.md at path is
@@ -194,7 +198,7 @@ func hookFragment(cfg plan.Config, f hookFormat, hooksDir string) ([]byte, error
 	groups := map[string]any{}
 	for _, name := range slices.Sorted(maps.Keys(byName)) {
 		h := byName[name]
-		if err := h.requirementsMet(byName, resolved, f.runtime); err != nil {
+		if err := h.requirementsMet(byName, func(lib string) bool { return awaited(cfg, list, resolved, lib) }, f.runtime); err != nil {
 			return nil, err
 		}
 		if h.library() {
@@ -202,8 +206,8 @@ func hookFragment(cfg plan.Config, f hookFormat, hooksDir string) ([]byte, error
 		}
 		block, ok := h.blocks[f.runtime]
 		if !ok {
-			return nil, components.OriginError{Origin: h.c.Origin, Err: fmt.Errorf("hook %s has no %s: block, so its author has not checked it against %s; exclude it for %s or add a block",
-				name, f.runtime, f.runtime, f.runtime)}
+			return nil, fmt.Errorf("hook %s has no %s: block, so its author has not checked it against %s; exclude it for %s or add a block",
+				name, f.runtime, f.runtime, f.runtime)
 		}
 		dir := filepath.ToSlash(filepath.Join(hooksDir, name))
 		into := events
@@ -338,7 +342,10 @@ func checkDirPath(h hookComponent, byName map[string]hookComponent, p string) er
 		if lib == "" || !slices.Contains(h.requires, lib) {
 			return fmt.Errorf("names library %q, which requires: does not list", lib)
 		}
-		owner, rel = byName[lib], rest
+		if owner, ok = byName[lib]; !ok { // its source is not fetched yet
+			return nil
+		}
+		rel = rest
 	}
 	segs := strings.Split(rel, "/")
 	dir := owner.c.Path

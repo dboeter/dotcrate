@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"os/signal"
@@ -18,7 +17,6 @@ import (
 	"github.com/dboeter/dotcrate/internal/history"
 	"github.com/dboeter/dotcrate/internal/manifest"
 	"github.com/dboeter/dotcrate/internal/plan"
-	"github.com/dboeter/dotcrate/internal/textfmt"
 	"github.com/dboeter/dotcrate/internal/vet"
 )
 
@@ -35,7 +33,13 @@ func (r refusal) Unwrap() error { return r.err }
 
 func (r refusal) screen(head string, verbose bool) screen {
 	s := screen{head: answer(stopped, head+r.why), next: r.next}
-	s.list(r.items, verbose, "-v")
+	items := slices.Clone(r.items)
+	for i := range items {
+		if items[i].why == dim(notApproved) { // the answer says it of all of them
+			items[i].why = ""
+		}
+	}
+	s.list(items, verbose, "-v")
 	return s
 }
 
@@ -63,8 +67,7 @@ func refuseUnpinned(repoRoot string) error {
 }
 
 // refuseErrors refuses a config with an error in what install.yml selects.
-// fetches holds the sources that install fetches before it checks.
-func refuseErrors(cfg plan.Config, home string, fetches []string) error {
+func refuseErrors(cfg plan.Config, home string) error {
 	found, err := check.ForInstall(cfg, home)
 	if err != nil {
 		return err
@@ -77,7 +80,7 @@ func refuseErrors(cfg plan.Config, home string, fetches []string) error {
 	for _, v := range found {
 		views = append(views, findingView(v))
 	}
-	errs := f.errors(slices.DeleteFunc(f.once(views), f.solvedBy(fetches)))
+	errs := f.errors(views)
 	if len(errs) == 0 {
 		return nil
 	}
@@ -86,8 +89,7 @@ func refuseErrors(cfg plan.Config, home string, fetches []string) error {
 
 // refuseUnapproved refuses a borrowed component that nobody approved (ADR
 // 0012). One that can never be approved is an error, so refuseErrors has it.
-// fetches holds the sources that install fetches before it checks.
-func refuseUnapproved(cfg plan.Config, fetches []string) error {
+func refuseUnapproved(cfg plan.Config) error {
 	err := vet.Gate(cfg)
 	if !errors.Is(err, vet.ErrUnapproved) {
 		return err
@@ -95,10 +97,6 @@ func refuseUnapproved(cfg plan.Config, fetches []string) error {
 	pending, perr := vet.Pending(cfg)
 	if perr != nil || len(pending) == 0 {
 		return err
-	}
-	pending = slices.DeleteFunc(pending, func(p vet.Item) bool { return slices.Contains(fetches, p.Source) })
-	if len(pending) == 0 {
-		return nil
 	}
 	r := refusal{items: unapproved(pending), next: []hint{{"dotcrate review", ""}}, err: err}
 	if len(pending) == 1 {
@@ -166,14 +164,14 @@ func install(cfg plan.Config, home string, verbose bool) (screen, error) {
 	if err != nil {
 		return fetched, err
 	}
-	if err := refuseErrors(cfg, home, nil); err != nil {
+	if err := refuseErrors(cfg, home); err != nil {
 		return fetched, err
 	}
 	records, err := plan.Compose(cfg, home)
 	if err != nil {
 		return fetched, err
 	}
-	if err := refuseUnapproved(cfg, nil); err != nil {
+	if err := refuseUnapproved(cfg); err != nil {
 		return fetched, err
 	}
 	f, err := foresee(cfg, home, records)
@@ -203,14 +201,34 @@ func install(cfg plan.Config, home string, verbose bool) (screen, error) {
 	} else {
 		s.head = answer(fine, strings.TrimSuffix("Already up to date, "+inPlace(home, records), ", "))
 	}
-	more := "dotcrate status -v"
-	if slices.ContainsFunc(items, func(it item) bool { return it.mark == gone }) { // status has no line for it
-		more = ""
+	later := ""
+	if allThere(home, records, items) {
+		later = "dotcrate status -v"
 	}
-	s.list(items, verbose, more)
+	s.listDone(items, verbose, later)
 	s.noteTakenOver(items, verbose)
 	s.addNotes(home, notes())
 	return s, nil
+}
+
+// allThere reports whether items are all that the plan has at their runtimes.
+// Then status names them, since it lists what is there.
+func allThere(home string, records []plan.Record, items []item) bool {
+	changed, runtimes := map[place]bool{}, map[string]bool{}
+	for _, it := range items {
+		switch {
+		case it.own || it.follows:
+			continue
+		case it.mark == gone || it.kind == kindSetting:
+			return false
+		}
+		changed[placeOf(it)], runtimes[it.where] = true, true
+	}
+	return !slices.ContainsFunc(records, func(r plan.Record) bool {
+		at := placedAt(home, r.Destination, r.From.Type, r.From.Installed)
+		at.where = r.Owner
+		return runtimes[r.Owner] && r.Kind != plan.KindMerge && !changed[placeOf(at)]
+	})
 }
 
 func (s *screen) addNotes(home string, notes []adapters.Note) {
@@ -250,7 +268,7 @@ func (p stop) words(err error, verbose bool) error {
 		s.head = answer(stopped, name+" stopped halfway, "+what+" "+strings.Replace(past, "installed", "changed", 1))
 	}
 	s.add(why...)
-	s.list(items, verbose, "")
+	s.listDone(items, verbose, "")
 	s.noteTakenOver(items, verbose)
 	if files := p.lackHooks(items); len(files) > 0 {
 		s.add("  " + mark(attention) + " " + plain("A hook does nothing until it is in "+list(files)))
@@ -317,7 +335,7 @@ func fetchFirst(cfg plan.Config, home string, verbose bool) (screen, error) {
 		}
 		s.add(lines...)
 	}
-	return s, err
+	return s, downloadFailed(home, err, verbose)
 }
 
 // inPlace counts what the plan installs, and is empty when that is nothing.
@@ -336,7 +354,7 @@ func inPlace(home string, records []plan.Record) string {
 // list of the skills. stale is what install fetches first, which can bring more.
 func (f finder) nothingYet(stale []string) screen {
 	if len(stale) > 0 {
-		return screen{head: answer("", "Install would fetch "+list(stale)+onlyThen), next: []hint{{"dotcrate install", ""}}}
+		return screen{head: answer("", "Install would fetch "+list(stale)+" first, only then it is clear what changes"), next: []hint{{"dotcrate install", ""}}}
 	}
 	if len(f.comps) == 0 {
 		return screen{head: answer("", "Nothing to install yet, your config has no components"), next: []hint{
@@ -358,8 +376,7 @@ var borrowHint = hint{"dotcrate add <git-url>", "borrow from a repository"}
 
 // dryRunCommand is dotcrate install --dry-run: it shows what install would
 // change, and fetches and writes nothing (ADR 0024). verbose prints the
-// whole plan before that, for scripts. It fails when install would refuse,
-// or when the plan cannot be read until install has fetched.
+// whole plan before that, for scripts. It fails when install would refuse.
 func dryRunCommand(verbose bool) command {
 	return withRepoReadLock(func(cfg plan.Config, home string) (screen, error) {
 		return dryRun(cfg, home, verbose)
@@ -370,23 +387,25 @@ func dryRun(cfg plan.Config, home string, verbose bool) (screen, error) {
 	if _, err := cfg.LoadInstall(); err != nil {
 		return screen{}, err // install stops for it before it fetches
 	}
-	// what install would fetch comes first: the plan may read a component
-	// only that fetch brings
 	stale, refused, err := unfetched(cfg, home)
 	if err != nil {
 		return screen{}, err
 	}
+	if cfg, err = cfg.Before(stale); err != nil {
+		return screen{}, err
+	}
+	if refused != nil { // for want of a pin, so it fetches nothing
+		stale = nil
+	}
 	records, err := validPlan(cfg, home)
 	if err != nil {
-		switch why := refuseErrors(cfg, home, stale); {
-		case refused != nil: // for want of a pin, so it fetches nothing
-			return screen{}.wouldStop(refused, nil, nil, verbose)
-		case why != nil:
-			return screen{}.wouldStop(why, nil, stale, verbose)
-		case len(stale) > 0:
-			return screen{}, waitsForFetch(stale, waiting{stale, true}.edits(cfg, home), err, verbose)
+		if refused == nil {
+			refused = refuseErrors(cfg, home)
 		}
-		return screen{}, err
+		if refused == nil {
+			return screen{}, err
+		}
+		return screen{}.wouldStop(refused, nil, stale, verbose)
 	}
 	var s screen
 	if verbose {
@@ -398,12 +417,12 @@ func dryRun(cfg plan.Config, home string, verbose bool) (screen, error) {
 	if err != nil {
 		return s, err
 	}
-	w := changes{home: home, waits: waiting{sources: stale}}
+	w := changes{home: home, fetches: len(cfg.Without) > 0}
 	items := w.items(f)
-	if refused != nil {
-		return s.wouldStop(refused, items, nil, verbose)
+	if refused == nil {
+		refused = firstRefusal(cfg, home, items)
 	}
-	if refused := firstRefusal(cfg, home, stale, items); refused != nil {
+	if refused != nil {
 		return s.wouldStop(refused, items, stale, verbose)
 	}
 	switch sum, own := w.sum(items), onlyOwn(items); {
@@ -429,19 +448,6 @@ func dryRun(cfg plan.Config, home string, verbose bool) (screen, error) {
 	return s, nil
 }
 
-const onlyThen = " first, only then it is clear what changes"
-
-// waitsForFetch refuses a dry run whose plan names what is not there yet.
-// edits is what somebody changed at the runtimes.
-func waitsForFetch(stale []string, edits []item, err error, verbose bool) error {
-	s := screen{head: answer(stopped, "Install fetches "+list(stale)+onlyThen), next: []hint{{"dotcrate install", ""}}}
-	s.list(edits, verbose, "-v")
-	if verbose {
-		s.add(errorLines(textfmt.EscapeError(err))...)
-	}
-	return failure{s, fmt.Errorf("cannot show the plan before install fetches %s: %w", list(stale), err)}
-}
-
 func fetchNote(stale []string) []text {
 	if len(stale) == 0 {
 		return nil
@@ -450,11 +456,11 @@ func fetchNote(stale []string) []text {
 }
 
 // firstRefusal runs the gates of install in its order.
-func firstRefusal(cfg plan.Config, home string, stale []string, items []item) error {
-	if err := refuseErrors(cfg, home, stale); err != nil {
+func firstRefusal(cfg plan.Config, home string, items []item) error {
+	if err := refuseErrors(cfg, home); err != nil {
 		return err
 	}
-	if err := refuseUnapproved(cfg, stale); err != nil {
+	if err := refuseUnapproved(cfg); err != nil {
 		return err
 	}
 	return refuseBlocked(items)
@@ -556,9 +562,11 @@ func parseUninstall(args []string, _ bool) (invocation, error) {
 // refusePlan words why there is no plan for a command to go by. head says what
 // that did not do.
 func refusePlan(cfg plan.Config, home, head string, err error, verbose bool) error {
+	stale, unpinned, _ := unfetched(cfg, home)
+	cfg, berr := cfg.Before(stale)
 	found, ferr := check.Config(cfg, home)
 	f, cerr := finderFor(cfg, home)
-	if ferr != nil || cerr != nil {
+	if berr != nil || ferr != nil || cerr != nil {
 		return err
 	}
 	var views []app.FindingView
@@ -567,13 +575,11 @@ func refusePlan(cfg plan.Config, home, head string, err error, verbose bool) err
 			views = append(views, findingView(v))
 		}
 	}
-	views = f.once(views)
-	if len(f.errors(views)) == 0 {
-		return err
-	}
-	stale, unpinned, _ := unfetched(cfg, home)
-	if errs := f.errors(slices.DeleteFunc(views, f.solvedBy(stale))); len(errs) > 0 {
+	if errs := f.errors(views); len(errs) > 0 {
 		return failure{refusal{why: plural(len(errs), "error") + " to fix first", items: errs}.screen(head, verbose), err}
+	}
+	if len(stale) == 0 {
+		return err
 	}
 	r := refusal{}
 	if !errors.As(unpinned, &r) {

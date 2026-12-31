@@ -67,12 +67,15 @@ func (p printer) lines(ls []text) error {
 }
 
 func reviewRun(s *app.Session, key string, in io.Reader, out printer, interactive, verbose bool) (screen, error) {
-	views, err := vetViews(s, key)
-	if fetches := notFetched(s); len(fetches) > 0 && !errors.Is(err, errOwn) {
-		all := len(views)
-		views = slices.DeleteFunc(views, func(v toReview) bool { return !v.Approved && slices.Contains(fetches, v.Source) })
-		if len(views) == 0 { // what was asked for can be in there
-			return notYet(s, all > 0, err)
+	views, err := vetViews(s, key, nil)
+	if config, waits := known(s); len(waits) > 0 && !errors.Is(err, errOwn) {
+		left := len(views) > 0 || err != nil // to review or to solve, as the config is here
+		if key == "" {
+			views, err = vetViews(s, key, waits)
+		}
+		views = slices.DeleteFunc(views, func(v toReview) bool { return !v.Approved && slices.Contains(waits, v.Source) })
+		if len(views) == 0 && (err == nil || key != "") { // what was asked for can be in there
+			return notYet(s, config, waits, left, err)
 		}
 	}
 	if err != nil {
@@ -94,25 +97,9 @@ func reviewRun(s *app.Session, key string, in io.Reader, out printer, interactiv
 				return screen{}, err
 			}
 		}
-		if err := out.lines(vetScreen(v.name, v.VetView, verbose).lines()); err != nil {
+		if over, err = end.review(s, v, answers, out, verbose); err != nil {
 			return screen{}, err
 		}
-		if v.Approved || v.Refused != "" || !interactive {
-			end.unasked(v)
-			continue
-		}
-		yes, ended, err := ask(v.name, answers, out)
-		if err != nil {
-			return screen{}, err
-		}
-		if over = ended; !yes {
-			end.left = append(end.left, v)
-			continue
-		}
-		if err := s.Approve(v.ID); err != nil {
-			return screen{}, err
-		}
-		end.approved++
 	}
 	if err := out.print("\n"); err != nil {
 		return screen{}, err
@@ -121,6 +108,30 @@ func reviewRun(s *app.Session, key string, in io.Reader, out printer, interactiv
 		return end.unfinished(), errReported
 	}
 	return end.finished(s), nil
+}
+
+// review shows v and asks about it. ended is the end of the input.
+func (r *reviewEnd) review(s *app.Session, v toReview, answers *bufio.Reader, out printer, verbose bool) (ended bool, err error) {
+	if err := out.lines(vetScreen(v.name, v.VetView, verbose).lines()); err != nil {
+		return false, err
+	}
+	if v.Approved || v.Refused != "" || !r.interactive {
+		r.unasked(v)
+		return false, nil
+	}
+	yes, ended, err := ask(v.name, answers, out)
+	switch {
+	case err != nil:
+		return false, err
+	case !yes:
+		r.left = append(r.left, v)
+		return ended, nil
+	}
+	if err := s.Approve(v.ID); err != nil {
+		return false, err
+	}
+	r.approved++
+	return ended, nil
 }
 
 // ask asks whether to approve name. ended is the end of the input, as by Ctrl-D.
@@ -246,8 +257,8 @@ func (r reviewEnd) whatIsLeft() string {
 
 // finished says what waits for a review after one that left nothing.
 func (r reviewEnd) finished(s *app.Session) screen {
-	away := notFetched(s)
-	switch waiting := toApprove(s, away); {
+	config, away := known(s)
+	switch waiting := toApprove(config); {
 	case r.approved == 0:
 		return screen{head: answer(fine, "Approved already")}
 	case waiting > 0:
@@ -260,16 +271,16 @@ func (r reviewEnd) finished(s *app.Session) screen {
 }
 
 // notYet says that it is too early for a review, since a source is not fetched.
-// It fails when err does, or when something waits for a review.
-func notYet(s *app.Session, waits bool, err error) (screen, error) {
+// It fails when err does, or when something is left to review.
+func notYet(s *app.Session, config app.ConfigView, sources []string, left bool, err error) (screen, error) {
 	next := nextAfter(invocation{verb: "review"}, s.ConfigDir(), s.Home())
-	if first := fetchesFirst(s); len(first) > 0 { // also when another component can be approved
+	if first := fetchesFirst(config, sources); len(first) > 0 && toApprove(config) > 0 { // another component can be approved, but not what was asked for
 		next = []hint{fetchHint(first)}
 	}
 	if err != nil {
 		return screen{}, failure{screen{head: answer(stopped, "Nothing to review yet"), next: next}, err}
 	}
-	if waits {
+	if left {
 		err = errReported
 	}
 	return screen{head: answer(attention, "Nothing to review yet"), next: next}, err
@@ -296,7 +307,8 @@ var errOwn = errors.New("not vendored")
 
 // vetViews finds what to review. key is the type and installed name of a
 // component, or origin/name, which a skill and an agent definition can share.
-func vetViews(s *app.Session, key string) ([]toReview, error) {
+// Without a key it is what waits for a review, but for what waits brought.
+func vetViews(s *app.Session, key string, waits []string) ([]toReview, error) {
 	known, asked := map[string]toReview{}, key
 	var typ app.ComponentType
 	found, own := key == "", false
@@ -318,7 +330,11 @@ func vetViews(s *app.Session, key string) ([]toReview, error) {
 	case own:
 		return nil, failure{screen{head: answer(stopped, asked+" is your own, only what you borrowed is reviewed")}, fmt.Errorf("%s is %w", key, errOwn)}
 	}
-	all, err := s.Vet(key)
+	find := func() ([]app.VetView, error) { return s.Vet(key) }
+	if key == "" {
+		find = func() ([]app.VetView, error) { return s.VetBefore(waits) }
+	}
+	all, err := find()
 	var out []toReview
 	for _, v := range all {
 		if typ == "" || v.Type == typ {
@@ -333,14 +349,16 @@ func vetViews(s *app.Session, key string) ([]toReview, error) {
 // vetScreen is what the operator reads before an approval: whose the
 // component is, what the checks found in it, and every change.
 func vetScreen(name string, v app.VetView, verbose bool) screen {
-	about := map[bool]string{true: "changed since you approved it", false: "shown in full"}[v.Base != ""]
+	about := ", shown in full"
 	switch {
 	case v.Refused != "":
-		about = "cannot be approved"
-	case v.Approved:
-		about = "approved already"
+		about = ", cannot be approved"
+	case v.Base != "" && v.Approved: // the end says that
+		about = ""
+	case v.Base != "":
+		about = ", changed since you approved it"
 	}
-	s := screen{head: bold(name) + "   " + dim(v.Source+", "+about)}
+	s := screen{head: bold(name) + "   " + dim(v.Source+about)}
 	// a file is named by its path in the component
 	_, shipped, _ := strings.Cut(v.Key, "/")
 	root := filepath.Join("upstream", v.Source, string(v.Type), shipped) + string(filepath.Separator)

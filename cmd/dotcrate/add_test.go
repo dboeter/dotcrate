@@ -602,13 +602,13 @@ func TestASourceThatIsOutOfSyncIsNamed(t *testing.T) {
 
 	mustDo(t, cfg, home, "uninstall")
 	selects("[]")
-	mustSay(t, "status with nothing installed", mustDo(t, cfg, home, "status"), "Install would fetch acme first, only then it is clear what changes\n→ dotcrate install\n")
+	mustSay(t, "status with nothing installed", mustDo(t, cfg, home, "status"), "! 1 source needs attention\n\n  ! acme   changed since the last fetch\n\n→ dotcrate install   fetches acme first\n")
 
 	selects("[one, two]")
 	const next = "→ dotcrate install   fetches acme first\n"
 	mustSay(t, "status of a name that is not there", outputOf(cfg, home, "status"), "! 1 source needs attention\n\n  ! acme   changed since the last fetch\n\n"+next)
 	mustSay(t, "check of it", outputOf(cfg, home, "check"), "✗ 1 error\n\n  ✗ install.yml   claude   skills: include list names unknown skill \"two\"\n\n"+next)
 	mustSay(t, "uninstall with it", outputOf(cfg, home, "uninstall"), "✗ Nothing removed, acme must be fetched first\n"+next)
-	mustSay(t, "review of it", outputOf(cfg, home, "review"), "✗ Nothing to review yet\n"+next)
+	mustSay(t, "review of it", outputOf(cfg, home, "review"), "! Nothing to review yet\n"+next)
 	mustSay(t, "install", outputOf(cfg, home, "install"), "✗ Nothing installed, skills/two is not approved\n\n  Fetched acme first, as dotcrate.lock has it\n\n→ dotcrate review\n")
 }

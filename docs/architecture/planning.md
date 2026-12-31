@@ -416,7 +416,9 @@ not by planning.
 - `plan.Config` carries the repo root and, optionally, a staged
   `install.yml` (`Install`) that planners and `check.Run` read instead
   of the file; the [facade](facade.md) uses it to recompose unsaved
-  edits; core passes the same config to every renderer.
+  edits; core passes the same config to every renderer. `Before(sources)`
+  gives the config as far as it is known before a fetch of those sources
+  ([pipeline](README.md#pipeline)).
 
 ## Further exploration
 

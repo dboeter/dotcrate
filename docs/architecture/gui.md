@@ -682,8 +682,8 @@ fails when one has no row. `approval_off` is the answer of the approve
 route when `dotcrate-ui` was not started on a terminal.
 
 - **The port cannot be bound, or no config is found**: `dotcrate-ui` exits
-  with the error (for a missing config, `dotcrate`'s message); nothing is
-  served.
+  with the error (for a missing config, `dotcrate`'s message and next step);
+  nothing is served.
 - **Wrong, used or expired launch token; missing cookie or key; wrong
   `Host`, `Origin` or `Content-Type`**: a bare `403` with no body and
   no revision. Nothing in the session changes.

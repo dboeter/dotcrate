@@ -239,6 +239,7 @@ type Session struct {
 	origInstall, origSources []byte // as read; nil when the file is absent
 	saved                    manifest.Install
 	draft                    manifest.Install
+	without                  []string          // the sources that Before leaves out
 	refs                     map[string]string // staged refs by source
 
 	resolved []components.Component
@@ -381,7 +382,7 @@ func (s *Session) readDescriptions() error {
 // cfg is the plan config over a copy of the draft.
 func (s *Session) cfg() plan.Config {
 	draft := cloneInstall(s.draft)
-	return plan.Config{RepoRoot: s.repo, Install: &draft}
+	return plan.Config{RepoRoot: s.repo, Install: &draft, Without: s.without}
 }
 
 // recompute derives components, plan, findings, and verdicts from the
@@ -391,7 +392,7 @@ func (s *Session) cfg() plan.Config {
 // the gates.
 func (s *Session) recompute() error {
 	cfg := s.cfg()
-	discovered, err := components.Discover(s.repo)
+	discovered, err := cfg.Discover()
 	if err != nil {
 		return err
 	}
@@ -410,11 +411,15 @@ func (s *Session) recompute() error {
 	}
 	var verdicts []core.Verdict
 	if planErr == nil {
-		if verdicts, err = core.Status(cfg, s.home, records); err != nil {
+		verdicts, err = core.Status(cfg, s.home, records)
+		if errors.As(err, new(*core.RecordError)) { // a component that cannot be rendered
+			planErr = err
+		} else if err != nil {
 			return err
 		}
-	} else {
-		records = nil
+	}
+	if planErr != nil {
+		records, verdicts = nil, nil
 	}
 	var sources []manifest.Source
 	if s.origSources != nil {

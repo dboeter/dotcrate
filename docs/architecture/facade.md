@@ -48,6 +48,7 @@ flowchart LR
 | `History(source)` | the recorded changes of one source, or with an empty name of every declared one, newest first, read from disk under the shared lock ([source history](vendoring-and-checks.md#source-history)); `Untracked` when the pin is not the one the newest record left, `Unreadable` and `Problem` when the file is damaged. Never an input to a gate |
 | `Close` | removes the staged updates' files (dotcrate-ui calls it when it stops) |
 | `Needs` | what the operator has to do next, most urgent first: unsaved edits, a plan that does not compose, check errors, components waiting for approval, drift, unpinned sources; each with a count, a sentence that names no command or key, and the CLI command that does it (empty for a save, a manifest fix, and drift that install would refuse and only the user can repair). `NeedsOf` computes the same list from views a front end already holds |
+| `Before(sources)` | a copy of the components, records, findings, status and needs of the saved config as far as they are known before a fetch of `sources` (`plan.Config.Before`), and of all of it without any; the CLI goes by it while a source is not fetched |
 | `Diagnose` | per runtime of the staged plan, whether it reads what dotcrate installs (`ignored`, `read`, `failed`, `unavailable`, `untested`), with evidence and next step, and what is left without an answer (`Contents`); reads files at the call, starts no runtime, and stays out of `Status` and `Needs`; fails when the plan does not compose |
 | `ConfigDir`, `Home` | the config directory and the home directory the session targets |
 | `File(path)` | one file inside the config directory, absolute or relative to it (a preview, a finding's path); anything outside it after symlinks are resolved, or a directory, is refused |
@@ -73,6 +74,7 @@ flowchart LR
 | `PlanAdd(browse, name, paths)` | per pick, whether `Add` extends an existing source or creates `name`; refuses a new name that `sources.yml` or `upstream/` already uses (`Add` checks again under the lock); writes nothing |
 | `Add(ctx, browse, name, paths)` | vendors the picked candidates in one call (not a staged edit): a pick an existing entry at the browsed commit fits becomes one more `includePaths` glob on it; the rest become source `name` with new `sources.yml` entries pinned at the browsed commit in `dotcrate.lock`; runs fetch, checks that discovery finds every pick, and runs check (its findings ride in the report: an add can succeed and still fail a gate, a name collision say), then re-reads; a failed fetch restores both manifests ([vendoring](vendoring-and-checks.md#adding-a-source)) |
 | `Vet(key)` | with an empty key, every selected vendored component `dotcrate.vetted` does not approve (or cannot); with `origin/name`, that vendored component; each as a `VetView`: an ID for `Approve`, the diff against the newest snapshot whose copy the ledger approves (`Base`, empty for the whole component), the content gates' findings, the digest, `Approved`, and `Refused` when it can never be approved ([ADR 0012](../adr/0012-install-refuses-a-vendored-component-whose-digest-is-not-approved.md)) |
+| `VetBefore(sources)` | `Vet` with an empty key, as far as that is known before a fetch of `sources` |
 | `Approve(id)` | takes the ID of a view `Vet` issued in this session (once; anything else is `ErrUnknownReview`), hashes the component again and appends its digest to the ledger; refuses with `ErrDigestChanged` when the files changed since `Vet` showed them; an approved digest is not appended twice; once the ledger holds the digest it recomputes, inside the same lock, so `Findings` drop the `vetted` warning (a failed recompute leaves the old findings until `Refresh` and is not an error) |
 | `IsUnapproved(err)` | a predicate, not a method: true for the install gate's refusal (`vet.ErrUnapproved`), so a front end can offer the review without importing `internal/vet` |
 | `Inventory(ctx, home)` | a function, not a method: what stands at every runtime's known configuration paths and what DotCrate placed there ([Inventory](#inventory)); writes nothing |
@@ -635,7 +637,8 @@ in another terminal runs while an interface is idle.
 | `Load`, every edit that recomposes (all but `SetRef`), `Refresh`, `Discard`, `UpstreamDiff`, `File`, `Search`, `Imports`, `PreviewImport` | shared, while it reads |
 | `Save`, `Adopt`, `Add`, `Approve`, `PostponeUpdate`, `SetTags` | exclusive |
 | `Import` | exclusive, with the machine lock inside core |
-| `Vet` | shared, while it reads `upstream/`, the snapshots and the ledger |
+| `Vet`, `VetBefore` | shared, while it reads `upstream/`, the snapshots and the ledger |
+| `Before` | shared, while it reads the components of the other sources and what is installed |
 | `Browse`, `BrowseSource`, `PlanAdd` | none: they read only the remote, the sources already loaded, and `upstream/` |
 | `Restore` | shared, with the machine lock inside core |
 | `Run` | as the CLI verb: exclusive for `update` and `install` (which may fetch); shared otherwise, with the machine lock inside core for `install` and `uninstall` |

@@ -753,7 +753,7 @@ func staleKeys(cfg plan.Config, st state, dest string, recs []plan.Record, wante
 	for i := range out {
 		switch {
 		case c.Action == ActionRefuse || c.Action == ActionRelease: // the file as a whole
-			out[i].Action = c.Action
+			out[i].Action, out[i].Reason = c.Action, c.Reason
 		// a change of a stale path: planned keys below it replace its value
 		case ops[out[i].Key] == ChangeRemove || ops[out[i].Key] == ChangeSet:
 			out[i].Action = ActionDelete

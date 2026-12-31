@@ -283,15 +283,21 @@ func checkScreen(f finder, vs []app.FindingView, verbose bool) screen {
 		s.head = answer(stopped, plural(len(errs), "error")+", "+plural(warnings, "warning"))
 	}
 	s.add(table(f.rows(errs), verbose)...)
-	var wait []row
-	for _, r := range f.rows(waiting) {
-		r.why = dim(notApproved)
-		wait = append(wait, r)
+	var wait []item
+	for _, v := range waiting {
+		it := f.item(v)
+		if c, ok := f.component(v); ok { // which is what a long list counts
+			it.kind, it.name = c.Type.Dir(), installedName(c)
+		}
+		it.why, it.odd = dim(notApproved), false
+		wait = append(wait, it)
 	}
-	s.add(table(wait, verbose)...)
+	s.list(wait, verbose, "-v")
 	s.add(table(f.rows(other), verbose)...)
-	if len(suspicious) > 0 {
-		s.add(append([]text{dim("  Suspicious lines, read them once")}, table(f.lines(suspicious), verbose)...)...)
+	if lines := f.lines(suspicious); len(lines) > foldAbove && !verbose {
+		s.add(dim(fmt.Sprintf("  Suspicious lines in %d files, -v lists them", len(lines))))
+	} else if len(lines) > 0 {
+		s.add(append([]text{dim("  Suspicious lines, read them once")}, table(lines, verbose)...)...)
 	}
 	if len(code) > 0 {
 		s.add(f.code(code, verbose)...)

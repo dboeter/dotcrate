@@ -179,28 +179,11 @@ type OverrideError struct{ Err error }
 func (e OverrideError) Error() string { return e.Err.Error() }
 func (e OverrideError) Unwrap() error { return e.Err }
 
-// UnknownError: the config needs a component that it does not have: a name in
-// install.yml, one that a hook requires, or any that is left to select. A source
-// that is not fetched yet can have it.
-type UnknownError struct{ Err error }
-
-func (e UnknownError) Error() string { return e.Err.Error() }
-func (e UnknownError) Unwrap() error { return e.Err }
-
-// OriginError is what is wrong with a component of Origin as it is here. After a
-// fetch it can be another.
-type OriginError struct {
-	Origin string
-	Err    error
-}
-
-func (e OriginError) Error() string { return e.Err.Error() }
-func (e OriginError) Unwrap() error { return e.Err }
-
 // Resolve sets each component's installed name: the declared override
 // for its origin/name key, or its own name. Every override key must
 // match at least one discovered component; a stale or misspelled key
 // fails, and so does an override to a name CheckInstalledName refuses.
+// One that changes no name is left to the override gate.
 // Duplicate installed names are left for the collision gate and plan
 // validation to report.
 func Resolve(list []Component, overrides map[string]string) ([]Component, error) {
@@ -211,12 +194,12 @@ func Resolve(list []Component, overrides map[string]string) ([]Component, error)
 		byKey[out[i].Key()] = append(byKey[out[i].Key()], i)
 	}
 	for _, key := range slices.Sorted(maps.Keys(overrides)) {
-		idx, ok := byKey[key]
-		if !ok {
-			return nil, OverrideError{UnknownError{fmt.Errorf("override key %q matches no discovered component (want origin/name)", key)}}
-		}
 		if err := CheckInstalledName(overrides[key]); err != nil {
 			return nil, OverrideError{fmt.Errorf("override %s: %w", textfmt.EscapeLine(key), err)}
+		}
+		idx, ok := byKey[key]
+		if !ok && !strings.HasSuffix(key, "/"+overrides[key]) {
+			return nil, OverrideError{fmt.Errorf("override key %q matches no discovered component (want origin/name)", key)}
 		}
 		for _, i := range idx {
 			out[i].Installed = overrides[key]
@@ -252,7 +235,7 @@ func Select(resolved []Component, t Type, l manifest.IncludeList) ([]Component, 
 				return nil, fmt.Errorf("%s: exclude repeats %q", key, name)
 			}
 			if !slices.ContainsFunc(ofType, func(c Component) bool { return c.Installed == name }) {
-				return nil, UnknownError{fmt.Errorf("%s: exclude names unknown %s %q", key, t, name)}
+				return nil, fmt.Errorf("%s: exclude names unknown %s %q", key, t, name)
 			}
 			excluded[name] = true
 		}
@@ -274,13 +257,13 @@ func Select(resolved []Component, t Type, l manifest.IncludeList) ([]Component, 
 				return nil, fmt.Errorf("%s: include list names unknown %s %q; a preset stands alone, not inside a list", key, t, name)
 			}
 			if !found {
-				return nil, UnknownError{fmt.Errorf("%s: include list names unknown %s %q", key, t, name)}
+				return nil, fmt.Errorf("%s: include list names unknown %s %q", key, t, name)
 			}
 		}
 	}
 	// a bare "all" over an empty directory is fine: dotcrate init scaffolds it
 	if len(selected) == 0 && (len(l.Names) > 0 || len(l.Exclude) > 0) {
-		return nil, UnknownError{fmt.Errorf("%s: include list selects zero components", key)}
+		return nil, fmt.Errorf("%s: include list selects zero components", key)
 	}
 	return selected, nil
 }

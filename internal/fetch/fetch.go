@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -67,6 +68,38 @@ type SyncError struct {
 func (e *SyncError) Error() string { return fmt.Sprintf("vendir sync: %v%s", e.Err, quoted(e.Output)) }
 
 func (e *SyncError) Unwrap() error { return e.Err }
+
+var syncing = regexp.MustCompile(`Syncing directory '([^']*)' with `)
+
+// Said is the end of what vendir printed, without the configuration before it:
+// the source that it was at, when it says so, and what went wrong. For git that
+// is its own error, without what it did before that.
+func (e *SyncError) Said() (source string, lines []string) {
+	_, out, ok := strings.Cut(string(e.Output), "vendir: Error:")
+	if !ok {
+		out = string(e.Output)
+	}
+	if m := syncing.FindStringSubmatch(out); m != nil {
+		source = m[1]
+	}
+	if _, git, ok := strings.Cut(out, "(stderr: "); ok {
+		out = strings.TrimSuffix(strings.TrimSpace(git), ")")
+	}
+	var errs []string
+	for l := range strings.Lines(out) {
+		l = strings.TrimSpace(l)
+		if l != "" && !strings.HasSuffix(l, ":") { // that is a step it was in
+			lines = append(lines, l)
+		}
+		if strings.HasPrefix(l, "fatal: ") || strings.HasPrefix(l, "error: ") {
+			errs = append(errs, l)
+		}
+	}
+	if len(errs) > 0 {
+		return source, errs
+	}
+	return source, lines
+}
 
 // quoted is what a tool printed, below the error that it belongs to. Each
 // line has a mark: the text can name a borrowed file, and after a line break

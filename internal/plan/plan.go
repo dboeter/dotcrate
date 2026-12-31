@@ -4,6 +4,7 @@ package plan
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -22,18 +23,93 @@ type Config struct {
 	// them, for the preview of an import. Their Path lies outside the
 	// config; nothing but a preview sets it.
 	Added []components.Component
+	// Without are the sources whose components count as not there, although an
+	// older version of them can be. Before sets it.
+	Without []string
 }
 
-// Discover lists the config's components, the Added ones included, in
-// components.Discover's order.
+// Discover lists the config's components, the Added ones included and those of
+// the sources in Without left out, in components.Discover's order.
 func (c Config) Discover() ([]components.Component, error) {
 	found, err := components.Discover(c.RepoRoot)
-	if err != nil || len(c.Added) == 0 {
-		return found, err
+	if err != nil {
+		return nil, err
 	}
-	found = append(found, c.Added...)
-	components.Sort(found)
+	found = slices.DeleteFunc(found, func(x components.Component) bool { return slices.Contains(c.Without, x.Origin) })
+	if len(c.Added) > 0 {
+		found = append(found, c.Added...)
+		components.Sort(found)
+	}
 	return found, nil
+}
+
+// Before is c as far as it is known before a fetch of sources: without their
+// components, and without each name in install.yml that no other component has,
+// since one of theirs can have it. So what its plan and its checks find is what
+// such a fetch does not change.
+func (c Config) Before(sources []string) (Config, error) {
+	if len(sources) == 0 {
+		return c, nil
+	}
+	inst, err := c.LoadInstall()
+	if err != nil {
+		return c, err
+	}
+	c.Without = sources
+	here, err := c.Discover()
+	if err != nil {
+		return c, err
+	}
+	known := manifest.Install{Overrides: maps.Clone(inst.Overrides), Runtimes: map[string]manifest.Runtime{}, Presets: inst.Presets}
+	maps.DeleteFunc(known.Overrides, func(key, name string) bool {
+		origin, shipped, _ := strings.Cut(key, "/")
+		return slices.Contains(sources, origin) && name != shipped && components.CheckInstalledName(name) == nil // the others are wrong for any component
+	})
+	resolved, err := components.Resolve(here, known.Overrides)
+	if err != nil { // the checks say why, and the shipped names are left
+		if resolved, err = components.Resolve(here, nil); err != nil {
+			return c, err
+		}
+	}
+	for name, rt := range inst.Runtimes {
+		for _, t := range components.Types {
+			if l, ok := rt.List(t.Dir()); ok {
+				rt.SetList(t.Dir(), knownOf(l, t, resolved))
+			}
+		}
+		known.Runtimes[name] = rt
+	}
+	c.Install = &known
+	return c, nil
+}
+
+// knownOf is l with only the names that a component of type t in here has.
+func knownOf(l manifest.IncludeList, t components.Type, here []components.Component) manifest.IncludeList {
+	names := map[string]bool{}
+	for _, c := range here {
+		if c.Type == t {
+			names[c.Installed] = true
+		}
+	}
+	keep := func(list []string) []string {
+		var out []string
+		for _, n := range list {
+			if names[n] || strings.HasPrefix(n, "preset:") { // which is no name
+				out = append(out, n)
+			} else {
+				l.Awaits = append(l.Awaits, n)
+			}
+		}
+		return out
+	}
+	l.Names, l.Exclude = keep(l.Names), keep(l.Exclude)
+	for _, n := range l.Exclude {
+		delete(names, n)
+	}
+	if len(l.Exclude) > 0 && len(names) == 0 { // all that it selects is still to come
+		l.All, l.Exclude = false, nil
+	}
+	return l
 }
 
 // LoadInstall returns the staged install.yml, or the one on disk.

@@ -85,6 +85,15 @@ func cause(step Step, err error) (text string) {
 	return strings.Join(append(parts, why(err)), ": ")
 }
 
+// Why is the cause of err in words, as a record has it. It is empty when it is
+// not known.
+func Why(err error) string {
+	if w := why(err); w != causeUnknown {
+		return w
+	}
+	return ""
+}
+
 func why(err error) string {
 	switch {
 	case errors.Is(err, context.Canceled):

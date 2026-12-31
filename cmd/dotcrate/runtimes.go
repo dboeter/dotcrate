@@ -24,7 +24,7 @@ func runtimesCommand(verbose bool) command {
 		}
 		if len(diags) == 0 {
 			f, err := finderFor(cfg, home)
-			return f.nothingYet(fetchesFirst(s)), err
+			return f.nothingYet(fetchesFirst(known(s))), err
 		}
 		return runtimesScreen(home, diags, verbose), nil
 	}

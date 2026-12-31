@@ -179,17 +179,20 @@ on without that record. The [guide](../guide.md#what-you-see) says what a script
 can rely on.
 
 When install would fetch a source first (`fetch.Stale`), nobody knows before
-that what the source brings. So the commands name the source and leave out what
-the fetch can change. `cmd/dotcrate/waiting.go` says what that is.
-`finder.solvedBy` leaves out an error about a component of the source, such as
-one in its files or a clash of names, and one about a component that is not
-there (`components.UnknownError`), since the source can have it. `waiting.see`
-leaves out a file or a key at a runtime when the plan after the fetch decides
-about it, but what somebody edited there keeps a line. `dotcrate install` is the
-next step, unless it would fetch and then refuse: for a component that is here
-and waits for a review, for an error that the fetch does not solve, or for
-something in its way at a runtime. A source without a pin gets the same
-treatment, and `dotcrate update` is its next step.
+that what the source brings. So the commands name the source, and for the rest go
+by the config without it. `plan.Config.Before` makes that config: it has no
+component of the source, and none of the names in `install.yml` that no other
+component has, since one of the source can have them. The plan and the errors
+that are left are those that the fetch does not change. The facade shows the
+same config with `Session.Before`. What the source brought to a runtime then
+looks as if the config dropped it, so `beforeFetch` (`cmd/dotcrate/waiting.go`)
+leaves that out, and also a settings key for hooks, which can hold those of the
+source. What somebody edited there keeps a line. `dotcrate install` is the next
+step, unless it would fetch and then refuse: for a component that is here and
+waits for a review, for an error, or for something in its way at a runtime. A
+source without a pin gets the same treatment, and `dotcrate update` is its next
+step. `dotcrate check` goes by the config as it is on the disk, and so do the
+interfaces.
 
 Commits record state changes of the source of truth: a ref bump that
 changed `upstream/`, or an edit to own components or manifests. Install

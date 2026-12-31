@@ -1,6 +1,8 @@
 package main
 
 import (
+	"strings"
+
 	"github.com/dboeter/dotcrate/internal/app"
 	"github.com/dboeter/dotcrate/internal/fetch"
 	"github.com/dboeter/dotcrate/internal/plan"
@@ -26,6 +28,10 @@ func tuiCommand(interactive bool) command {
 			return screen{}, err
 		}
 		fetch.NoPrompts()
-		return screen{}, runTUI(s, tui.Options{Approval: interactive})
+		err = runTUI(s, tui.Options{Approval: interactive})
+		if err != nil && !interactive && strings.Contains(err.Error(), "opening TTY") {
+			err = failure{screen{head: answer(stopped, "The terminal interface needs a terminal"), next: []hint{{"dotcrate status", "says what needs you"}}}, err}
+		}
+		return screen{}, err
 	}
 }

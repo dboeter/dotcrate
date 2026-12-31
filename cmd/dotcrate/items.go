@@ -150,16 +150,16 @@ const foldAbove = 15
 
 // list adds a line for each thing, with the runtimes where the same is true.
 // Above foldAbove lines it gives each runtime a line instead, and names only
-// the odd things. verbose names everything, and more is what does that later:
-// a command that has run finds nothing left to name.
-func (s *screen) list(items []item, verbose bool, more string) {
+// the odd things. verbose names everything, and more is what does that later. It
+// reports whether it left out names.
+func (s *screen) list(items []item, verbose bool, more string) (folded bool) {
 	if !verbose {
 		items = slices.DeleteFunc(slices.Clone(items), func(it item) bool { return it.follows })
 	}
 	all := merged(items)
 	if verbose || len(all) <= foldAbove {
 		s.add(table(all, verbose)...)
-		return
+		return false
 	}
 	type key struct {
 		where, mark string
@@ -191,7 +191,81 @@ func (s *screen) list(items []item, verbose bool, more string) {
 		s.add(lines...)
 	}
 	s.add(table(merged(odd), false)...)
+	return len(short) > 0
 }
+
+// listDone is list for a command that has run, which finds nothing to name when
+// it runs again. later is the command that names it all then. When there is none,
+// the names are here.
+func (s *screen) listDone(items []item, verbose bool, later string) {
+	if folded := s.list(items, verbose, later); folded && later == "" {
+		s.add(names(items)...)
+	}
+}
+
+// names has a paragraph for each mark and kind, with what a folded list only
+// counts.
+func names(items []item) []text {
+	type group struct{ mark, kind string }
+	var order []group
+	of := map[group][]string{}
+	for _, it := range items {
+		name := it.name
+		switch it.kind {
+		case kindSkill, kindAgent, kindHook:
+		case kindSetting:
+			_, key, _ := strings.Cut(it.name, "#")
+			name = keyName(key)
+		default:
+			name = filepath.Base(it.name)
+		}
+		g := group{it.mark, it.kind}
+		if it.odd || it.follows || slices.Contains(of[g], name) {
+			continue
+		}
+		if of[g] == nil {
+			order = append(order, g)
+		}
+		of[g] = append(of[g], name)
+	}
+	var out []text
+	w := 0
+	label := func(g group) string {
+		for _, k := range kindWords {
+			if k.kind == g.kind {
+				_, words, _ := strings.Cut(plural(len(of[g]), k.word), " ")
+				return words
+			}
+		}
+		return g.kind
+	}
+	for _, g := range order {
+		w = max(w, len(label(g)))
+	}
+	for _, g := range order {
+		line := "  " + mark(g.mark) + " " + pad(plain(label(g)), w+3)
+		indent := width(line)
+		for i, name := range of[g] {
+			part := plain(name)
+			if i < len(of[g])-1 {
+				part += ","
+			}
+			if width(line) > indent && width(line)+width(part)+1 > lineWidth {
+				out = append(out, line)
+				line = pad("", indent)
+			}
+			if width(line) > indent {
+				line += " "
+			}
+			line += part
+		}
+		out = append(out, line)
+	}
+	return out
+}
+
+// lineWidth is where a paragraph breaks. A list keeps its lines whole.
+const lineWidth = 80
 
 // merged gives each thing one row for all runtimes where the same is true.
 // The rows of one thing stand together.
@@ -246,14 +320,19 @@ func counts(items []item) map[string]int {
 	return out
 }
 
+// kindWord is a kind in words, of which people see how many there are.
+type kindWord struct{ kind, word string }
+
+var kindWords = []kindWord{
+	{kindSkill, "skill"}, {kindAgent, "agent definition"}, {kindHook, "hook"},
+	{kindSetting, kindSetting}, {kindInstructions, kindInstructions}, {kindSettings, kindSettings}, {kindFile, kindFile},
+}
+
 // perKind is "42 skills · 5 agent definitions · 28 hooks".
 func perKind(items []item) string {
 	n := counts(items)
 	var parts []string
-	for _, k := range []struct{ kind, word string }{
-		{kindSkill, "skill"}, {kindAgent, "agent definition"}, {kindHook, "hook"},
-		{kindSetting, kindSetting}, {kindInstructions, kindInstructions}, {kindSettings, kindSettings}, {kindFile, kindFile},
-	} {
+	for _, k := range kindWords {
 		if n[k.kind] > 0 {
 			parts = append(parts, plural(n[k.kind], k.word))
 		}

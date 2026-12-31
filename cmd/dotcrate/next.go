@@ -19,31 +19,18 @@ func nextAfter(inv invocation, repo, home string) []hint {
 	case err != nil: // the config or the record of the last install: status needs both
 		return []hint{{"dotcrate status", whatStops}}
 	}
-	needs := s.Needs()
-	if installsNothing(s) { // it only lacks DotCrate's own list of the skills
+	v, waits := known(s)
+	needs := v.Needs
+	if installsNothing(v) { // it only lacks DotCrate's own list of the skills
 		needs = slices.DeleteFunc(slices.Clone(needs), func(n app.Need) bool { return n.Kind == app.NeedDrift })
 	}
-	if first := fetchesFirst(s); len(first) > 0 && inv.verb != "install" {
-		if needs = refusedAnyway(s, needs, first); len(needs) == 0 {
-			return []hint{fetchHint(first)}
-		}
+	if len(waits) > 0 && !refuses(needs) {
+		return []hint{fetchHint(waits)}
 	}
 	if h := nextFor(inv.verb, inv.part, needs); h.command != "" {
 		return []hint{h}
 	}
 	return nil
-}
-
-// refusedAnyway is the need that install stops for, also once it has fetched the
-// sources: what is here and nobody approved, or what is in its way.
-func refusedAnyway(s *app.Session, needs []app.Need, sources []string) []app.Need {
-	if slices.ContainsFunc(needs, func(n app.Need) bool { return n.Kind == app.NeedPlan }) {
-		return nil // without a plan nobody knows, and there is no review of everything
-	}
-	if n := toApprove(s, sources); n > 0 {
-		return []app.Need{{Kind: app.NeedReview, Count: n, Command: "dotcrate review"}}
-	}
-	return slices.DeleteFunc(slices.Clone(needs), func(n app.Need) bool { return n.Kind != app.NeedDrift || n.Command == "dotcrate install" })
 }
 
 // fetchHint is the next step when the config is ahead of what is here.
@@ -53,17 +40,20 @@ func fetchHint(sources []string) hint {
 
 // installsNothing reports whether the config installs nothing, and nothing
 // of an earlier install is left to remove.
-func installsNothing(s *app.Session) bool {
-	return !slices.ContainsFunc(s.Status(), func(v app.VerdictView) bool { return v.Owner != "shared" })
+func installsNothing(v app.ConfigView) bool {
+	return !slices.ContainsFunc(v.Status, func(v app.VerdictView) bool { return v.Owner != "shared" })
 }
 
 // saysErrors names the verbs whose own output holds the errors of the
 // checks, or names the fix.
 var saysErrors = map[string]bool{"check": true, "install": true, "add": true, "status": true}
 
-// saysWhy names the verbs whose output does not show what is left to do, so
-// that the next step needs its reason.
-var saysWhy = map[string]bool{"check": true, "history": true}
+// unsaid names the needs that the output of a verb does not show, so that the
+// next step needs its reason.
+var unsaid = map[string][]string{
+	"check":   {app.NeedDrift},
+	"history": {app.NeedReview, app.NeedDrift, app.NeedUnpinned},
+}
 
 // nextFor names the most urgent need's command. It stays silent when that
 // need has no command and the verb said already what is wrong, when it is
@@ -97,7 +87,7 @@ func nextFor(verb string, part bool, needs []app.Need) hint {
 		return hint{n.Command, whatStops}
 	case n.Kind == app.NeedDrift && n.Command == "dotcrate import":
 		return hint{n.Command, whoseLinks}
-	case saysWhy[verb]:
+	case slices.Contains(unsaid[verb], n.Kind):
 		return hint{n.Command, reason(n)}
 	}
 	return hint{n.Command, ""}
