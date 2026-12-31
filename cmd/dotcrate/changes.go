@@ -158,7 +158,7 @@ func (w changes) items(f forecast) []item {
 	groups, at := map[place]fates{}, map[place]item{}
 	for _, c := range f.files {
 		switch {
-		case c.Action == core.ActionRefuse, c.Merge && c.Action == core.ActionRelease && w.coming.hooks(w.thing(c).where): // nobody can read it
+		case c.Action == core.ActionRefuse, c.Merge && c.Action == core.ActionRelease && w.coming.keys(w.home, c.Destination): // nobody can read it
 			stops = append(stops, w.obstacle(c))
 		case c.Merge:
 			settings = append(settings, w.settings(c, f.keys[c.Destination], f.own)...)

@@ -259,7 +259,8 @@ pin stays as committed, and a remote that is down fails no install that
 does not need it. The entry hash covers the ref, URL, `newRootPath`,
 `includePaths` and `excludePaths`. Install refuses with `ErrNoLock` when a source is declared and
 `dotcrate.lock` is absent; it never resolves a ref (ADR 0014). The CLI also refuses a
-source that `dotcrate.lock` has no pin for, before vendir runs.
+source that `dotcrate.lock` has no pin for, and one to fetch with a content path
+that has none, before vendir runs.
 
 **Checks** (`internal/check`) are read-only gates over own and vendored
 components (skills, agent definitions and hooks), the manifests, and the composed plan. A finding has

@@ -33,6 +33,7 @@ const (
 	causeCancelled = "cancelled"
 	causeTimeout   = "it took too long"
 	causeNoVendir  = "vendir could not be found"
+	causeNoGit     = "git could not be found"
 	causeNoLock    = "the config has no lock file"
 	causeDisk      = "out of disk space"
 	causeAccess    = "a file could not be opened: permission denied"
@@ -45,6 +46,7 @@ const (
 	causeURL       = "the URL is not valid"
 	causeNoRepo    = "repository not found"
 	causeNoRef     = "ref or commit not found"
+	causeLacks     = "the repository lacks what sources.yml asks for"
 	causeUnknown   = "see the output of the run"
 )
 
@@ -53,6 +55,7 @@ var known = []struct {
 	re    *regexp.Regexp
 	cause string
 }{
+	{regexp.MustCompile(`exec: "git": executable file not found`), causeNoGit},
 	{regexp.MustCompile(`(?i)no space left on device|not enough space on the disk`), causeDisk},
 	{regexp.MustCompile(`(?i)host key verification failed`), causeHostKey},
 	{regexp.MustCompile(`(?i)ssl certificate problem|certificate verif|x509: `), causeCert},
@@ -61,6 +64,7 @@ var known = []struct {
 	{regexp.MustCompile(`(?i)could not resolve|failed to connect|could not connect|connection (refused|reset|timed out)|network is unreachable|no route to host`), causeUnreached},
 	{regexp.MustCompile(`(?i)couldn't find remote ref|unknown revision|not a tree|pathspec '|not our ref|bad object|needed a single revision`), causeNoRef},
 	{regexp.MustCompile(`(?i)repository not found|repository '.*' (not found|does not exist)|does not appear to be a git repository`), causeNoRepo},
+	{regexp.MustCompile(`Expected (to find at least one file within directory|directory '.*' \(subpath\) to exist)`), causeLacks},
 }
 
 // status is how git reports an HTTP error.

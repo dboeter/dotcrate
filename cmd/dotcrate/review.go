@@ -275,7 +275,7 @@ func (r reviewEnd) finished(s *app.Session) screen {
 func notYet(s *app.Session, config app.ConfigView, sources []string, left bool, err error) (screen, error) {
 	next := nextAfter(invocation{verb: "review"}, s.ConfigDir(), s.Home())
 	if first := fetchesFirst(config, sources); len(first) > 0 && toApprove(config) > 0 { // another component can be approved, but not what was asked for
-		next = []hint{fetchHint(first)}
+		next = []hint{fetchHint(s, first)}
 	}
 	if err != nil {
 		return screen{}, failure{screen{head: answer(stopped, "Nothing to review yet"), next: next}, err}

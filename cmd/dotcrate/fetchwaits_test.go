@@ -213,6 +213,21 @@ func TestAWaitingSourceHidesNothingElse(t *testing.T) {
 				"install --dry-run": "1 component would change\n\n  - hooks/g      codex\n  ! hooks.json   codex   stays as it is, no longer managed: not one valid JSON object\n" + more + "\n→ dotcrate install\n",
 			},
 		},
+		"the settings of a runtime that has its hooks in another file": {
+			before: func(t *testing.T, c config) {
+				write(t, filepath.Join(c.RepoRoot, "hooks", "g", "HOOK.md"), strings.Replace(claudeStop, "claude:", strings.TrimSuffix(strings.SplitN(codexStop, "\n", 3)[2], "---\n")+"claude:", 1))
+				write(t, filepath.Join(c.RepoRoot, "codex.toml"), "model = \"x\"\n")
+				selects(t, c, "    skills: all\n    hooks: all\n  codex:\n    hooks: all\n    settings: codex.toml\n")
+			},
+			after: func(t *testing.T, c config) {
+				write(t, filepath.Join(c.home, ".codex", "config.toml"), "[\n")
+				selects(t, c, "    skills: all\n    hooks: all\n  codex:\n    hooks: all\n")
+			},
+			want: map[string]string{
+				"status":            "! 1 settings file and 1 source need attention\n\n  ! src-a                 " + away + "  ! config.toml   codex   stays as it is, no longer managed: not valid TOML at line 1\n\n" + next,
+				"install --dry-run": "Nothing to write, DotCrate would stop managing 1 settings file\n\n  ! config.toml   codex   stays as it is, no longer managed: not valid TOML at line 1\n" + more + "\n→ dotcrate install\n",
+			},
+		},
 		"the settings that a borrowed hook can need": {
 			before: func(t *testing.T, c config) {
 				hooks := filepath.Join(c.RepoRoot, "upstream", "src-a", "hooks")
@@ -288,6 +303,8 @@ func TestWhatNoFetchSolvesComesBeforeTheFetch(t *testing.T) {
 			want: map[string]string{
 				"status":            "! 1 error and 1 source need attention\n\n  ✗ install.yml   override src-a/gamma renames to its shipped name \"gamma\"; delete it\n  ! src-a         not fetched yet\n",
 				"install --dry-run": "✗ Install would stop, 1 error to fix first\n\n  ✗ install.yml   override src-a/gamma renames to its shipped name \"gamma\"; delete it\n" + more,
+				"uninstall":         "✗ Nothing removed, 1 error to fix first\n\n  ✗ install.yml   override src-a/gamma renames to its shipped name \"gamma\"; delete it\n",
+				"status --runtimes": "✗ Nothing checked, 1 error to fix first\n\n  ✗ install.yml   override src-a/gamma renames to its shipped name \"gamma\"; delete it\n",
 			},
 		},
 		"an override to no name": {

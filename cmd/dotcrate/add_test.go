@@ -242,9 +242,9 @@ func TestAddByThePickerSaysWhatItBrought(t *testing.T) {
 		runAdd = func(tui.Facade, tui.Options, string, string, string) error { pick(); return nil }
 		t.Cleanup(func() { runAdd = tui.RunAdd })
 	}
-	add := func(what, want string) {
+	add := func(what, want string, flags ...string) {
 		t.Helper()
-		inv, err := route([]string{"add", "https://example.com/acme/skills"}, true)
+		inv, err := route(append([]string{"add", "https://example.com/acme/skills"}, flags...), true)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -277,6 +277,26 @@ func TestAddByThePickerSaysWhatItBrought(t *testing.T) {
 
   1 error to fix before dotcrate install
 `)
+	picker(func() {
+		write(t, filepath.Join(cfg.RepoRoot, "upstream", "src-a", "skills", "zeta", "SKILL.md"), skillText("zeta"))
+		write(t, filepath.Join(cfg.RepoRoot, "upstream", "src-a", "skills", "zeta", "ref", "more.md"), "more\n")
+		write(t, filepath.Join(cfg.RepoRoot, "upstream", "src-a", "agents", "aide.md"), "---\nname: aide\ndescription: d\n---\n")
+	})
+	add("a pick with -v", `✓ Added 2 components
+
+  + skills/zeta   src-a
+      + upstream/src-a/skills/zeta/SKILL.md
+      + upstream/src-a/skills/zeta/ref/more.md
+  + agents/aide   src-a
+      + upstream/src-a/agents/aide.md
+
+  ! No runtime selects agents/aide yet, name it in install.yml
+
+  ✗ skills/eps   SKILL.md   frontmatter: missing opening delimiter
+      ~/repo/upstream/src-a/skills/eps/SKILL.md
+
+  1 error to fix before dotcrate install
+`, "-v")
 }
 
 // A component that the checks would refuse says why, and is not the example.

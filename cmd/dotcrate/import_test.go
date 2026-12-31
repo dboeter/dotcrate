@@ -488,3 +488,78 @@ func TestImportSaysOnceWhyItLeavesThingsOut(t *testing.T) {
     skills   s01, s02
 `)
 }
+
+// When no copy can be taken, each reason is there once, with the runtimes that
+// it is true of. A link says where it leads, since that tells which tool made it.
+func TestImportSaysOnceWhyNoCopyCanBeTaken(t *testing.T) {
+	cfg, home := manyHome(t, 1)
+	write(t, filepath.Join(cfg.RepoRoot, "skills", "old", "SKILL.md"), skillText("old"))
+	mustDo(t, cfg, home, "install")
+	if err := os.Rename(filepath.Join(cfg.RepoRoot, "skills", "old"), filepath.Join(t.TempDir(), "old")); err != nil {
+		t.Fatal(err)
+	}
+	at := func(dir, name string) string { return filepath.Join(home, dir, "skills", name) }
+	for dir, form := range map[string]string{".claude": "default", ".codex": "own", ".agents": "default"} {
+		target := filepath.Join(home, "tool", form)
+		write(t, filepath.Join(target, "SKILL.md"), skillText("linked"))
+		if err := os.MkdirAll(filepath.Dir(at(dir, "linked")), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		link(t, target, at(dir, "linked"))
+	}
+	for _, dir := range []string{".claude", ".codex"} {
+		write(t, filepath.Join(at(dir, "empty"), "notes.md"), "no skill\n")
+	}
+	const next = "\n→ dotcrate import   lists what can\n"
+	const links = "\n  An import follows no link, so put a real copy in its place first\n" + next
+	for args, want := range map[string]string{
+		"skills/linked":              "  claude, common   a link to ~/tool/default\n  codex            a link to ~/tool/own\n" + links,
+		"skills/linked --from codex": "  codex   a link to ~/tool/own\n" + links,
+		"skills/empty":               "  claude, codex   the directory holds no SKILL.md\n" + next,
+		"skills/old":                 "  claude, codex   DotCrate placed it already, from this config or another\n" + next,
+	} {
+		name, _, _ := strings.Cut(args, " ")
+		out, err := do(cfg, home, append([]string{"import"}, strings.Fields(args)...)...)
+		if err == nil {
+			t.Errorf("import %s succeeded", args)
+		}
+		mustSay(t, "import "+args, out, "✗ "+name+" cannot be imported\n\n"+want)
+	}
+
+	write(t, filepath.Join(home, ".claude", "settings.json"), `{"a": 1, "hooks": {"Stop": []}}`)
+	write(t, filepath.Join(home, ".codex", "config.toml"), "a = 1\n")
+	write(t, filepath.Join(home, ".claude", "CLAUDE.md"), "mine\n")
+	write(t, filepath.Join(home, ".codex", "AGENTS.md"), "mine\n")
+	mustSay(t, "import", mustDo(t, cfg, home, "import"), `✓ Nothing to import
+
+  Left out, -v lists them
+    1 without a SKILL.md or HOOK.md
+    1 that another installer linked
+    4 files of other kinds, such as settings
+
+  DotCrate manages 2 components here already
+
+→ dotcrate install
+`)
+	mustHave(t, "import -v", mustDo(t, cfg, home, "import", "-v"), `
+    1 that another installer linked
+      skills/linked
+        ~/.claude/skills/linked   a link to ~/tool/default
+        ~/.codex/skills/linked   a link to ~/tool/own
+        ~/.agents/skills/linked   a link to ~/tool/default
+    4 files of other kinds, such as settings
+      Not imported, since it is no component; copy it into the config and name it under instructions: in install.yml
+        ~/.claude/CLAUDE.md
+        ~/.codex/AGENTS.md
+      An import takes no settings, and install changes only the keys a config names
+        ~/.claude/settings.json   2 of its keys are not DotCrate's
+        ~/.codex/config.toml      1 of its keys is not DotCrate's
+      A hook component on the same event replaces them
+        ~/.claude/settings.json   registers hooks that DotCrate did not write (/hooks)
+
+`)
+	// one that the config has already is refused for that, whatever its copies are
+	write(t, filepath.Join(cfg.RepoRoot, "skills", "linked", "SKILL.md"), skillText("linked"))
+	mustHave(t, "import of one that the config has", outputOf(cfg, home, "import", "skills/linked", "--from", "codex"),
+		"✗ skills/linked cannot be imported\n\n  the config already has it as ~/repo/skills/linked, and the copy of codex cannot be compared with it: ")
+}

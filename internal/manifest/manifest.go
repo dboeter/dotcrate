@@ -266,15 +266,16 @@ func sourceNames(repoRoot, file string) ([]string, error) {
 			if file != "sources.yml" {
 				path = portablePath(path)
 			}
-			name, _, _ := strings.Cut(path, "/")
-			out = append(out, name)
+			if name, _, _ := strings.Cut(path, "/"); !slices.Contains(out, name) {
+				out = append(out, name)
+			}
 		}
 	}
 	return out, nil
 }
 
 // LoadSourceNames returns the source names sources.yml declares under
-// the upstream directory; a missing file declares nothing.
+// the upstream directory, each one once; a missing file declares nothing.
 func LoadSourceNames(repoRoot string) ([]string, error) {
 	return sourceNames(repoRoot, "sources.yml")
 }

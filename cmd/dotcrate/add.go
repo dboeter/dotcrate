@@ -4,8 +4,10 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -84,7 +86,7 @@ func addCommand(a addArgs, interactive bool) command {
 			if err != nil {
 				return screen{}, err
 			}
-			return pickedScreen(cfg, home, had)
+			return pickedScreen(cfg, home, had, a.verbose)
 		}
 		var b app.BrowseView
 		if source != "" {
@@ -100,7 +102,7 @@ func addCommand(a addArgs, interactive bool) command {
 			v, waits := known(s)
 			waits = slices.DeleteFunc(waits, func(name string) bool { return !slices.Contains(b.Vendored, name) })
 			if len(waits) > 0 { // so what the config has of it cannot be told
-				out.next = []hint{fetchHint(waits)}
+				out.next = []hint{fetchHint(s, waits)}
 				if slices.ContainsFunc(v.Needs, func(n app.Need) bool { return n.Kind == app.NeedUnpinned }) {
 					out.next = []hint{{"dotcrate update", ""}} // install fetches nothing before that
 				}
@@ -214,8 +216,12 @@ func (s *screen) noteErrors(f finder, vs []app.FindingView, verbose bool) {
 
 // pickedScreen says what the user picked in the terminal interface, once
 // that has closed. had is what the config had before.
-func pickedScreen(cfg plan.Config, home string, had []app.ComponentView) (screen, error) {
+func pickedScreen(cfg plan.Config, home string, had []app.ComponentView, verbose bool) (screen, error) {
 	s, err := app.Load(cfg.RepoRoot, home)
+	if err != nil {
+		return screen{}, err
+	}
+	f, err := finderFor(cfg, home)
 	if err != nil {
 		return screen{}, err
 	}
@@ -226,20 +232,37 @@ func pickedScreen(cfg plan.Config, home string, had []app.ComponentView) (screen
 			continue
 		}
 		brought = append(brought, c)
-		items = append(items, item{kind: string(c.Type), name: c.ID, what: component(string(c.Type), c.Name), where: c.Origin, mark: added})
+		it := item{kind: string(c.Type), name: c.ID, what: component(string(c.Type), c.Name), where: c.Origin, mark: added}
+		if verbose {
+			it.files = f.files(c)
+		}
+		items = append(items, it)
 	}
 	if len(items) == 0 {
 		return screen{head: answer("", "Nothing added")}, nil
 	}
-	f, err := finderFor(cfg, home)
-	if err != nil {
-		return screen{}, err
-	}
 	out := screen{head: answer(fine, "Added "+plural(len(items), "component"))}
-	out.list(items, false, "")
+	out.list(items, verbose, "")
 	out.noteUnselected(brought)
-	out.noteErrors(f, s.Findings(), false)
+	out.noteErrors(f, s.Findings(), verbose)
 	return out, nil
+}
+
+// files are those of c, which an add has just brought.
+func (f finder) files(c app.ComponentView) []text {
+	var out []text
+	for _, o := range f.comps {
+		if o.Type.Dir() != string(c.Type) || o.Origin != c.Origin || o.Name != c.Name {
+			continue
+		}
+		_ = filepath.WalkDir(o.Path, func(path string, d fs.DirEntry, err error) error {
+			if err == nil && !d.IsDir() {
+				out = append(out, mark(added)+" "+plain(filepath.ToSlash(inside(f.cfg.RepoRoot, f.home, path))))
+			}
+			return nil
+		})
+	}
+	return out
 }
 
 // noteUnselected says which of the components that an add brought no runtime

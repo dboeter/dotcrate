@@ -44,9 +44,10 @@ func (r refusal) screen(head string, verbose bool) screen {
 	return s
 }
 
-// refuseUnpinned refuses a source without a pin. Install does not pin it,
-// since nobody has read what that would bring.
-func refuseUnpinned(repoRoot string) error {
+// refuseUnpinned refuses a source without a pin, or one to fetch that has an
+// entry without a pin. Install does not pin it, since nobody has read what that
+// would bring.
+func refuseUnpinned(repoRoot, home string) error {
 	declared, err := manifest.LoadSourceNames(repoRoot)
 	if err != nil || len(declared) == 0 {
 		return err
@@ -60,11 +61,40 @@ func refuseUnpinned(repoRoot string) error {
 		return err
 	}
 	slices.Sort(declared)
-	missing := slices.DeleteFunc(slices.Compact(declared), func(name string) bool { return slices.Contains(pinned, name) })
+	missing, what := slices.DeleteFunc(declared, func(name string) bool { return slices.Contains(pinned, name) }), "source"
 	if len(missing) == 0 {
-		return nil
+		missing, err = unpinnedEntries(repoRoot, home)
+		what = "content path"
 	}
-	return refusal{why: some(missing, "source") + " " + agree(len(missing), "has", "have") + " no pin yet", next: next, err: errors.New("no pin for " + list(missing))}
+	if err != nil || len(missing) == 0 {
+		return err
+	}
+	return refusal{why: some(missing, what) + " " + agree(len(missing), "has", "have") + " no pin yet", next: next, err: errors.New("no pin for " + list(missing))}
+}
+
+// unpinnedEntries names the entries of sources.yml without a pin, of the sources
+// that install has to fetch. vendir gets all of a source or nothing.
+func unpinnedEntries(repoRoot, home string) ([]string, error) {
+	sources, err := manifest.LoadSources(repoRoot)
+	if err != nil {
+		return nil, err
+	}
+	pins, err := manifest.LoadLockPins(repoRoot)
+	if err != nil {
+		return nil, err
+	}
+	sources = slices.DeleteFunc(sources, func(s manifest.Source) bool { return pins["upstream/"+s.ContentPath] != "" })
+	if len(sources) == 0 {
+		return nil, nil
+	}
+	stale, err := fetch.Stale(repoRoot, core.SnapshotDir(home, repoRoot))
+	var out []string
+	for _, s := range sources {
+		if slices.Contains(stale, s.Name) {
+			out = append(out, s.ContentPath)
+		}
+	}
+	return out, err
 }
 
 // refuseErrors refuses a config with an error in what install.yml selects.
@@ -158,7 +188,7 @@ func install(cfg plan.Config, home string, verbose bool) (screen, error) {
 	if _, err := cfg.LoadInstall(); err != nil {
 		return screen{}, err // before the fetch, which writes upstream/
 	}
-	if err := refuseUnpinned(cfg.RepoRoot); err != nil {
+	if err := refuseUnpinned(cfg.RepoRoot, home); err != nil {
 		return screen{}, err
 	}
 	fetched, err := fetchFirst(cfg, home, verbose)
@@ -251,7 +281,7 @@ type stop struct {
 func (p stop) words(err error, verbose bool) error {
 	first, rest := cause(p.home, err)
 	past := map[string]string{"install": "installed", "uninstall": "removed"}[p.verb]
-	name := strings.ToUpper(p.verb[:1]) + p.verb[1:]
+	name := sentence(p.verb)
 	why := append([]text{"  " + mark(stopped) + " " + plain(first)}, rest...)
 	items := p.done()
 	switch {
@@ -496,13 +526,14 @@ func (s screen) wouldStop(refused error, items []item, stale []string, verbose b
 	if !errors.As(refused, &r) {
 		return s, refused
 	}
+	rest := slices.DeleteFunc(items, func(it item) bool { return it.mark == stopped })
 	if errors.Is(refused, vet.ErrUnapproved) {
-		r.items = note(items, r.items)
+		r.items = note(rest, r.items)
 	}
 	why := r.screen("Install would stop, ", verbose)
 	s.head, s.blocks, s.next = why.head, why.blocks, why.next
 	reasons := len(s.blocks)
-	if rest := slices.DeleteFunc(items, func(it item) bool { return it.mark == stopped }); !onlyOwn(rest) {
+	if !onlyOwn(rest) {
 		s.list(rest, verbose, "-v")
 	}
 	if len(s.blocks) > reasons {
@@ -513,27 +544,32 @@ func (s screen) wouldStop(refused error, items []item, stale []string, verbose b
 }
 
 // note adds the reason of each stop to the line that items has for the same
-// thing, and returns the stops without one.
+// thing, and returns the stops without one. A reason that every line has tells
+// nothing apart, and the answer says it.
 func note(items, stops []item) []item {
-	return slices.DeleteFunc(slices.Clone(stops), func(s item) bool {
-		found := false
+	same := func(a, b item) bool { return a.kind == b.kind && a.name == b.name }
+	stop := func(it item) int { return slices.IndexFunc(stops, func(s item) bool { return same(s, it) }) }
+	if slices.ContainsFunc(items, func(it item) bool { return !it.follows && stop(it) < 0 }) {
 		for i := range items {
-			if it := &items[i]; it.kind == s.kind && it.name == s.name {
-				found = true
-				if it.why != "" {
-					it.why += ", "
-				}
-				it.why += s.why
+			it, at := &items[i], stop(items[i])
+			if at < 0 {
+				continue
 			}
+			if it.why != "" {
+				it.why += ", "
+			}
+			it.why += stops[at].why
 		}
-		return found
+	}
+	return slices.DeleteFunc(slices.Clone(stops), func(s item) bool {
+		return slices.ContainsFunc(items, func(it item) bool { return same(s, it) })
 	})
 }
 
 // unfetched names the sources that are not here as sources.yml has them, and
 // says why install would refuse to fetch them.
 func unfetched(cfg plan.Config, home string) (stale []string, refused, err error) {
-	refused = refuseUnpinned(cfg.RepoRoot)
+	refused = refuseUnpinned(cfg.RepoRoot, home)
 	if refused != nil && !errors.As(refused, new(refusal)) {
 		return nil, nil, refused
 	}
@@ -592,11 +628,17 @@ func refusePlan(cfg plan.Config, home, head string, err error, verbose bool) err
 	if berr != nil || ferr != nil || cerr != nil {
 		return err
 	}
-	var views []app.FindingView
+	var views, later []app.FindingView
 	for _, v := range found {
-		if v.Gate == check.GatePlan || v.Gate == check.GateCollision {
+		switch v.Gate {
+		case check.GatePlan, check.GateCollision:
 			views = append(views, findingView(v))
+		case check.GateOverride:
+			later = append(later, findingView(v))
 		}
+	}
+	if len(views) == 0 && len(stale) > 0 { // install fetches, and then stops for these
+		views = later
 	}
 	if r := (*core.RecordError)(nil); len(views) == 0 && errors.As(err, &r) { // a file that no plan can write
 		if c, ok := f.component(app.FindingView{Path: r.Record.Source}); ok {
@@ -614,7 +656,7 @@ func refusePlan(cfg plan.Config, home, head string, err error, verbose bool) err
 	}
 	r := refusal{}
 	if !errors.As(unpinned, &r) {
-		r.next = []hint{fetchHint(stale)}
+		r.next = []hint{installFetches(stale)}
 	}
 	r.why = some(stale, "source") + " must be fetched first"
 	return failure{r.screen(head, verbose), err}

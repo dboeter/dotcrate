@@ -25,7 +25,9 @@ func TestAFailedDownloadSaysWhy(t *testing.T) {
 			"  acme   fatal: unable to access 'https://nowhere.invalid/a/': Could not resolve host: nowhere.invalid\n\n  -v shows all that vendir printed\n",
 		"    Git [fetch origin]: exit status 128 (stderr: fatal: could not read Username for 'https://github.com': terminal prompts disabled\n)\n": "✗ The download failed, login failed\n\n" +
 			"  acme   fatal: could not read Username for 'https://github.com': terminal prompts disabled\n\n  It is not there, or it is private and git cannot sign in\n\n  -v shows all that vendir printed\n",
-		"    Git [x]: exit status 128 (stderr: fatal: one\nfatal: two\n)\n": "✗ The download failed\n\n  acme   fatal: one\n         fatal: two\n\n  -v shows all that vendir printed\n",
+		"    Git [init]: exec: \"git\": executable file not found in $PATH (stderr: )\n": "✗ The download failed, git could not be found\n\n  acme   Git [init]: exec: \"git\": executable file not found in $PATH\n\n  -v shows all that vendir printed\n",
+		"    Expected to find at least one file within directory\n":                      "✗ The download failed, the repository lacks what sources.yml asks for\n\n  acme   Expected to find at least one file within directory\n\n  -v shows all that vendir printed\n",
+		"    Git [x]: exit status 128 (stderr: fatal: one\nfatal: two\n)\n":              "✗ The download failed\n\n  acme   fatal: one\n         fatal: two\n\n  -v shows all that vendir printed\n",
 	} {
 		mustSay(t, "the failure", seen(explain("", downloadFailed("", failed(reason), false))), want)
 		all := seen(explain("", downloadFailed("", failed(reason), true)))
@@ -81,5 +83,19 @@ func TestTheInterfaceSaysThatItNeedsATerminal(t *testing.T) {
 		runTUI = func(tui.Facade, tui.Options) error { return errors.New(c.err) }
 		_, err := tuiCommand(c.interactive)(cfg, home)
 		mustSay(t, c.err, seen(explain("", err)), c.want)
+	}
+}
+
+// The address that somebody typed can hold a password, and it comes back in what
+// went wrong. No command repeats that.
+func TestNoErrorRepeatsAPassword(t *testing.T) {
+	const url = "https://S3CRET@example.com/acme/empty"
+	for _, err := range []error{
+		unreadable(url, "", errors.New(url+" names no default branch; pass a ref"), false),
+		fmt.Errorf("refusing a URL or ref that starts with '-': %q %q", url, "-x"),
+	} {
+		if says := seen(explain("", err)); strings.Contains(says, "S3CRET") || !strings.Contains(says, "https://example.com/acme/empty") {
+			t.Errorf("the error says\n%s", says)
+		}
 	}
 }

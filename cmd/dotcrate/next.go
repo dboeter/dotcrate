@@ -25,7 +25,7 @@ func nextAfter(inv invocation, repo, home string) []hint {
 		needs = slices.DeleteFunc(slices.Clone(needs), func(n app.Need) bool { return n.Kind == app.NeedDrift })
 	}
 	if len(waits) > 0 && !refuses(needs) {
-		return []hint{fetchHint(waits)}
+		return []hint{fetchHint(s, waits)}
 	}
 	if h := nextFor(inv.verb, inv.part, needs); h.command != "" {
 		return []hint{h}
@@ -33,8 +33,18 @@ func nextAfter(inv invocation, repo, home string) []hint {
 	return nil
 }
 
-// fetchHint is the next step when the config is ahead of what is here.
-func fetchHint(sources []string) hint {
+// fetchHint is the next step when the config is ahead of what is here. Install
+// fetches no source with an entry that has no pin.
+func fetchHint(s *app.Session, sources []string) hint {
+	for _, src := range s.Sources() {
+		if src.Pin == "" && slices.Contains(sources, src.Name) {
+			return hint{"dotcrate update", "pins " + src.ContentPath + " first"}
+		}
+	}
+	return installFetches(sources)
+}
+
+func installFetches(sources []string) hint {
 	return hint{"dotcrate install", "fetches " + some(sources, "source") + " first"}
 }
 

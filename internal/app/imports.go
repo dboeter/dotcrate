@@ -625,7 +625,7 @@ func importNotes(view InventoryView) []ImportNote {
 					}
 				default:
 					if n := unmanagedKeys(it.Keys); n > 0 && l.Kind == string(adapters.LocationSettings) {
-						note(it.Path, fmt.Sprintf("%d of its keys are not DotCrate's; an import takes no settings, and install changes only the keys a config names", n))
+						note(it.Path, fmt.Sprintf("%d of its keys %s not DotCrate's; an import takes no settings, and install changes only the keys a config names", n, agree(n, "is", "are")))
 					}
 					if n := foreignHooks(l.Kind, separate, it.Keys); n != "" {
 						note(it.Path, "registers hooks that DotCrate did not write ("+n+"); a hook component on the same event replaces them")

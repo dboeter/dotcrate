@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -218,6 +220,12 @@ func inside(dir, home, path string) string {
 		return rel
 	}
 	return tilde(home, path)
+}
+
+// sentence is s with the first letter that a sentence has.
+func sentence(s string) string {
+	r, n := utf8.DecodeRuneInString(s)
+	return string(unicode.ToUpper(r)) + s[n:]
 }
 
 // list joins names as a sentence does: "a, b and c".

@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/dboeter/dotcrate/internal/adapters"
 	"github.com/dboeter/dotcrate/internal/app"
 	"github.com/dboeter/dotcrate/internal/check"
 	"github.com/dboeter/dotcrate/internal/core"
@@ -55,9 +56,12 @@ func fetchesFirst(v app.ConfigView, waits []string) []string {
 }
 
 // refuses reports whether install stops for one of needs, also when it has
-// fetched all that it lacks.
+// fetched all that it lacks. A source without any pin is an error of the checks,
+// and fetchHint knows one that has a pin for a part of it.
 func refuses(needs []app.Need) bool {
-	return slices.ContainsFunc(needs, func(n app.Need) bool { return n.Kind != app.NeedDrift || n.Command != "dotcrate install" })
+	return slices.ContainsFunc(needs, func(n app.Need) bool {
+		return n.Kind != app.NeedUnpinned && (n.Kind != app.NeedDrift || n.Command != "dotcrate install")
+	})
 }
 
 // toApprove counts what waits for a review now.
@@ -109,6 +113,12 @@ func (c coming) has(it item) bool {
 func (c coming) hooks(runtime string) bool {
 	l, _ := c[runtime].List(kindHook)
 	return l.AwaitsAny()
+}
+
+// keys reports whether such a hook has a key for the settings file at path.
+func (c coming) keys(home, path string) bool {
+	at, _ := adapters.PlaceOf(home, path)
+	return at.Hooks && c.hooks(at.Runtime)
 }
 
 // before is f, a file or a key of it, as far as it is known what install does

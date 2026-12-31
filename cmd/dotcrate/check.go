@@ -152,20 +152,28 @@ func (f finder) item(v app.FindingView) item {
 	case v.Gate == check.GateCollision:
 		it.what, it.files = f.named(v), nil
 	case filepath.IsAbs(v.Path):
-		it.what = plain(inside(f.cfg.RepoRoot, f.home, v.Path))
+		name := inside(f.cfg.RepoRoot, f.home, v.Path)
+		it.what, why = plain(name), afterName(why, name)
 	default: // a file of the config, a source or a name
-		it.what, it.files = plain(v.Path), nil
-		if said, ok := strings.CutPrefix(why, v.Path+": "); ok {
-			why = said
-		} else if line, ok := strings.CutPrefix(why, v.Path+":"); ok {
-			why = "line " + line
-		}
+		it.what, it.files, why = plain(v.Path), nil, afterName(why, v.Path)
 	}
 	if v.Unselected {
 		why += " (no runtime selects it)"
 	}
 	it.why = plain(shortened(f.home, why))
 	return it
+}
+
+// afterName is why without the name of the file that it starts with. The row has
+// that already.
+func afterName(why, file string) string {
+	if said, ok := strings.CutPrefix(why, file+": "); ok {
+		return said
+	}
+	if line, ok := strings.CutPrefix(why, file+":"); ok {
+		return "line " + line
+	}
+	return why
 }
 
 // named is the name that several components have, with their type.

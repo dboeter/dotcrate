@@ -1,11 +1,13 @@
 package main
 
 import (
+	"fmt"
 	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -98,6 +100,29 @@ func TestHistoryShowsPinsComponentsAndWarnings(t *testing.T) {
 	mustHave(t, "history -v", seen(historyScreen("acme", views, now, true)), "2 changes to acme, 1 put off\n", " aaaaaaaaaa → bbbbbbbbbb, stopped halfway\n",
 		"\n                 line one\n                 line two\n", "added at acme/skills@cccccccccc, acme/agents@dddddddddd\n")
 	mustSay(t, "an empty history", seen(historyScreen("", nil, now, false)), "✓ No changes recorded yet\n")
+
+	// a long one has a line for each run, and the oldest come with -v
+	long := app.HistoryEntry{At: now, Kind: "update", Outcome: "applied", From: one("aaaaaaaaaa"), To: one("bbbbbbbbbb"), Note: "why",
+		Components: []app.HistoryComponent{{ID: "skills/acme/x", Change: "changed"}, {ID: "hooks/acme/y", Change: "changed"}}}
+	for i := range foldAbove {
+		long.Components = append(long.Components, app.HistoryComponent{ID: fmt.Sprintf("skills/acme/s%02d", i), Change: "added"})
+	}
+	small := app.HistoryEntry{At: now, Kind: "update", Outcome: "applied", From: one("aaaaaaaaaa"), To: one("bbbbbbbbbb")}
+	mustSay(t, "a long history", seen(historyScreen("", []app.HistoryView{{Source: "acme", Entries: []app.HistoryEntry{long, small}}}, now, false)), `2 changes to your sources
+
+  30 Dec 12:00   acme   aaaaaaa → bbbbbbb   + 15 skills, ~ 1 skill · 1 hook   "why"
+  30 Dec 12:00   acme   aaaaaaa → bbbbbbb
+  -v names each of them
+`)
+	why := small
+	why.Note = "why"
+	reasons := slices.Repeat([]app.HistoryEntry{why}, foldAbove)
+	mustSay(t, "a history with a reason for each run", seen(historyScreen("", []app.HistoryView{{Source: "acme", Entries: reasons}}, now, false)),
+		"15 changes to your sources\n\n"+strings.Repeat("  30 Dec 12:00   acme   aaaaaaa → bbbbbbb   \"why\"\n", foldAbove))
+	many := []app.HistoryView{{Source: "acme", Entries: slices.Repeat([]app.HistoryEntry{small}, foldAbove+2)}}
+	const line = "  30 Dec 12:00   acme   aaaaaaa → bbbbbbb\n"
+	mustSay(t, "a history of many runs", seen(historyScreen("", many, now, false)), "17 changes to your sources\n\n"+strings.Repeat(line, foldAbove)+"  2 older ones are left out, -v lists all\n")
+	mustSay(t, "a history of many runs -v", seen(historyScreen("", many, now, true)), "17 changes to your sources\n\n"+strings.Repeat(strings.ReplaceAll(strings.ReplaceAll(line, "aaaaaaa", "aaaaaaaaaa"), "bbbbbbb", "bbbbbbbbbb"), foldAbove+2))
 
 	// a run that failed changed nothing
 	failed := app.HistoryEntry{At: now, Kind: "update", Outcome: "failed", From: one("aaaaaaaaaa"), To: one("aaaaaaaaaa")}

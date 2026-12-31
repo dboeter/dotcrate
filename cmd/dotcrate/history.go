@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -28,6 +29,9 @@ func historyCommand(source string, verbose bool) command {
 			return screen{}, err
 		}
 		views, err := s.History(source)
+		if errors.As(err, new(app.NoSourceError)) {
+			return screen{}, failure{screen{head: answer(stopped, "Your config and its history have no source "+source), next: []hint{{"dotcrate history", "lists every change"}}}, err}
+		}
 		if err != nil {
 			return screen{}, err
 		}
@@ -80,7 +84,73 @@ func historyScreen(source string, views []app.HistoryView, now time.Time, verbos
 	return s
 }
 
+// historyLines gives each run a line and each component that it changed. A list
+// that is too long has the newest runs, with a count of the components.
 func historyLines(runs []historyRun, now time.Time, verbose bool) []text {
+	lines := everyRun(runs, now, verbose)
+	if verbose || len(lines) <= foldAbove {
+		return lines
+	}
+	shown, sources := runs[:min(len(runs), foldAbove)], 0
+	for _, r := range shown {
+		sources = max(sources, width(plain(r.source)))
+	}
+	more := ""
+	var rows []row
+	for _, r := range shown {
+		var items []item
+		for _, c := range r.Components {
+			items = append(items, changedItem(c.ID, string(c.Change)))
+			more = "-v names each of them"
+		}
+		did := text("")
+		for i, what := range perChange(items) {
+			did += text(strings.Repeat(", ", min(i, 1))) + what
+		}
+		at := pad(plain(when(r.At, now)), day) + "   " + pad(plain(r.source), sources+3)
+		rows = append(rows, row{what: at + pinMove(r.HistoryEntry, false), where: did, why: reasonOf(r, false)})
+	}
+	if older := len(runs) - len(shown); older > 0 {
+		more = fmt.Sprintf("%d older %s left out, -v lists all", older, agree(older, "one is", "ones are"))
+	}
+	lines = table(rows, false)
+	if more != "" {
+		lines = append(lines, dim("  "+more))
+	}
+	return lines
+}
+
+const day = 12 // columns of "30 Dec 09:46"
+
+// changedItem is a component of a source, with the mark of what a run did to it.
+func changedItem(id, change string) item {
+	typ, name, _ := strings.Cut(id, "/")
+	return item{kind: typ, name: name, mark: changeMarks[change]}
+}
+
+// perChange counts items by what a run did to them.
+func perChange(items []item) []text {
+	var out []text
+	for _, m := range []string{added, changed, gone} {
+		if did := slices.DeleteFunc(slices.Clone(items), func(it item) bool { return it.mark != m }); len(did) > 0 {
+			out = append(out, mark(m)+" "+plain(perKind(did)))
+		}
+	}
+	return out
+}
+
+// reasonOf is the reason that somebody gave for r.
+func reasonOf(r historyRun, verbose bool) text {
+	switch {
+	case r.Note == "":
+		return ""
+	case verbose:
+		return dim(`"` + r.Note + `"`)
+	}
+	return dim(`"` + cut(r.Note, 50) + `"`)
+}
+
+func everyRun(runs []historyRun, now time.Time, verbose bool) []text {
 	w := 0
 	for _, r := range runs {
 		w = max(w, width(plain(r.source)))
@@ -88,18 +158,11 @@ func historyLines(runs []historyRun, now time.Time, verbose bool) []text {
 			w = max(w, width(changedComponent(c.ID, string(c.Change))))
 		}
 	}
-	const day = 12 // columns of "30 Dec 09:46"
 	indent := text(strings.Repeat(" ", 2+day+3))
 	var lines []text
 	for _, r := range runs {
 		lines = append(lines, "  "+pad(plain(when(r.At, now)), day)+"   "+pad(plain(r.source), w+3)+pinMove(r.HistoryEntry, verbose))
-		note := text("")
-		if r.Note != "" {
-			note = dim(`"` + cut(r.Note, 50) + `"`)
-			if verbose {
-				note = dim(`"` + r.Note + `"`)
-			}
-		}
+		note := reasonOf(r, verbose)
 		if len(r.Components) == 0 && note != "" {
 			lines = append(lines, indent+note)
 		}
@@ -157,11 +220,11 @@ func when(t, now time.Time) string {
 	return t.Format("02 Jan 15:04")
 }
 
-// changeMark is the mark of what a run did to a file or a component of a
+// changeMarks are the marks of what a run did to a file or a component of a
 // source.
-func changeMark(did string) text {
-	return mark(map[string]string{fetch.ChangeAdded: added, fetch.ChangeChanged: changed, fetch.ChangeRemoved: gone}[did])
-}
+var changeMarks = map[string]string{fetch.ChangeAdded: added, fetch.ChangeChanged: changed, fetch.ChangeRemoved: gone}
+
+func changeMark(did string) text { return mark(changeMarks[did]) }
 
 // changedComponent is a component of a source with what a run did to it.
 func changedComponent(id, change string) text {

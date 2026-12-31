@@ -61,6 +61,10 @@ func updateCommand(a updateArgs) command {
 		if len(names) == 0 && a.source == "" {
 			return screen{head: answer(fine, "No sources to update yet"), otherwise: []hint{borrowHint}}, nil
 		}
+		if a.source != "" && !slices.Contains(names, a.source) {
+			next := hint{"dotcrate add", "lists your sources"}
+			return screen{}, failure{screen{head: answer(stopped, "Your config has no source "+a.source), next: []hint{next}}, errors.New("no source " + a.source)}
+		}
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 		defer stop()
 		snapshots := core.SnapshotDir(home, cfg.RepoRoot)
@@ -76,8 +80,7 @@ func updateCommand(a updateArgs) command {
 			report, err = fetch.UpdateSource(ctx, cfg.RepoRoot, snapshots, a.source, a.ref)
 		}
 		warnings := recorded(rec, err, a.note)
-		slices.Sort(names)
-		s := updated(a.source, len(slices.Compact(names)), rec, report, a.verbose)
+		s := updated(a.source, len(names), rec, report, a.verbose)
 		s.add(warnings...)
 		if err != nil {
 			f := failure{explain(home, downloadFailed(home, err, a.verbose)), err}
@@ -152,18 +155,14 @@ func changedComponents(comps []history.Component, verbose bool) []text {
 		}
 		return out
 	}
-	for _, did := range []string{fetch.ChangeAdded, fetch.ChangeChanged, fetch.ChangeRemoved} {
-		var items []item
-		for _, c := range comps {
-			if typ, name, _ := strings.Cut(c.ID, "/"); c.Change == did {
-				items = append(items, item{kind: typ, name: name})
-			}
-		}
-		if len(items) > 0 {
-			out = append(out, "  "+changeMark(did)+" "+plain(perKind(items)))
-		}
+	var items []item
+	for _, c := range comps {
+		items = append(items, changedItem(c.ID, c.Change))
 	}
-	return append(out, dim("  dotcrate history names each of them"))
+	for _, what := range perChange(items) {
+		out = append(out, "  "+what)
+	}
+	return append(out, dim("  dotcrate history -v names each of them"))
 }
 
 // recorded writes a run's history record. A history that cannot be written

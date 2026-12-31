@@ -34,7 +34,7 @@ func explain(home string, err error) screen {
 	if f := (failure{}); errors.As(err, &f) {
 		return f.says
 	}
-	first, rest, _ := strings.Cut(shortened(home, textfmt.EscapeError(err)), "\n")
+	first, rest, _ := strings.Cut(shortened(home, withoutPassword(textfmt.EscapeError(err))), "\n")
 	s := screen{head: answer(stopped, first)}
 	if rest != "" {
 		s.add(errorLines(rest)...)
@@ -72,7 +72,7 @@ func downloadFailed(home string, err error, verbose bool) error {
 		switch {
 		case l == "":
 		case !strings.HasPrefix(l, "|"):
-			s.add("  " + mark(attention) + " " + plain(strings.ToUpper(l[:1])+l[1:]))
+			s.add("  " + mark(attention) + " " + plain(sentence(l)))
 		case verbose:
 			last := len(s.blocks) - 1
 			s.blocks[last] = append(s.blocks[last], "  "+plain(l))

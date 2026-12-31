@@ -69,7 +69,9 @@ func (e *SyncError) Error() string { return fmt.Sprintf("vendir sync: %v%s", e.E
 
 func (e *SyncError) Unwrap() error { return e.Err }
 
-var syncing = regexp.MustCompile(`Syncing directory '([^']*)' with `)
+// step is what vendir says it was doing to a source: "Filtering paths in
+// directory 'acme':". The line before it names the directory of all sources.
+var step = regexp.MustCompile(`\n +[A-Z][^'\n]* '([^']*)'(?:| with .*):\n`)
 
 // Said is the end of what vendir printed, without the configuration before it:
 // the source that it was at, when it says so, and what went wrong.
@@ -81,12 +83,12 @@ func (e *SyncError) Said() (source string, lines []string) {
 	if !ok && strings.Contains(out, "apiVersion: vendir.k14s.io/") { // something stopped it, and it said nothing of that
 		return "", nil
 	}
-	if m := syncing.FindStringSubmatch(out); m != nil {
+	if m := step.FindStringSubmatch(out); m != nil {
 		source = m[1]
 	}
-	if _, git, ok := strings.Cut(out, "(stderr: "); ok {
-		lines, _ = Reasons(strings.TrimSuffix(strings.TrimSpace(git), ")"))
-		return source, lines
+	out, git, _ := strings.Cut(out, " (stderr: ")
+	if lines, _ = Reasons(strings.TrimSuffix(strings.TrimSpace(git), ")")); len(lines) > 0 {
+		return source, lines // else git said nothing, as when it is not there
 	}
 	var own strings.Builder
 	for l := range strings.Lines(out) {
@@ -100,7 +102,7 @@ func (e *SyncError) Said() (source string, lines []string) {
 
 // usual is what git and ssh also print when all goes well, and what git adds to
 // whatever went wrong.
-var usual = regexp.MustCompile(`^(@+$|Cloning into |From |[^!]* -> |hint: |remote: (Enumerating|Counting|Compressing|Total) |` +
+var usual = regexp.MustCompile(`^(@+$|Cloning into |From |[^!]* -> |hint: |remote: (Enumerating|Counting|Compressing|Total) |remote:( =+)?$|` +
 	`Warning: Permanently added |warning: filtering not recognized |` +
 	`fatal: Could not read from remote repository|Please make sure you have the correct access rights|and the repository exists)`)
 

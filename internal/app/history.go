@@ -74,6 +74,13 @@ type HistoryComponent struct {
 	Approved bool
 }
 
+// NoSourceError is a name that neither sources.yml nor the history has.
+type NoSourceError string
+
+func (e NoSourceError) Error() string {
+	return fmt.Sprintf("sources.yml declares no source %q, and no change of one is recorded", textfmt.EscapeLine(string(e)))
+}
+
 // History reads the recorded changes of each source in sources.yml, or
 // with a name of that source alone, also when sources.yml no longer
 // declares it. A missing history is empty and a damaged one says so;
@@ -126,7 +133,7 @@ func (s *Session) History(source string) ([]HistoryView, error) {
 			})
 		}
 		if _, ok := pins[name]; !ok && len(v.Entries) == 0 {
-			return nil, fmt.Errorf("sources.yml declares no source %q, and no change of one is recorded", textfmt.EscapeLine(name))
+			return nil, NoSourceError(name)
 		}
 		v.Untracked = len(v.Entries) > 0 && !maps.Equal(last, pins[name])
 		out = append(out, v)

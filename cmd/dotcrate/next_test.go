@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"github.com/dboeter/dotcrate/internal/vet/vettest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -387,4 +388,61 @@ func TestUpdateWithoutSourcesNamesWhatIsNext(t *testing.T) {
 	mustSay(t, "update", mustDo(t, cfg, home, "update"), "✓ No sources to update yet\n→ dotcrate add <git-url>   borrow from a repository\n")
 	write(t, filepath.Join(cfg.RepoRoot, "skills", "tidy", "SKILL.md"), skillText("tidy"))
 	mustSay(t, "update before an install", mustDo(t, cfg, home, "update"), "✓ No sources to update yet\n→ dotcrate install\n")
+}
+
+// vendir fetches a source whole. So one entry of it without a pin stops that
+// as well, while a source that is here needs no fetch. Its name comes once.
+// matrix: block
+func TestAFetchNeedsAPinForEachEntry(t *testing.T) {
+	cfg, home := vendoredRepo(t)
+	vettest.Approve(cfg.RepoRoot)
+	mustDo(t, cfg, home, "install")
+	sources, lock := filepath.Join(cfg.RepoRoot, "sources.yml"), filepath.Join(cfg.RepoRoot, "dotcrate.lock")
+	for _, file := range []string{sources, lock} {
+		write(t, file, strings.Replace(read(t, file), "path: src-a", "path: src-a/skills", 1))
+	}
+	write(t, sources, read(t, sources)+"      - path: src-a/agents\n        git:\n          url: https://example.com/a\n          ref: v1\n")
+	mustSay(t, "install with the source here", mustDo(t, cfg, home, "install"), "✓ Already up to date, 2 components\n→ dotcrate update\n")
+	upstream := filepath.Join(cfg.RepoRoot, "upstream")
+	if err := os.Rename(upstream, upstream+".away"); err != nil {
+		t.Fatal(err)
+	}
+	const why = "src-a/agents has no pin yet\n→ dotcrate update\n"
+	const away = "! 1 source needs attention\n\n  ! src-a   not fetched yet\n\n→ dotcrate "
+	mustSay(t, "install", outputOf(cfg, home, "install"), "✗ Nothing installed, "+why)
+	mustSay(t, "the dry run", outputOf(cfg, home, "install", "--dry-run"), "✗ Install would stop, "+why)
+	mustSay(t, "status", mustDo(t, cfg, home, "status"), away+"update   pins src-a/agents first\n")
+	mustSay(t, "review", mustDo(t, cfg, home, "review"), "! Nothing to review yet\n→ dotcrate update   pins src-a/agents first\n")
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills: [alpha, gamma]\n")
+	mustSay(t, "uninstall", outputOf(cfg, home, "uninstall"), "✗ Nothing removed, src-a must be fetched first\n→ dotcrate update\n")
+	write(t, lock, read(t, lock)+"      - path: src-a/agents\n        git:\n          sha: bbbb\n")
+	mustSay(t, "status with both pins", mustDo(t, cfg, home, "status"), away+"install   fetches src-a first\n")
+	mustSay(t, "uninstall with both pins", outputOf(cfg, home, "uninstall"), "✗ Nothing removed, src-a must be fetched first\n→ dotcrate install   fetches src-a first\n")
+}
+
+// A name that dotcrate does not know is most often a mistake in it, so the next
+// command lists the right ones.
+func TestAWrongNameLeadsToTheList(t *testing.T) {
+	cfg, home := minimalRepo(t)
+	for args, want := range map[string]string{
+		"update nosuch":                 "✗ Your config has no source nosuch\n→ dotcrate add   lists your sources\n",
+		"update nosuch --ref v1":        "✗ Your config has no source nosuch\n→ dotcrate add   lists your sources\n",
+		"history nosuch":                "✗ Your config and its history have no source nosuch\n→ dotcrate history   lists every change\n",
+		"import skills/x --from nosuch": "✗ No runtime is called nosuch\n→ dotcrate import   says where each component is\n",
+	} {
+		out, err := do(cfg, home, strings.Fields(args)...)
+		if err == nil {
+			t.Errorf("%s succeeded", args)
+		}
+		mustSay(t, args, out, want)
+	}
+}
+
+// An approval that cannot be read names its line, and the file once.
+func TestADamagedLedgerNamesItsLine(t *testing.T) {
+	cfg, home := vendoredRepo(t)
+	write(t, filepath.Join(cfg.RepoRoot, "dotcrate.vetted"), "one\n")
+	for args, head := range map[string]string{"check": "✗ 1 error", "install": "✗ Nothing installed, 1 error to fix first"} {
+		mustHave(t, args, outputOf(cfg, home, args), head+"\n\n  ✗ dotcrate.vetted   line 1: want ")
+	}
 }

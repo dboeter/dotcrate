@@ -23,11 +23,16 @@ import (
 // choice. The message says which and what to do.
 var ErrNotImportable = errors.New("not importable")
 
-// notImportable is a refusal that errors.Is finds as ErrNotImportable.
-type notImportable string
+// NotImportableError is a refusal that errors.Is finds as ErrNotImportable.
+type NotImportableError struct {
+	text string
+	// Copies are those that the import could have taken, when each of them is
+	// Blocked.
+	Copies []ImportCopy
+}
 
-func (e notImportable) Error() string        { return string(e) }
-func (e notImportable) Is(target error) bool { return target == ErrNotImportable }
+func (e *NotImportableError) Error() string        { return e.text }
+func (e *NotImportableError) Is(target error) bool { return target == ErrNotImportable }
 
 // ImportPreview is everything an import of one component would do, and
 // what the next install would then do. The second half is a forecast of
@@ -191,8 +196,13 @@ func (s *Session) copiesOf(ctx context.Context, typ ComponentType, name string) 
 
 // previewImport is PreviewImport for a caller that holds the repo lock.
 func (s *Session) previewImport(ctx context.Context, typ ComponentType, name, from string) (ImportPreview, error) {
+	var copies []ImportCopy // those that it can take
 	refuse := func(format string, args ...any) (ImportPreview, error) {
-		return ImportPreview{}, notImportable(fmt.Sprintf("cannot import %s/%s: %s", typ, name, fmt.Sprintf(format, args...)))
+		e := &NotImportableError{text: fmt.Sprintf("cannot import %s/%s: %s", typ, name, fmt.Sprintf(format, args...))}
+		if !slices.ContainsFunc(copies, func(p ImportCopy) bool { return p.Blocked == "" }) {
+			e.Copies = copies
+		}
+		return ImportPreview{}, e
 	}
 	t, ok := typ.internal()
 	if !ok {
@@ -213,6 +223,7 @@ func (s *Session) previewImport(ctx context.Context, typ ComponentType, name, fr
 	if view.RecordsError != "" {
 		return refuse("DotCrate's install records cannot be read, so no ownership is known: %s", view.RecordsError)
 	}
+	copies = slices.DeleteFunc(slices.Clone(c.Copies), func(p ImportCopy) bool { return from != "" && p.Runtime != from })
 	src, why := chooseCopy(c, view, from)
 	if why != "" {
 		return refuse("%s", why)
@@ -226,19 +237,14 @@ func (s *Session) previewImport(ctx context.Context, typ ComponentType, name, fr
 	if out.InConfig, why, err = s.roomFor(ctx, t, src, filepath.Join(root.Path, root.EntryBase(name))); err != nil {
 		return ImportPreview{}, err
 	} else if why != "" {
+		copies = nil // it is about the config, whatever they are
 		return refuse("%s", why)
 	}
 	if !out.InConfig {
 		if src.Blocked != "" {
 			return refuse("the copy of %s cannot be imported: %s", src.Runtime, src.Blocked)
 		}
-		for _, f := range src.Files {
-			from, to := src.Path, out.Dest
-			if typ != Agents { // a directory of files
-				from, to = filepath.Join(src.Path, filepath.FromSlash(f.Path)), out.Dest+"/"+f.Path
-			}
-			out.Files = append(out.Files, ImportFile{From: from, To: to, Size: f.Size, SHA256: f.SHA256, Executable: f.Mode&0o111 != 0})
-		}
+		out.Files = filesToCopy(src, typ, out.Dest)
 	}
 	if err := s.forecastInto(ctx, &out, t, view, src); err != nil {
 		if ctx.Err() != nil {
@@ -256,6 +262,19 @@ func (s *Session) previewImport(ctx context.Context, typ ComponentType, name, fr
 	sum := sha256.Sum256(data)
 	out.ID = hex.EncodeToString(sum[:8])
 	return out, nil
+}
+
+// filesToCopy are the files that an import of src writes at dest.
+func filesToCopy(src ImportCopy, typ ComponentType, dest string) []ImportFile {
+	var out []ImportFile
+	for _, f := range src.Files {
+		from, to := src.Path, dest
+		if typ != Agents { // a directory of files
+			from, to = filepath.Join(src.Path, filepath.FromSlash(f.Path)), dest+"/"+f.Path
+		}
+		out = append(out, ImportFile{From: from, To: to, Size: f.Size, SHA256: f.SHA256, Executable: f.Mode&0o111 != 0})
+	}
+	return out
 }
 
 // chooseCopy picks the copy to read, or says why none is picked. Without

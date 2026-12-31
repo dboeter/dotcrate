@@ -344,6 +344,27 @@ func TestCheckFoldsALongList(t *testing.T) {
 
 → dotcrate review
 `)
+	// what is true of every line tells nothing apart
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills: [gamma, s01]\n")
+	mustSay(t, "the dry run of no others", outputOf(cfg, home, "install", "--dry-run"), `✗ Install would stop, 2 components are not approved
+
+  Otherwise it would change
+  + skills/gamma   claude
+  + skills/s01     claude
+
+→ dotcrate review
+`)
+	// one with something in its place still waits for the review
+	write(t, filepath.Join(home, ".claude", "skills", "gamma"), "mine\n")
+	mustSay(t, "the dry run with one in the way", outputOf(cfg, home, "install", "--dry-run"), `✗ Install would stop, 2 components are not approved
+
+  ! skills/gamma   src-a
+
+  Otherwise it would change
+  + skills/s01   claude
+
+→ dotcrate review
+`)
 }
 
 // What names each thing of a long list must still do so after the command ran.
@@ -357,7 +378,7 @@ func TestALongListNamesWhatListsAllOfIt(t *testing.T) {
 		b.Candidates = append(b.Candidates, app.CandidateView{Type: app.Skills, Name: name, Path: "skills/" + name})
 		lines = append(lines, app.AddLine{Path: "skills/" + name, Source: "acme"})
 	}
-	if got := seen(screen{blocks: [][]text{changedComponents(comps, false)}}); got != "  + 16 skills\n  dotcrate history names each of them\n" {
+	if got := seen(screen{blocks: [][]text{changedComponents(comps, false)}}); got != "  + 16 skills\n  dotcrate history -v names each of them\n" {
 		t.Errorf("an update says\n%s", got)
 	}
 	mustSay(t, "an add", seen(addedScreen(finder{}, nil, b, lines, app.Report{}, false)), "✓ Added 16 components from acme/skills   main @ aaaaaaa\n\n  + acme   16 skills\n")

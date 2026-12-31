@@ -12,6 +12,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/dboeter/dotcrate/internal/adapters"
 	"github.com/dboeter/dotcrate/internal/app"
 	"github.com/dboeter/dotcrate/internal/check"
 	"github.com/dboeter/dotcrate/internal/plan"
@@ -74,6 +75,10 @@ func importCommand(a importArgs) command {
 		if err != nil {
 			return screen{}, err
 		}
+		if a.from != "" && a.from != app.CommonPlace && !slices.ContainsFunc(adapters.Runtimes(), func(rt adapters.Runtime) bool { return rt.Name == a.from }) {
+			next := hint{"dotcrate import", "says where each component is"}
+			return screen{}, failure{screen{head: answer(stopped, "No runtime is called "+a.from), next: []hint{next}}, errors.New("unknown runtime " + a.from)}
+		}
 		w := importWords{home: home, verbose: a.verbose}
 		if a.name == "" {
 			l, err := s.Imports(ctx)
@@ -133,10 +138,56 @@ func (w importWords) refused(ctx context.Context, s *app.Session, a importArgs, 
 		}
 	}
 	says := screen{head: answer(stopped, a.id()+" cannot be imported"), next: []hint{{"dotcrate import", "lists what can"}}}
+	if e := (*app.NotImportableError)(nil); errors.As(err, &e) && len(e.Copies) > 0 {
+		says.blocks = w.reasons(e.Copies)
+		return failure{says, err}
+	}
 	why := strings.TrimPrefix(err.Error(), "cannot import "+a.id()+": ")
 	why = strings.TrimSuffix(why, "; dotcrate import lists what there is")
 	says.add("  " + plain(shortened(w.home, why)))
 	return failure{says, err}
+}
+
+// reasons says why none of copies can be imported, each reason once, and what
+// to do about it.
+func (w importWords) reasons(copies []app.ImportCopy) [][]text {
+	var order, steps []string
+	where := map[string][]string{}
+	for _, p := range copies {
+		why, step := whyNot(p)
+		if where[why] == nil {
+			order = append(order, why)
+		}
+		if !slices.Contains(where[why], p.Runtime) {
+			where[why] = append(where[why], p.Runtime)
+		}
+		if step != "" && !slices.Contains(steps, step) {
+			steps = append(steps, step)
+		}
+	}
+	var rows []row
+	for _, why := range order {
+		rows = append(rows, row{what: plain(strings.Join(where[why], ", ")), where: dim(shortened(w.home, why))})
+	}
+	out := [][]text{table(rows, false)}
+	for _, step := range steps {
+		out = append(out, []text{"  " + plain(sentence(step))})
+	}
+	return out
+}
+
+// whyNot is why a copy cannot be imported, and what to do about it.
+func whyNot(p app.ImportCopy) (why, step string) {
+	switch {
+	case p.SameAs != "":
+		return "a link to the copy of " + p.SameAs, ""
+	case p.State == app.FoundLinked && p.Spelled == "":
+		return "a link to " + p.Target, "an import follows no link, so put a real copy in its place first"
+	case p.State == app.FoundOK && p.Spelled == "" && !p.Translated && (p.Ownership == app.OwnerMixed || p.Ownership == app.OwnerUncertain):
+		return strings.TrimPrefix(p.Owner, "unknown: "), ""
+	}
+	why, step, _ = strings.Cut(p.Blocked, "; ")
+	return why, step
 }
 
 // side is the runtimes that have equal copies of a component, or one whose
@@ -327,10 +378,9 @@ func (w importWords) copies(c app.ImportComponent) []text {
 func (w importWords) copyNotes(c app.ImportComponent, p app.ImportCopy) string {
 	var notes []string
 	switch {
-	case p.SameAs != "":
-		notes = append(notes, "a link to the copy of "+p.SameAs)
 	case p.Blocked != "":
-		notes = append(notes, "cannot be imported: "+p.Blocked)
+		why, _ := whyNot(p)
+		notes = append(notes, why)
 	case p.Ownership != app.OwnerUnmanaged:
 		notes = append(notes, p.Owner)
 	}
@@ -594,8 +644,8 @@ func (w importWords) leftOut(l app.ImportListing, rest []app.ImportComponent) []
 			}
 		}
 	}
-	if notes := w.otherFiles(l); len(notes) > 0 {
-		out = append(out, dim("    "+plural(len(notes), "file")+" of other kinds, such as settings"))
+	if n, notes := w.otherFiles(l); n > 0 {
+		out = append(out, dim("    "+plural(n, "file")+" of other kinds, such as settings"))
 		if w.verbose {
 			out = append(out, notes...)
 		}
@@ -610,16 +660,46 @@ func (w importWords) leftOut(l app.ImportListing, rest []app.ImportComponent) []
 	return append([]text{dim(head)}, out...)
 }
 
-// otherFiles are the files that hold no component.
-func (w importWords) otherFiles(l app.ImportListing) []text {
-	var out []text
+// otherFiles counts and names the files that hold no component. What is true of
+// several stands above them.
+func (w importWords) otherFiles(l app.ImportListing) (n int, lines []text) {
+	type file struct{ path, own string }
+	var files, order []string
+	of := map[string][]file{}
 	for _, n := range l.Notes {
-		line := "      " + plain(tilde(w.home, n.Path)) + "   " + dim(n.Text)
-		if !n.InTheWay && !n.Unread && !slices.Contains(out, line) {
-			out = append(out, line)
+		if n.InTheWay || n.Unread {
+			continue
+		}
+		own, common, ok := strings.Cut(n.Text, "; ")
+		if !ok || strings.HasPrefix(n.Text, "not imported") { // which is true of each
+			own, common = "", n.Text
+		}
+		f := file{tilde(w.home, n.Path), own}
+		if of[common] == nil {
+			order = append(order, common)
+		}
+		if !slices.Contains(of[common], f) {
+			of[common] = append(of[common], f)
+		}
+		if !slices.Contains(files, f.path) {
+			files = append(files, f.path)
 		}
 	}
-	return out
+	for _, common := range order {
+		lines = append(lines, "      "+dim(sentence(shortened(w.home, common))))
+		w := 0
+		for _, f := range of[common] {
+			w = max(w, width(plain(f.path)))
+		}
+		for _, f := range of[common] {
+			line := "        " + plain(f.path)
+			if f.own != "" {
+				line = pad(line, 8+w+3) + dim(f.own)
+			}
+			lines = append(lines, line)
+		}
+	}
+	return len(files), lines
 }
 
 // imported says what an import did. It fails when that brought an error.

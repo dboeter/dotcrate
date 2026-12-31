@@ -55,7 +55,7 @@ func (s *Session) refuseAgain() {
 	for _, v := range s.verdicts {
 		at, _ := adapters.PlaceOf(s.home, v.Destination)
 		hooks, _ := s.draft.Runtimes[at.Runtime].List(components.Hook.Dir())
-		if v.Code == core.StatusStale && v.Key != "" && v.Reason != "" && hooks.AwaitsAny() {
+		if v.Code == core.StatusStale && v.Key != "" && v.Reason != "" && at.Hooks && hooks.AwaitsAny() {
 			v = core.Verdict{Code: core.StatusInvalid, Destination: v.Destination, Reason: v.Reason}
 		}
 		if !slices.Contains(out, v) {

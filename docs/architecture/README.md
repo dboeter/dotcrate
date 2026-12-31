@@ -193,7 +193,8 @@ in any case and has a line, and so has what somebody edited there.
 
 `dotcrate install` is the next step, unless it would fetch and then refuse: for a
 component that is here and waits for a review, for an error, or for something in
-its way at a runtime. A source without a pin gets the same treatment, and
+its way at a runtime. A source without a pin, or with one for only a part of what
+a fetch brings, gets the same treatment, and
 `dotcrate update` is its next step. `dotcrate check` goes by the config as it is
 on the disk, and so do the interfaces. The dry run does that for the plan that
 `-v` prints and for its exit code, since scripts read those (ADR 0024).
@@ -460,6 +461,7 @@ assertion, its marker, and this row together.
 | init, update, install | repo lock held by another dotcrate | block, before vendir runs or any write | `TestRepoLockHeldBlocksEveryWriter` |
 | install | `sources.yml` declares a source and `dotcrate.lock` is absent | block, before vendir runs, naming `dotcrate update` | `TestForInstallRefusesWithoutLock` |
 | CLI install, `install --dry-run` | `dotcrate.lock` has no pin for a declared source | block, before vendir runs, naming the source and `dotcrate update` | `TestInstallRefusesASourceWithoutAPin` |
+| CLI install, `install --dry-run` | a source to fetch has a content path that `dotcrate.lock` has no pin for | block, before vendir runs, naming the path and `dotcrate update`; a source that is here installs | `TestAFetchNeedsAPinForEachEntry` |
 | review | the input ends before each component has an answer | block; what was approved stays, and the end counts what is left | `TestReviewThatEndsEarly` |
 | install | a check error in a component `install.yml` selects for no runtime | proceed; only `dotcrate check` reports it | `TestForInstallSkipsUnselectedComponents` |
 | check, `install --dry-run`, uninstall, status | update or install running in the repo | block, before reading `upstream/` | `TestRepoWriterBlocksEveryReader` |

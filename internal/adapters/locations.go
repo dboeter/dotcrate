@@ -1,6 +1,7 @@
 package adapters
 
 import (
+	"cmp"
 	"errors"
 	"maps"
 	"path/filepath"
@@ -145,10 +146,12 @@ func (l Location) EntryBase(name string) string {
 // Place is what a destination is to the runtime that reads it. Name is
 // the installed name of the component it belongs to, of type Type; both
 // are empty for a file of the runtime itself, such as its settings.
+// Hooks marks the one where its hooks are registered.
 type Place struct {
 	Runtime string
 	Type    components.Type
 	Name    string
+	Hooks   bool
 }
 
 // PlaceOf returns the place of a destination under home. ok is false for
@@ -162,7 +165,8 @@ func PlaceOf(home, path string) (p Place, ok bool) {
 			}
 			if !l.Directory() {
 				if path == l.Path {
-					return Place{Runtime: rt.Name}, true
+					d := rt.destinations(home)
+					return Place{Runtime: rt.Name, Hooks: rt.Supports(components.Hook) && path == cmp.Or(d.hooksFile, d.settings)}, true
 				}
 				continue
 			}
