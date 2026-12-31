@@ -14,6 +14,7 @@ import (
 	"github.com/dboeter/dotcrate/internal/components"
 	"github.com/dboeter/dotcrate/internal/core"
 	"github.com/dboeter/dotcrate/internal/flock"
+	"github.com/dboeter/dotcrate/internal/manifest"
 	"github.com/dboeter/dotcrate/internal/plan"
 	"github.com/dboeter/dotcrate/internal/textfmt"
 	"github.com/dboeter/dotcrate/internal/vet"
@@ -63,6 +64,7 @@ func installedName(c components.Component) string {
 // nothing, stop the plan too. Else the error of the plan is about one line of
 // it, where people know the file.
 func (f finder) once(all []app.FindingView) []app.FindingView {
+	all = f.noneLeft(all)
 	var vs []app.FindingView
 	for _, v := range all {
 		refused := v.Gate == check.GateJunk && slices.ContainsFunc(all, func(o app.FindingView) bool {
@@ -102,6 +104,28 @@ func (f finder) once(all []app.FindingView) []app.FindingView {
 		}
 	}
 	return vs
+}
+
+// noneLeft joins the errors about sources that sources.yml no longer has, when it
+// has no other one. No command solves them: vendir takes no config without one.
+func (f finder) noneLeft(all []app.FindingView) []app.FindingView {
+	var left []string
+	var rest []app.FindingView
+	for _, v := range all {
+		if dropped(v) {
+			left = append(left, v.Path)
+		} else {
+			rest = append(rest, v)
+		}
+	}
+	if len(left) == 0 {
+		return all
+	}
+	if names, err := manifest.LoadSourceNames(f.cfg.RepoRoot); err != nil || len(names) > 0 {
+		return all
+	}
+	why := "names no source, but " + list(left) + " " + agree(len(left), "is", "are") + " left; add " + agree(len(left), "it", "them") + " there again, or delete upstream/ and " + manifest.LockName
+	return append([]app.FindingView{{Gate: check.GateLock, Level: check.LevelError, Path: "sources.yml", Message: why}}, rest...)
 }
 
 // askedTwice words an error of two lines of the plan that are in the way of each

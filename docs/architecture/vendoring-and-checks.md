@@ -60,9 +60,11 @@ names.
   (`internal/manifest/lockpaths.go`). Only those characters change, so the lock
   has the same bytes on every system. v0.1.0 left backslashes on Windows;
   such a lock is read as it is, on every system, and the next successful fetch
-  repairs it.
+  repairs it. `dotcrate` reads the paths of `sources.yml` cleaned as well, so
+  `path: acme/` there is the `acme` of the lock.
 - **Stable lock.** When no SHA moved, the lock's original bytes are
-  restored, so `dotcrate.lock` changes only when a pin does. `dotcrate add`
+  restored, so `dotcrate.lock` changes only when a pin does, or when a source
+  without one (`inline`, `directory`) comes or goes. `dotcrate add`
   keeps vendir's lock instead: its new pins were written by dotcrate with a
   sha only, and vendir completes them.
 - **Upstream snapshots.** Before vendir runs, each source's tree (minus

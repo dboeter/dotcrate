@@ -38,7 +38,8 @@ func runtimesScreen(home string, diags []app.DiagnosticView, verbose bool) scree
 	untested := false
 	for _, d := range diags {
 		n[d.State]++
-		untested = untested || d.State == adapters.DiagUntested && d.Path == ""
+		noTest := d.State == adapters.DiagUntested && d.Path == ""
+		untested = untested || noTest
 		m, words := found(d)
 		cell := mark(m) + " " + plain(words)
 		if last := len(rows) - 1; last >= 0 && rows[last].what == plain(d.Runtime) {
@@ -46,7 +47,7 @@ func runtimesScreen(home string, diags []app.DiagnosticView, verbose bool) scree
 		} else {
 			rows = append(rows, row{what: plain(d.Runtime), where: cell})
 		}
-		if verbose || m == attention {
+		if !noTest && (verbose || m == attention) {
 			why = append(why, evidence(home, m, d))
 		}
 	}

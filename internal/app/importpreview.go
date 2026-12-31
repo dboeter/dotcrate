@@ -224,17 +224,18 @@ func (s *Session) previewImport(ctx context.Context, typ ComponentType, name, fr
 		return refuse("DotCrate's install records cannot be read, so no ownership is known: %s", view.RecordsError)
 	}
 	copies = slices.DeleteFunc(slices.Clone(c.Copies), func(p ImportCopy) bool { return from != "" && p.Runtime != from })
-	src, why := chooseCopy(c, view, from)
+	root := adapters.ConfigLocation(s.repo, t)
+	dest := filepath.Join(root.Path, root.EntryBase(name))
+	src, why := s.pickCopy(ctx, t, c, view, from, dest)
 	if why != "" {
 		return refuse("%s", why)
 	}
 
-	root := adapters.ConfigLocation(s.repo, t)
 	out := ImportPreview{
 		Type: typ, Name: name, Runtime: src.Runtime, Path: src.Path, Owner: src.Owner, Digest: src.Digest,
 		Npx: c.Npx, ConfigDir: s.repo, Dest: t.Dir() + "/" + root.EntryBase(name),
 	}
-	if out.InConfig, why, err = s.roomFor(ctx, t, src, filepath.Join(root.Path, root.EntryBase(name))); err != nil {
+	if out.InConfig, why, err = s.roomFor(ctx, t, src, dest); err != nil {
 		return ImportPreview{}, err
 	} else if why != "" {
 		copies = nil // it is about the config, whatever they are
@@ -345,6 +346,27 @@ func chooseCopy(c ImportComponent, view InventoryView, from string) (ImportCopy,
 		}
 	}
 	return c.Copies[first], ""
+}
+
+// pickCopy is chooseCopy, but it asks for no choice when the config refuses
+// each copy that there is to choose from. Then the reason is that of the config.
+func (s *Session) pickCopy(ctx context.Context, t components.Type, c ImportComponent, view InventoryView, from, dest string) (ImportCopy, string) {
+	src, why := chooseCopy(c, view, from)
+	if why == "" || from != "" {
+		return src, why
+	}
+	full := ""
+	for _, p := range c.Copies {
+		if p.Blocked != "" {
+			continue
+		}
+		_, no, err := s.roomFor(ctx, t, p, dest)
+		if err != nil || no == "" { // an error comes back with the copy that is chosen
+			return src, why
+		}
+		full = cmp.Or(full, no)
+	}
+	return src, cmp.Or(full, why)
 }
 
 // roomFor checks that the config has no other component where src would

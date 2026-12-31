@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -240,6 +241,7 @@ func blocked(home string, list []obstacle) []item {
 		p := problem{at: o.at, words: shortened(home, reasonAlone(o.reason, o.path))}
 		dir, rest, isFile := strings.Cut(o.reason, " is a file, and ")
 		target, err := os.Readlink(cmp.Or(o.link, o.path))
+		full := noPlace(o.reason)
 		switch {
 		case o.link != "":
 			p.at.kind, p.at.name, p.at.what, p.at.linked = kindFile, o.link, plain(tilde(home, o.link)), true
@@ -247,6 +249,8 @@ func blocked(home string, list []obstacle) []item {
 		case isFile && strings.HasPrefix(rest, o.path):
 			p.at.kind, p.at.name, p.at.what = kindFile, dir, plain(tilde(home, dir))
 			p.words = "a file, DotCrate needs a directory there; move it away"
+		case full != "":
+			p.words = full
 		case err == nil:
 			p.words = "a link to " + tilde(home, target) + ", replace it with a regular file"
 			fallthrough
@@ -282,6 +286,24 @@ func blocked(home string, list []obstacle) []item {
 		out = append(out, p.at)
 	}
 	return out
+}
+
+// noPlace words a reason of core that a settings file cannot take a key: what
+// the file has at the key above that one holds no keys, or none that an edit can
+// reach. It is empty for another reason.
+func noPlace(reason string) string {
+	for _, r := range []struct{ start, middle, words string }{
+		{" holds a non-object at ", ", a parent of owned path ", "%s must be an object to hold %s, which your config sets"},
+		{" defines ", " as an inline table, a parent of owned path ", "%s must be a [%[1]s] table to hold %s, which your config sets"},
+		{" defines ", " as an array of tables, which holds owned path ", "%s is a list of tables, which cannot hold %s from your config"},
+	} {
+		_, rest, _ := strings.Cut(reason, r.start)
+		if at, key, ok := strings.Cut(rest, r.middle); ok {
+			key, _, _ = strings.Cut(key, "; ")
+			return fmt.Sprintf(r.words, keyName(at), keyName(key))
+		}
+	}
+	return ""
 }
 
 // reasonAlone is reason without the path that it is about, since the line

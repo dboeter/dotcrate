@@ -296,7 +296,7 @@ func sync(ctx context.Context, repoRoot string, opts syncOpts) (report []Change,
 	// vendir rewrites the lock even when no commit moved: its git describe
 	// labels change abbreviation length with how much history was fetched.
 	// Unchanged pins keep the committed bytes, so the lock only shows a
-	// diff when a pin really moved.
+	// diff when a pin really moved, or an entry without one came or went.
 	var keep []byte
 	if maps.Equal(pinsBefore, pinsAfter) && !keepLock {
 		keep = before
@@ -305,13 +305,27 @@ func sync(ctx context.Context, repoRoot string, opts syncOpts) (report []Change,
 }
 
 // settleLock leaves the lock with slashes in its paths, whatever vendir
-// on this system wrote: keep, or the file as it is when keep is nil.
+// on this system wrote: keep, or the file as it is when keep is nil or has
+// other entries.
 func settleLock(path string, keep []byte) error {
 	cur, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) && keep == nil {
 		return nil
 	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
+	}
+	if keep != nil && cur != nil {
+		had, err := manifest.LockEntries(keep)
+		if err != nil {
+			return err
+		}
+		has, err := manifest.LockEntries(cur)
+		if err != nil {
+			return err
+		}
+		if !maps.Equal(had, has) {
+			keep = nil
+		}
 	}
 	if keep == nil {
 		keep = cur

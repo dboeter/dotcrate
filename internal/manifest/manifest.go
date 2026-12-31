@@ -242,6 +242,15 @@ type vendirFile struct {
 	} `yaml:"directories"`
 }
 
+// contentPath is a path of sources.yml as vendir writes it into the lock, so
+// that one name finds both. The file keeps its own spelling.
+func contentPath(p string) string {
+	if p == "" { // vendir refuses that, and Clean makes it a dot
+		return p
+	}
+	return path.Clean(p)
+}
+
 func sourceNames(repoRoot, file string) ([]string, error) {
 	data, err := os.ReadFile(filepath.Join(repoRoot, file))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -263,11 +272,11 @@ func sourceNames(repoRoot, file string) ([]string, error) {
 			// A nested content path (e.g. "<source>/skills", used with
 			// vendir newRootPath to re-root deep upstream layouts) still
 			// belongs to the top-level source dir: its first segment.
-			path := c.Path
+			at := c.Path
 			if file != "sources.yml" {
-				path = portablePath(path)
+				at = portablePath(at)
 			}
-			if name, _, _ := strings.Cut(path, "/"); !slices.Contains(out, name) {
+			if name, _, _ := strings.Cut(contentPath(at), "/"); !slices.Contains(out, name) {
 				out = append(out, name)
 			}
 		}
@@ -305,27 +314,36 @@ func LoadLockPins(repoRoot string) (map[string]string, error) {
 	return pins, nil
 }
 
-// MarkUnpinned sets Unpinned of each source that dotcrate.lock lacks. The lock
-// spells a path cleaned, and has what is no git repository without a commit.
+// MarkUnpinned sets Unpinned of each source that dotcrate.lock lacks.
 func MarkUnpinned(repoRoot string, sources []Source) error {
 	data, err := os.ReadFile(LockPath(repoRoot))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	var v vendirFile
-	if err := yaml.Unmarshal(data, &v); err != nil {
-		return fmt.Errorf("%s: %w", LockName, err)
-	}
-	locked := map[string]bool{}
-	for _, d := range v.Directories {
-		for _, c := range d.Contents {
-			locked[portablePath(d.Path+"/"+c.Path)] = true
-		}
+	locked, err := LockEntries(data)
+	if err != nil {
+		return err
 	}
 	for i, s := range sources {
-		sources[i].Unpinned = !locked[path.Join("upstream", s.ContentPath)]
+		sources[i].Unpinned = !locked["upstream/"+s.ContentPath]
 	}
 	return nil
+}
+
+// LockEntries are the paths that a lock file has an entry for, as directory/content
+// path. That is more than its pins: what is no git repository has no commit.
+func LockEntries(data []byte) (map[string]bool, error) {
+	var v vendirFile
+	if err := yaml.Unmarshal(data, &v); err != nil {
+		return nil, fmt.Errorf("%s: %w", LockName, err)
+	}
+	out := map[string]bool{}
+	for _, d := range v.Directories {
+		for _, c := range d.Contents {
+			out[portablePath(d.Path+"/"+c.Path)] = true
+		}
+	}
+	return out, nil
 }
 
 // parseLockPins adds each content path dotcrate.lock pins to pins,

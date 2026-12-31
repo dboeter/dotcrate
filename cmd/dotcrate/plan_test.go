@@ -173,7 +173,7 @@ func TestAWarningKeepsAPathOnOneLine(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(repo, "upstream", "src", "a\nb"), 0); err != nil {
 		t.Fatal(err)
 	}
-	out := recorded(history.Start(repo, filepath.Join(repo, "history"), history.Update, ""), nil, "")
+	out := recorded(history.Start(repo, filepath.Join(repo, "history"), history.Update, ""), nil, "", nil)
 	if len(out) != 1 || !strings.Contains(string(out[0]), `src/a\nb: `) {
 		t.Errorf("got %q", out)
 	}

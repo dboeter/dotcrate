@@ -98,7 +98,7 @@ func (s *Session) pinsOf(it vet.Item) []string {
 	host := ""
 	var parts []string
 	for _, src := range s.sources {
-		p := strings.TrimSuffix(src.ContentPath, "/")
+		p := src.ContentPath
 		if p == at || strings.HasPrefix(at, p+"/") {
 			if len(p) > len(host) {
 				host = p

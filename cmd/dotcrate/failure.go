@@ -93,7 +93,11 @@ func downloadFailed(home string, err error, verbose bool) error {
 		s.addReason(home, source, said)
 	}
 	for l := range strings.Lines(after) { // the output of a second run is marked
-		l = withoutPassword(shortened(home, strings.TrimSpace(strings.TrimPrefix(l, ";"))))
+		l = strings.TrimSpace(strings.TrimPrefix(l, ";"))
+		if first, ok := strings.CutSuffix(l, "vendir sync: "+e.Err.Error()); ok { // that stopped both
+			l = strings.TrimSuffix(strings.TrimSuffix(first, "fetch: "), ": ")
+		}
+		l = withoutPassword(shortened(home, l))
 		switch {
 		case l == "":
 		case !strings.HasPrefix(l, "|"):

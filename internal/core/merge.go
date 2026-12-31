@@ -284,7 +284,7 @@ func readMergeDest(dest string, format docFormat) (mergeTarget, error) {
 		return t, fmt.Errorf("%s is a symlink; replace it with a regular file before dotcrate manages its keys", dest)
 	}
 	if !fi.Mode().IsRegular() {
-		return t, fmt.Errorf("%s is not a regular file", dest)
+		return t, fmt.Errorf("%s is not a regular file; move it away", dest)
 	}
 	raw, err := ReadInstalled(dest)
 	if err != nil {

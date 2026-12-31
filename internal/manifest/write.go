@@ -265,8 +265,9 @@ func ParseSources(data []byte) ([]Source, error) {
 			continue
 		}
 		for _, c := range d.Contents {
-			name, _, _ := strings.Cut(c.Path, "/")
-			s := Source{Name: name, ContentPath: c.Path, NewRootPath: c.NewRootPath, IncludePaths: c.IncludePaths, ExcludePaths: c.ExcludePaths}
+			at := contentPath(c.Path)
+			name, _, _ := strings.Cut(at, "/")
+			s := Source{Name: name, ContentPath: at, NewRootPath: c.NewRootPath, IncludePaths: c.IncludePaths, ExcludePaths: c.ExcludePaths}
 			if c.Git != nil {
 				s.URL, s.Ref = c.Git.URL, c.Git.Ref
 			}
@@ -296,7 +297,7 @@ func SetSourceRefs(orig []byte, refs map[string]string) ([]byte, error) {
 			if p == nil {
 				continue
 			}
-			name, _, _ := strings.Cut(p.Value, "/")
+			name, _, _ := strings.Cut(contentPath(p.Value), "/")
 			ref, ok := refs[name]
 			if !ok {
 				continue
@@ -452,11 +453,12 @@ func AddIncludePaths(orig []byte, add map[string][]string) ([]byte, error) {
 			if p == nil {
 				continue
 			}
-			globs, ok := add[p.Value]
+			at := contentPath(p.Value)
+			globs, ok := add[at]
 			if !ok {
 				continue
 			}
-			found[p.Value] = true
+			found[at] = true
 			inc := mapValue(c, "includePaths")
 			if inc == nil || inc.Kind != yaml.SequenceNode || len(inc.Content) == 0 {
 				return nil, fmt.Errorf("sources.yml: %s has no includePaths, so it takes everything already", p.Value)

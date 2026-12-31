@@ -18,7 +18,6 @@ import (
 	"io/fs"
 	"maps"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -719,7 +718,7 @@ func (s *Session) Sources() []SourceView {
 	for i, src := range s.sources {
 		out[i] = SourceView{
 			Name: src.Name, ContentPath: src.ContentPath, URL: src.URL, Ref: src.Ref,
-			StagedRef: s.refs[src.Name], Pin: s.pins[path.Join("upstream", src.ContentPath)], Unpinned: src.Unpinned,
+			StagedRef: s.refs[src.Name], Pin: s.pins["upstream/"+src.ContentPath], Unpinned: src.Unpinned,
 			NewRootPath: src.NewRootPath, IncludePaths: slices.Clone(src.IncludePaths),
 		}
 	}

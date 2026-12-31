@@ -222,8 +222,11 @@ func inside(dir, home, path string) string {
 	return tilde(home, path)
 }
 
-// sentence is s with the first letter that a sentence has.
+// sentence is s with the first letter that a sentence has. A file keeps its name.
 func sentence(s string) string {
+	if first, _, _ := strings.Cut(s, " "); strings.ContainsAny(first, "./") {
+		return s
+	}
 	r, n := utf8.DecodeRuneInString(s)
 	return string(unicode.ToUpper(r)) + s[n:]
 }

@@ -83,6 +83,9 @@ func (s *Session) BrowseSource(ctx context.Context, source string) (BrowseView, 
 	if len(entries) == 0 {
 		return BrowseView{}, fmt.Errorf("sources.yml declares no source %q", source)
 	}
+	if entries[0].URL == "" {
+		return BrowseView{}, fmt.Errorf("source %s has no git URL", source)
+	}
 	pin := ""
 	for _, e := range entries {
 		p, ok := s.pins["upstream/"+e.ContentPath]
@@ -93,9 +96,6 @@ func (s *Session) BrowseSource(ctx context.Context, source string) (BrowseView, 
 			return BrowseView{}, fmt.Errorf("the entries of %s are pinned at different commits; run dotcrate update first", source)
 		}
 		pin = p
-	}
-	if entries[0].URL == "" {
-		return BrowseView{}, fmt.Errorf("source %s has no git URL", source)
 	}
 	b, err := s.browse(ctx, entries[0].URL, pin)
 	if err != nil {
@@ -348,9 +348,9 @@ func (s *Session) add(ctx context.Context, commit string, p addPlan, rep *Report
 			return err
 		}
 	}
-	// fetch is vendir --locked: every source already declared needs a pin
+	// fetch is vendir --locked: every source already declared needs an entry
 	for _, src := range s.sources {
-		if _, ok := s.pins["upstream/"+src.ContentPath]; !ok {
+		if src.Unpinned {
 			return fmt.Errorf("source %s has no pin in %s; run dotcrate update first", src.Name, manifest.LockName)
 		}
 	}

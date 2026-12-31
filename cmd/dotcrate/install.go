@@ -114,7 +114,11 @@ func refuseErrors(cfg plan.Config, home string) error {
 	if len(errs) == 0 {
 		return nil
 	}
-	return refusal{why: plural(len(errs), "error") + " to fix first", items: errs, err: errors.New("check failed")}
+	declared, err := manifest.LoadSourceNames(cfg.RepoRoot)
+	if err != nil {
+		return err
+	}
+	return refusal{why: plural(len(errs), "error") + " to fix first", items: errs, next: updateRemoves(views, len(declared)), err: errors.New("check failed")}
 }
 
 // refuseUnapproved refuses a borrowed component that nobody approved (ADR
@@ -356,7 +360,7 @@ func fetchFirst(cfg plan.Config, home string, verbose bool) (screen, error) {
 		rec = history.Start(cfg.RepoRoot, core.HistoryPath(home, cfg.RepoRoot), history.Fetch, "", stale...)
 	})
 	if rec != nil {
-		s.add(recorded(rec, err, "")...)
+		s.add(recorded(rec, err, "", nil)...)
 	}
 	if len(report) > 0 {
 		lines := []text{dim("  Fetched " + list(sources) + " first, as " + manifest.LockName + " has it")}

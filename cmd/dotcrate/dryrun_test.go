@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -279,6 +280,32 @@ func TestASettingsFileThatDoesNotParseNamesItsLine(t *testing.T) {
 	mustSay(t, "install", outputOf(cfg, home, "install"), "✗ Nothing installed, something is in the way"+rows)
 	write(t, filepath.Join(cfg.RepoRoot, "claude.json"), "{\n  \"model\": opus\n}\n")
 	mustSay(t, "check", outputOf(cfg, home, "check"), "✗ 1 error\n\n  ✗ claude.json   not valid JSON at line 2\n")
+}
+
+// What stands at the key above it can leave no place for a key of the config. The
+// line says what would, in the words of the file.
+func TestASettingsFileWithoutAPlaceForAKey(t *testing.T) {
+	const object, table = "%s must be an object to hold %s, which your config sets", "%s must be a [%[1]s] table to hold %s, which your config sets"
+	for _, c := range []struct{ file, has, sets, want string }{
+		{"settings.json", `{"env": 3}`, `{"env": {"A": "b"}}`, fmt.Sprintf(object, "env", "env.A")},
+		{"settings.json", `{"a": {"b/c": []}}`, `{"a": {"b/c": {"d": 1}}}`, fmt.Sprintf(object, "a.b/c", "a.b/c.d")},
+		{"config.toml", "tui = 3\n", "[tui]\ntheme = \"x\"\n", fmt.Sprintf(object, "tui", "tui.theme")},
+		{"config.toml", "tui = { theme = \"y\" }\n", "[tui]\ntheme = \"x\"\n", fmt.Sprintf(table, "tui", "tui.theme")},
+		{"config.toml", "[[srv]]\nx = 2\n", "[srv]\nx = 1\n", "srv is a list of tables, which cannot hold srv.x from your config"},
+	} {
+		home := t.TempDir()
+		cfg := plan.Config{RepoRoot: filepath.Join(home, "repo")}
+		runtime, dir, own := "claude", ".claude", "own.json"
+		if c.file == "config.toml" {
+			runtime, dir, own = "codex", ".codex", "own.toml"
+		}
+		write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  "+runtime+":\n    settings: "+own+"\n")
+		write(t, filepath.Join(cfg.RepoRoot, own), c.sets)
+		write(t, filepath.Join(home, dir, c.file), c.has)
+		row := "\n\n  ✗ " + c.file + "   " + runtime + "   " + c.want + "\n"
+		mustSay(t, "status of "+c.has, mustDo(t, cfg, home, "status"), "! 1 settings file needs attention"+row)
+		mustSay(t, "install over "+c.has, outputOf(cfg, home, "install"), "✗ Nothing installed, something is in the way"+row)
+	}
 }
 
 // Install refuses an instruction file under upstream/: nothing approves

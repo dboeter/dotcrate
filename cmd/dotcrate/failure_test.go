@@ -56,7 +56,8 @@ func TestAFailedDownloadSaysWhy(t *testing.T) {
 			lost + "  ! Putting back the old dotcrate.lock also failed: disk full\n"},
 		"an add that is undone": {fmt.Errorf("%w; nothing was added", errors.Join(failed(one), left)),
 			strings.Replace(lost, "The", "Nothing added, the", 1) + "  ! Vendir's temporary clone could not be removed and can hold the source's password: delete ~/cfg/.vendir-tmp-1 (permission denied)\n"},
-		"an add that is not": {fmt.Errorf("%w; fetching upstream/ back failed: %w", failed(one), failed(one)), lost + "  ! Fetching upstream/ back failed: fetch: vendir sync: exit status 1\n"},
+		"an add that is not":                     {fmt.Errorf("%w; sources.yml is as it was, but fetching upstream/ back failed: %w", failed(one), failed(one)), lost + "  ! sources.yml is as it was, but fetching upstream/ back failed\n"},
+		"an add that is not, for another reason": {fmt.Errorf("%w; fetching upstream/ back failed: %w", failed(one), &fetch.SyncError{Err: errors.New("signal: killed")}), lost + "  ! Fetching upstream/ back failed: vendir sync: signal: killed\n"},
 	} {
 		mustSay(t, name, seen(explain("", downloadFailed(home, c.err, false))), c.want+"\n  -v shows all that vendir printed\n")
 		if all := filepath.ToSlash(seen(explain("", downloadFailed(home, c.err, true)))); strings.Contains(all, "S3CRET") || strings.Count(all, "vendir: Error:") != strings.Count(c.err.Error(), "vendir: Error:") ||

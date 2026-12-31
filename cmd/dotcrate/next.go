@@ -3,8 +3,10 @@ package main
 import (
 	"errors"
 	"slices"
+	"strings"
 
 	"github.com/dboeter/dotcrate/internal/app"
+	"github.com/dboeter/dotcrate/internal/check"
 	"github.com/dboeter/dotcrate/internal/flock"
 )
 
@@ -30,7 +32,33 @@ func nextAfter(inv invocation, repo, home string) []hint {
 	if h := nextFor(inv.verb, inv.part, needs); h.command != "" {
 		return []hint{h}
 	}
+	if saysErrors[inv.verb] {
+		return updateRemoves(v.Findings, len(s.Sources()))
+	}
 	return nil
+}
+
+// updateRemoves is the next step when some of vs are about a source that
+// sources.yml no longer has. An update removes that when declared, the number of
+// sources in sources.yml, is not 0.
+func updateRemoves(vs []app.FindingView, declared int) []hint {
+	var names []string
+	for _, v := range vs {
+		if dropped(v) {
+			names = append(names, v.Path)
+		}
+	}
+	if declared == 0 || len(names) == 0 {
+		return nil
+	}
+	return []hint{{"dotcrate update", "removes " + some(names, "source") + ", and updates the rest"}}
+}
+
+// dropped reports whether v is about a source that is still here while
+// sources.yml no longer has it.
+func dropped(v app.FindingView) bool {
+	_, missing, _ := strings.Cut(v.Message, " but missing from ")
+	return v.Gate == check.GateLock && strings.Contains(missing, "sources.yml")
 }
 
 // fetchHint is the next step when the config is ahead of what is here. Install

@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/signal"
 	"slices"
 	"strings"
 
 	"github.com/dboeter/dotcrate/internal/app"
+	"github.com/dboeter/dotcrate/internal/components"
 	"github.com/dboeter/dotcrate/internal/core"
 	"github.com/dboeter/dotcrate/internal/fetch"
 	"github.com/dboeter/dotcrate/internal/history"
@@ -72,14 +74,15 @@ func updateCommand(a updateArgs) command {
 			only = []string{a.source}
 		}
 		rec := history.Start(cfg.RepoRoot, core.HistoryPath(home, cfg.RepoRoot), history.Update, a.note, only...)
+		had, _ := cfg.Discover() // it only names what goes with a source
 		var report []fetch.Change
 		if a.source == "" {
 			report, err = fetch.UpdateContext(ctx, cfg.RepoRoot, snapshots)
 		} else {
 			report, err = fetch.UpdateSource(ctx, cfg.RepoRoot, snapshots, a.source, a.ref)
 		}
-		warnings := recorded(rec, err, a.note)
-		s := updated(a.source, len(names), rec, report, a.verbose)
+		warnings := recorded(rec, err, a.note, report)
+		s := updated(a.source, names, had, rec, report, a.verbose)
 		s.add(warnings...)
 		if err != nil {
 			f := failure{explain(home, downloadFailed(home, err, a.verbose)), err}
@@ -98,37 +101,34 @@ func updateCommand(a updateArgs) command {
 	})
 }
 
-// updated shows each source that moved, with the components that changed.
-func updated(source string, sources int, rec *history.Recorder, report []fetch.Change, verbose bool) screen {
-	var s screen
-	moved := rec.Records
-	switch {
-	case len(report) == 0 && len(moved) == 0 && source != "":
-		s.head = answer(fine, source+" is up to date")
-	case len(report) == 0 && len(moved) == 0 && sources == 1:
-		s.head = answer(fine, "Your source is up to date")
-	case len(report) == 0 && len(moved) == 0:
-		s.head = answer(fine, "All "+plural(sources, "source")+" are up to date")
-	case source != "":
-		s.head = answer(fine, "Updated "+source)
-	default:
-		s.head = answer(fine, "Updated "+plural(len(moved), "source"))
-		if n := len(moved); n < sources {
-			s.head = answer(fine, fmt.Sprintf("Updated %d of %s", n, plural(sources, "source")))
-		}
-	}
-	w := 0
-	for _, r := range moved {
-		w = max(w, width(plain(r.Source)))
-	}
-	for _, r := range moved {
+// changedSource is a source that an update moved or removed.
+type changedSource struct {
+	name  string
+	says  text // what became of it
+	comps []text
+}
+
+// updated shows each source that moved or went, with the components that
+// changed. names are those in sources.yml, and had is what there was before.
+func updated(source string, names []string, had []components.Component, rec *history.Recorder, report []fetch.Change, verbose bool) screen {
+	var all []changedSource
+	for _, r := range rec.Records {
 		e := app.HistoryEntry{Kind: string(r.Kind), Outcome: string(r.Outcome), Ref: r.Ref, RefFrom: r.RefFrom, From: pinViews(r.From), To: pinViews(r.To)}
-		block := []text{"  " + pad(plain(r.Source), w+3) + pinMove(e, verbose)}
-		block = append(block, changedComponents(r.Components, verbose)...)
+		all = append(all, changedSource{r.Source, pinMove(e, verbose), changedComponents(r.Components, verbose)})
+	}
+	gone := takenOut(names, had, report, verbose)
+	all = append(all, gone...)
+	s := screen{head: answer(fine, updatedHead(source, len(names), len(rec.Records), gone, len(report) == 0))}
+	w := 0
+	for _, c := range all {
+		w = max(w, width(plain(c.name)))
+	}
+	for _, c := range all {
+		block := append([]text{"  " + pad(plain(c.name), w+3) + c.says}, c.comps...)
 		if verbose {
-			for _, c := range report {
-				if strings.HasPrefix(c.Path, "upstream/"+r.Source+"/") {
-					block = append(block, "      "+changeMark(c.Kind)+" "+plain(c.Path))
+			for _, f := range report {
+				if strings.HasPrefix(f.Path, "upstream/"+c.name+"/") && f.Kind != fetch.ChangePin {
+					block = append(block, "      "+changeMark(f.Kind)+" "+plain(f.Path))
 				}
 			}
 		}
@@ -142,36 +142,108 @@ func updated(source string, sources int, rec *history.Recorder, report []fetch.C
 	return s
 }
 
+func updatedHead(source string, sources, moved int, gone []changedSource, nothing bool) string {
+	var names []string
+	for _, c := range gone {
+		names = append(names, c.name)
+	}
+	switch {
+	case nothing && moved == 0 && source != "":
+		return source + " is up to date"
+	case nothing && moved == 0 && sources == 1:
+		return "Your source is up to date"
+	case nothing && moved == 0:
+		return "All " + plural(sources, "source") + " are up to date"
+	case source != "":
+		return "Updated " + source
+	case moved == 0 && len(gone) > 0:
+		return "Removed " + some(names, "source")
+	}
+	out := "Updated " + plural(moved, "source")
+	if moved < sources {
+		out = fmt.Sprintf("Updated %d of %s", moved, plural(sources, "source"))
+	}
+	if len(gone) > 0 {
+		out += ", removed " + some(names, "source")
+	}
+	return out
+}
+
+// takenOut are the sources that an update took out of upstream/ and the lock,
+// since they are not in names. had holds the components they had.
+func takenOut(names []string, had []components.Component, report []fetch.Change, verbose bool) []changedSource {
+	was := map[string][]app.PinView{}
+	for _, c := range report {
+		at := strings.TrimPrefix(c.Path, "upstream/")
+		name, _, _ := strings.Cut(at, "/")
+		if slices.Contains(names, name) {
+			continue
+		}
+		commits := was[name]
+		if c.Kind == fetch.ChangePin {
+			commits = append(commits, app.PinView{Path: at, SHA: c.Old})
+		}
+		was[name] = commits
+	}
+	var out []changedSource
+	for _, name := range slices.Sorted(maps.Keys(was)) {
+		c := changedSource{name: name, says: dim("no longer in sources.yml")}
+		if len(was[name]) > 0 {
+			c.says = dim("no longer in sources.yml, was at " + pins(was[name], verbose))
+		}
+		var comps []history.Component
+		for _, h := range had {
+			if h.Origin == name {
+				comps = append(comps, history.Component{ID: h.Type.Dir() + "/" + h.Key(), Change: fetch.ChangeRemoved})
+			}
+		}
+		c.comps, _ = componentRows(comps, verbose)
+		out = append(out, c)
+	}
+	return out
+}
+
 // changedComponents lists what a run changed in one source.
 func changedComponents(comps []history.Component, verbose bool) []text {
-	var out []text
+	rows, counted := componentRows(comps, verbose)
+	switch {
+	case counted:
+		return append(rows, dim("  dotcrate history -v names each of them"))
+	case len(rows) == 0:
+		return []text{dim("  no component changed")}
+	}
+	return rows
+}
+
+// componentRows is a row for each of comps, or a count of them when they are many.
+func componentRows(comps []history.Component, verbose bool) (rows []text, counted bool) {
 	if verbose || len(comps) <= foldAbove {
 		for _, c := range comps {
-			out = append(out, "  "+changedComponent(c.ID, c.Change))
+			rows = append(rows, "  "+changedComponent(c.ID, c.Change))
 		}
-		if len(comps) == 0 {
-			out = append(out, dim("  no component changed"))
-		}
-		return out
+		return rows, false
 	}
 	var items []item
 	for _, c := range comps {
 		items = append(items, changedItem(c.ID, c.Change))
 	}
 	for _, what := range perChange(items) {
-		out = append(out, "  "+what)
+		rows = append(rows, "  "+what)
 	}
-	return append(out, dim("  dotcrate history -v names each of them"))
+	return rows, true
 }
 
 // recorded writes a run's history record. A history that cannot be written
-// changes nothing about the run, so it is a warning.
-func recorded(rec *history.Recorder, runErr error, note string) []text {
+// changes nothing about the run, so it is a warning. report is what the run did:
+// the history has no entry for a source that went.
+func recorded(rec *history.Recorder, runErr error, note string, report []fetch.Change) []text {
 	n, err := rec.Finish(runErr)
 	switch {
 	case err != nil && runErr != nil && err.Error() == runErr.Error(): // that stops the command
 	case err != nil:
 		return []text{"  " + mark(attention) + " " + plain("This is not in the history: "+textfmt.EscapeError(err))}
+	case n == 0 && note != "" && len(report) > 0:
+		return []text{"  " + mark(attention) + " " + "The history has no entry for that, so your reason is not kept"}
 	case n == 0 && note != "":
 		return []text{"  " + mark(attention) + " " + "No source changed, so your reason is not kept"}
 	}

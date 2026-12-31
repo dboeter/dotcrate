@@ -533,6 +533,9 @@ func (w importWords) unread(l app.ImportListing) []text {
 			continue
 		}
 		r := row{mark: attention, what: plain(tilde(w.home, n.Path)), where: plain(n.Runtime), why: dim("not read: " + shortened(w.home, n.Text))}
+		if rest, ok := strings.CutPrefix(n.Text, n.Path+" "); ok {
+			r.why = dim("not read, it " + rest)
+		}
 		if n.Target != "" {
 			r.why = dim("not read, since it is a link to " + tilde(w.home, n.Target))
 		}

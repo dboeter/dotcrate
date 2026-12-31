@@ -419,8 +419,12 @@ browser interfaces show the words of core, which follow when they differ.
   shared through git but the link is per machine, so do this on each
   machine before the commit adding `settings:` reaches it. Owned values equal
   to the file are adopted without a write.
-- **"not valid JSON", "not valid TOML" or "not one valid JSON object"** (a
-  settings file): fix the file, or move it aside.
+- **"not valid JSON", "not valid TOML", "not one valid JSON object" or "does not
+  hold a JSON object"** (a settings file): fix the file, or move it aside.
+- **"env must be an object to hold env.A, which your config sets"**, and the same
+  for a table in a TOML file (core: "holds a non-object at", "as an inline
+  table", "as an array of tables"): change that key in the file, or take the
+  other one out of the settings file of your config.
 - **"stays as it is, no longer managed"** (the config dropped a settings file
   that DotCrate could not read; core: `INVALID ... left in place`): its hook
   entries stay while their scripts are removed. Fix the file, then remove

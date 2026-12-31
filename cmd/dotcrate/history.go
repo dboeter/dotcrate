@@ -30,12 +30,20 @@ func historyCommand(source string, verbose bool) command {
 		}
 		views, err := s.History(source)
 		if errors.As(err, new(app.NoSourceError)) {
-			return screen{}, failure{screen{head: answer(stopped, "Your config and its history have no source "+source), next: []hint{{"dotcrate history", "lists every change"}}}, err}
+			return screen{}, failure{screen{head: answer(stopped, "Your config and its history have no source "+source), next: []hint{{"dotcrate history", "lists the changes to your sources"}}}, err}
 		}
 		if err != nil {
 			return screen{}, err
 		}
-		return historyScreen(source, views, time.Now(), verbose), nil
+		gone := source != "" && !slices.ContainsFunc(s.Sources(), func(src app.SourceView) bool { return src.Name == source })
+		if gone { // it is at no commit, and an update did that
+			views[0].Untracked = false
+		}
+		out := historyScreen(source, views, time.Now(), verbose)
+		if gone {
+			out.add("  " + mark(attention) + " " + plain(source+" is no longer in sources.yml"))
+		}
+		return out, nil
 	}
 }
 

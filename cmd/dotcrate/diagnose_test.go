@@ -40,6 +40,18 @@ func TestStatusRuntimesReportsShadowingAndChangesNothingElse(t *testing.T) {
 	}
 }
 
+// The mark says already that there is no test, so -v adds nothing to that.
+func TestStatusRuntimesSaysOnceWhatHasNoTest(t *testing.T) {
+	home := t.TempDir()
+	cfg := plan.Config{RepoRoot: filepath.Join(home, "repo")}
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills: all\n")
+	write(t, filepath.Join(cfg.RepoRoot, "skills", "tidy", "SKILL.md"), skillText("tidy"))
+	mustDo(t, cfg, home, "install")
+	const want = "✓ No ignored files found\n\n  claude   ? skills\n\n  ? = DotCrate has no test for it yet\n"
+	mustSay(t, "status --runtimes", mustDo(t, cfg, home, "status", "--runtimes"), want)
+	mustSay(t, "status --runtimes -v", mustDo(t, cfg, home, "status", "--runtimes", "-v"), want)
+}
+
 func TestStatusRuntimesFailsWithoutAPlan(t *testing.T) {
 	home := t.TempDir()
 	repo := filepath.Join(home, "repo")

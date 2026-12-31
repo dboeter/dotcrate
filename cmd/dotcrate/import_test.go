@@ -213,6 +213,30 @@ func TestImportAsksWhichCopyToTake(t *testing.T) {
 `)
 }
 
+// The config has another version, so no copy can be taken. Then there is nothing
+// to choose.
+func TestImportOffersNoChoiceThatTheConfigRefuses(t *testing.T) {
+	cfg, home := importHome(t)
+	write(t, filepath.Join(home, ".codex", "skills", "tidy", "SKILL.md"), "---\nname: tidy\ndescription: Another one.\n---\n")
+	write(t, filepath.Join(cfg.RepoRoot, "skills", "tidy", "SKILL.md"), "---\nname: tidy\ndescription: The one of the config.\n---\n")
+	const want = "✗ skills/tidy cannot be imported\n\n  the config already has another version, ~/config/skills/tidy (compared with the copy of claude: SKILL.md differs, ref/form.md is missing here); an import never overwrites, so move one of them away first\n\n→ dotcrate import   lists what can\n"
+	if out, err := importOutput(t, cfg, home, "skills/tidy"); err == nil || out != want {
+		t.Errorf("without --from: %v\n%s", err, out)
+	}
+	// one that equals it is a choice
+	write(t, filepath.Join(cfg.RepoRoot, "skills", "tidy", "SKILL.md"), "---\nname: tidy\ndescription: Another one.\n---\n")
+	if out, err := importOutput(t, cfg, home, "skills/tidy"); err == nil || !strings.Contains(out, "--from codex") {
+		t.Errorf("with an equal one: %v\n%s", err, out)
+	}
+}
+
+// A directory that is none has its name once.
+func TestImportNamesWhatItCannotReadOnce(t *testing.T) {
+	cfg, home := importHome(t)
+	write(t, filepath.Join(home, ".codex", "skills"), "x")
+	mustHave(t, "the listing", mustDo(t, cfg, home, "import"), "\n  ! ~/.codex/skills   codex   not read, it is not a directory\n")
+}
+
 // A copy that DotCrate cannot compare is a choice too: the listing asks for
 // it, and names the copy that an import can take.
 func TestImportAsksWhenACopyCannotBeCompared(t *testing.T) {
