@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/dboeter/dotcrate/internal/adapters"
 	"github.com/dboeter/dotcrate/internal/app"
 	"github.com/dboeter/dotcrate/internal/check"
 	"github.com/dboeter/dotcrate/internal/core"
@@ -64,15 +65,13 @@ func statusCommand(strict, verbose bool) command {
 // install, the borrowed components that wait for a review, and what is
 // installed and differs from the plan. An error in a component no runtime
 // selects blocks nothing, so it is left to dotcrate check, as install
-// leaves it. Of a source that is not fetched yet it names only the source.
+// leaves it. Of a source that is not fetched yet it names the source, and
+// what somebody changed at a runtime.
 func attentionItems(f finder, s *app.Session) []item {
-	fetches, all, unknown := notFetched(s), f.once(s.Findings()), ""
-	if len(fetches) > 0 {
-		unknown = f.unknown()
-	}
+	w := waiting{notFetched(s), s.PlanError() != ""}
+	all, solves := f.once(s.Findings()), f.solvedBy(w.sources)
 	found := slices.DeleteFunc(slices.Clone(all), func(v app.FindingView) bool {
-		theirs := inSources(fetches, s.ConfigDir(), v.Path) || unknown != "" && strings.HasSuffix(v.Message, unknown)
-		return theirs && v.Level == check.LevelError && !v.Unselected
+		return v.Level == check.LevelError && !v.Unselected && v.Gate != check.GateLock && solves(v)
 	})
 	out := f.errors(found)
 	waits := map[string]bool{}
@@ -88,16 +87,15 @@ func attentionItems(f finder, s *app.Session) []item {
 			unapproved = append(unapproved, item{kind: string(c.Type), name: c.Installed, what: component(string(c.Type), c.Installed), where: c.Source, mark: attention, why: dim(notApproved)})
 		}
 	}
-	verdicts := slices.DeleteFunc(s.Status(), func(v app.VerdictView) bool {
-		it := verdictAt(f.home, v)
-		return v.Code != core.StatusInvalid && v.Action != core.ActionRefuse && unsettled(fetches, v.Origin, it, verdictFile(f.home, v, it).fate)
-	})
-	known := slices.DeleteFunc(slices.Clone(unapproved), func(it item) bool { return slices.Contains(fetches, it.where) })
-	if len(verdicts) < len(s.Status()) || len(found) < len(all) || len(known) < len(unapproved) {
-		out = append(out, changedSources(fetches, found)...)
+	known := slices.DeleteFunc(slices.Clone(unapproved), func(it item) bool { return slices.Contains(w.sources, it.where) })
+	rest, own, hidden := drift(f.home, s.Status(), waits, w)
+	if hidden || len(found) < len(all) || len(known) < len(unapproved) {
+		out = append(out, changedSources(w.sources, found)...)
 	}
-	rest, own := drift(f.home, verdicts, waits)
 	out = slices.Concat(out, known, rest)
+	if w.noPlan && len(w.sources) > 0 {
+		out = append(out, w.edits(f.cfg, f.home)...)
+	}
 	if len(out) == 0 {
 		return own
 	}
@@ -109,7 +107,7 @@ func changedSources(sources []string, found []app.FindingView) []item {
 	var out []item
 	for _, name := range sources {
 		if !slices.ContainsFunc(found, func(v app.FindingView) bool { return v.Gate == check.GateLock && v.Path == name }) {
-			out = append(out, item{kind: kindSource, name: name, what: plain(name), mark: attention, why: dim("changed since the last fetch")})
+			out = append(out, item{kind: kindSource, name: name, what: plain(name), mark: attention, why: dim("changed since the last fetch"), odd: true})
 		}
 	}
 	return out
@@ -118,19 +116,24 @@ func changedSources(sources []string, found []app.FindingView) []item {
 // drift lists what is installed and differs from the plan, and apart
 // from that DotCrate's own list of the skills, which follows from them.
 // waits holds the components with an error or without an approval: what
-// they lack comes after that.
-func drift(home string, verdicts []app.VerdictView, waits map[string]bool) (out, own []item) {
+// they lack comes after that. hidden: something is left out, since only the
+// fetch of w decides about it.
+func drift(home string, verdicts []app.VerdictView, waits map[string]bool, w waiting) (out, own []item, hidden bool) {
 	var stops []obstacle
 	var settings []item
 	var order []place
-	groups, at, waiting := map[place]fates{}, map[place]item{}, map[place]bool{}
+	groups, at, later := map[place]fates{}, map[place]item{}, map[place]bool{}
 	for _, v := range verdicts {
 		it := verdictAt(home, v)
 		if v.Code == core.StatusInvalid || v.Action == core.ActionRefuse {
 			stops = append(stops, obstacle{at: it, path: v.Destination, reason: cmp.Or(v.Reason, v.Destination+": cannot be read"), link: v.Link})
 			continue
 		}
-		file := verdictFile(home, v, it)
+		file, known := w.see(v.Origin, it, verdictFile(home, v, it))
+		if !known {
+			hidden = true
+			continue
+		}
 		if v.Key != "" {
 			if key, any := (fates{file}).row(home, it, driftWords); any {
 				settings = append(settings, key)
@@ -142,17 +145,20 @@ func drift(home string, verdicts []app.VerdictView, waits map[string]bool) (out,
 			order = append(order, k)
 			at[k] = it
 		}
-		waiting[k] = waiting[k] || waits[v.ComponentID]
+		if file.name == hookFile && file.fate != fateFine {
+			at[k] = at[k].registered(adapters.HookEvents(home, v.Destination))
+		}
+		later[k] = later[k] || waits[v.ComponentID]
 		groups[k] = append(groups[k], file)
 	}
 	out = blocked(home, stops)
-	var later []item // what comes after an approval or a fix
+	var postponed []item // what comes after an approval or a fix
 	for _, k := range order {
 		it, any := groups[k].row(home, at[k], driftWords)
 		switch {
 		case !any:
-		case waiting[k] && !it.odd:
-			later = append(later, it)
+		case later[k] && !it.odd:
+			postponed = append(postponed, it)
 		case it.own && !it.odd:
 			own = append(own, it)
 		default:
@@ -160,11 +166,11 @@ func drift(home string, verdicts []app.VerdictView, waits map[string]bool) (out,
 		}
 	}
 	for _, it := range settings {
-		if it.follows = it.followsOneOf(out); it.follows || !it.followsOneOf(later) {
+		if it.follows = it.followsOneOf(out); it.follows || !it.followsOneOf(postponed) {
 			out = append(out, it)
 		}
 	}
-	return out, own
+	return out, own, hidden
 }
 
 const ownList = "DotCrate's own list of your skills"
@@ -218,7 +224,7 @@ func driftWords(f fate) string {
 	return map[fate]string{
 		fateMissing: "missing", fateOld: "out of date", fateEdited: "edited there, install replaces your edit", fateForeign: "another file is there, install replaces it",
 		fateDropped: "no longer selected", fateKept: "stays because you edited it", fateOther: "stays, something else is in its place",
-		fateReplaced: "edited there, and a file with another name replaces it",
+		fateReplaced: "edited there, and a file with another name replaces it", fateOpen: canReplace,
 	}[f]
 }
 

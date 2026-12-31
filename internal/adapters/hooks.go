@@ -109,6 +109,37 @@ func parseHook(c components.Component) (hookComponent, error) {
 	return h, nil
 }
 
+// requirementsMet fails when runtime does not select a hook that h requires.
+// all are the components of the config.
+func (h hookComponent) requirementsMet(selected map[string]hookComponent, all []components.Component, runtime string) error {
+	for _, lib := range h.requires {
+		if _, ok := selected[lib]; ok {
+			continue
+		}
+		err := fmt.Errorf("hook %s requires %s, which is not selected for runtime %s; add it to the hooks list", h.c.Name, lib, runtime)
+		if !slices.ContainsFunc(all, func(c components.Component) bool { return c.Type == components.Hook && c.Name == lib }) {
+			return components.UnknownError{Err: err}
+		}
+		return components.OriginError{Origin: h.c.Origin, Err: err}
+	}
+	return nil
+}
+
+// HookEvents names the events for which the hook with its HOOK.md at path is
+// installed, as far as that file says so.
+func HookEvents(home, path string) []string {
+	at, ok := PlaceOf(home, path)
+	if !ok {
+		return nil
+	}
+	h, err := parseHook(components.Component{Name: at.Name, Path: filepath.Dir(path)})
+	if err != nil {
+		return nil
+	}
+	block, _ := h.blocks[at.Runtime].(map[string]any)
+	return slices.Sorted(maps.Keys(block))
+}
+
 func runtimeNames() []string {
 	var out []string
 	for _, rt := range Runtimes() {
@@ -163,18 +194,16 @@ func hookFragment(cfg plan.Config, f hookFormat, hooksDir string) ([]byte, error
 	groups := map[string]any{}
 	for _, name := range slices.Sorted(maps.Keys(byName)) {
 		h := byName[name]
-		for _, lib := range h.requires {
-			if _, ok := byName[lib]; !ok {
-				return nil, fmt.Errorf("hook %s requires %s, which is not selected for runtime %s; add it to the hooks list", name, lib, f.runtime)
-			}
+		if err := h.requirementsMet(byName, resolved, f.runtime); err != nil {
+			return nil, err
 		}
 		if h.library() {
 			continue
 		}
 		block, ok := h.blocks[f.runtime]
 		if !ok {
-			return nil, fmt.Errorf("hook %s has no %s: block, so its author has not checked it against %s; exclude it for %s or add a block",
-				name, f.runtime, f.runtime, f.runtime)
+			return nil, components.OriginError{Origin: h.c.Origin, Err: fmt.Errorf("hook %s has no %s: block, so its author has not checked it against %s; exclude it for %s or add a block",
+				name, f.runtime, f.runtime, f.runtime)}
 		}
 		dir := filepath.ToSlash(filepath.Join(hooksDir, name))
 		into := events

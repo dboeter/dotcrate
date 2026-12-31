@@ -263,6 +263,9 @@ func (r reviewEnd) finished(s *app.Session) screen {
 // It fails when err does, or when something waits for a review.
 func notYet(s *app.Session, waits bool, err error) (screen, error) {
 	next := nextAfter(invocation{verb: "review"}, s.ConfigDir(), s.Home())
+	if first := fetchesFirst(s); len(first) > 0 { // also when another component can be approved
+		next = []hint{fetchHint(first)}
+	}
 	if err != nil {
 		return screen{}, failure{screen{head: answer(stopped, "Nothing to review yet"), next: next}, err}
 	}

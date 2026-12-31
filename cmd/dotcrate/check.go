@@ -91,16 +91,6 @@ func (f finder) once(all []app.FindingView) []app.FindingView {
 	return vs
 }
 
-// unknown says which name in install.yml leads to no component, when that is
-// why there is no plan. A source that is not fetched yet can have it.
-func (f finder) unknown() string {
-	u := components.UnknownError{}
-	if _, err := validPlan(f.cfg, f.home); errors.As(err, &u) {
-		return u.Error()
-	}
-	return ""
-}
-
 // component is the one that the file of a finding is in.
 func (f finder) component(v app.FindingView) (components.Component, bool) {
 	for _, c := range f.comps {

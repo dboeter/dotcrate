@@ -2,14 +2,9 @@ package main
 
 import (
 	"errors"
-	"path/filepath"
 	"slices"
-	"strings"
 
 	"github.com/dboeter/dotcrate/internal/app"
-	"github.com/dboeter/dotcrate/internal/check"
-	"github.com/dboeter/dotcrate/internal/core"
-	"github.com/dboeter/dotcrate/internal/fetch"
 	"github.com/dboeter/dotcrate/internal/flock"
 )
 
@@ -46,81 +41,6 @@ func nextAfter(inv invocation, repo, home string) []hint {
 // fetchHint is the next step when the config is ahead of what is here.
 func fetchHint(sources []string) hint {
 	return hint{"dotcrate install", "fetches " + some(sources, "source") + " first"}
-}
-
-// notFetched names the sources that are not here as sources.yml has them: one
-// that is not there, as on a second computer, or one that changed in
-// sources.yml or on the disk since the last fetch. What they have is unknown.
-func notFetched(s *app.Session) []string {
-	release, err := flock.AcquireShared(core.RepoLockPath(s.Home(), s.ConfigDir()))
-	if err != nil { // the command that runs now can be the one that fetches
-		return nil
-	}
-	defer release()
-	stale, err := fetch.Stale(s.ConfigDir(), core.SnapshotDir(s.Home(), s.ConfigDir()))
-	if err != nil { // the checks say why
-		return nil
-	}
-	return stale
-}
-
-// toFetch is the part of notFetched that the next install fetches, before it
-// checks anything. It does not fetch one without a pin.
-func toFetch(s *app.Session) []string {
-	return slices.DeleteFunc(notFetched(s), func(name string) bool {
-		return !slices.ContainsFunc(s.Sources(), func(src app.SourceView) bool { return src.Name == name && src.Pin != "" })
-	})
-}
-
-// fetchesFirst is toFetch when only that is next, although the checks can have
-// found errors: what a source has, and which names the config has, is clear
-// once install has fetched.
-func fetchesFirst(s *app.Session) []string {
-	sources := toFetch(s)
-	if slices.ContainsFunc(s.Findings(), func(v app.FindingView) bool {
-		switch v.Gate {
-		case check.GatePlan, check.GateCollision, check.GateOverride:
-			return false
-		case check.GateLock:
-			return !slices.Contains(sources, v.Path)
-		}
-		return v.Level == check.LevelError && !v.Unselected && !inSources(sources, s.ConfigDir(), v.Path)
-	}) {
-		return nil
-	}
-	return sources
-}
-
-// toApprove counts what waits for a review now: the selected components that
-// nobody approved, without those of the sources that are away.
-func toApprove(s *app.Session, away []string) int {
-	n := 0
-	for _, c := range s.Components() {
-		if c.Selected && c.Approval == app.ApprovalNeedsReview && !slices.Contains(away, c.Source) {
-			n++
-		}
-	}
-	return n
-}
-
-// inSources reports whether path is in what one of sources has in upstream/.
-func inSources(sources []string, repo, path string) bool {
-	return slices.ContainsFunc(sources, func(name string) bool {
-		return strings.HasPrefix(path, filepath.Join(repo, "upstream", name)+string(filepath.Separator))
-	})
-}
-
-// unsettled reports whether only the fetch of sources tells what becomes of a
-// file of it, which comes from origin. That is so for what they bring, for a
-// key that registers their hooks, and for a component that the config seems to
-// have dropped: when a source is gone, that is all that it brought. An install
-// that replaces work of the user does so in any case.
-func unsettled(sources []string, origin string, it item, f fate) bool {
-	if len(sources) == 0 || f == fateFine || f == fateEdited || f == fateForeign {
-		return false
-	}
-	dropped := slices.Contains([]fate{fateDropped, fateKept, fateOther, fateReplaced, fateGone}, f)
-	return it.registers || slices.Contains(sources, origin) || dropped && slices.Contains([]string{kindSkill, kindAgent, kindHook}, it.kind)
 }
 
 // installsNothing reports whether the config installs nothing, and nothing

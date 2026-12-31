@@ -285,7 +285,7 @@ func TestAddSaysWhyAComponentIsBroken(t *testing.T) {
 		{Type: app.Skills, Name: "a", Path: "skills/a", Problem: "frontmatter lacks name; dotcrate check would reject it"},
 		{Type: app.Skills, Name: "b", Path: "skills/b", Description: "works"},
 	}}
-	mustSay(t, "the list", seen(candidatesScreen(b, addArgs{})), `2 components in acme/skills   main @ 0123456
+	mustSay(t, "the list", seen(candidatesScreen(b, addArgs{}, nil)), `2 components in acme/skills   main @ 0123456
 
   ✗ skills/a   frontmatter lacks name
     skills/b   works
@@ -293,17 +293,17 @@ func TestAddSaysWhyAComponentIsBroken(t *testing.T) {
 → dotcrate add https://example.com/acme/skills --pick b
 `)
 	// without the ref the next command would take another version
-	mustHave(t, "the list of a ref", seen(candidatesScreen(b, addArgs{ref: "v1"})), "\n→ dotcrate add https://example.com/acme/skills --ref v1 --pick b\n")
-	mustHave(t, "the list of an unsafe ref", seen(candidatesScreen(b, addArgs{ref: "v1;touch x"})), "\n→ dotcrate add https://example.com/acme/skills --ref <ref> --pick b\n")
+	mustHave(t, "the list of a ref", seen(candidatesScreen(b, addArgs{ref: "v1"}, nil)), "\n→ dotcrate add https://example.com/acme/skills --ref v1 --pick b\n")
+	mustHave(t, "the list of an unsafe ref", seen(candidatesScreen(b, addArgs{ref: "v1;touch x"}, nil)), "\n→ dotcrate add https://example.com/acme/skills --ref <ref> --pick b\n")
 	// without the name it would become another source
-	mustHave(t, "the list for a name", seen(candidatesScreen(b, addArgs{name: "mine"})), "\n→ dotcrate add https://example.com/acme/skills --name mine --pick b\n")
-	mustHave(t, "the list for an unsafe name", seen(candidatesScreen(b, addArgs{ref: "v1", name: "a b"})), " --ref v1 --name <name> --pick b\n")
-	if _, err := pickPaths(b, addArgs{ref: "v1", name: "mine", picks: []string{"nope"}}); err == nil || seen(explain("", err)) != "✗ acme/skills has no \"nope\"\n→ dotcrate add https://example.com/acme/skills --ref v1 --name mine   lists what it has\n" {
+	mustHave(t, "the list for a name", seen(candidatesScreen(b, addArgs{name: "mine"}, nil)), "\n→ dotcrate add https://example.com/acme/skills --name mine --pick b\n")
+	mustHave(t, "the list for an unsafe name", seen(candidatesScreen(b, addArgs{ref: "v1", name: "a b"}, nil)), " --ref v1 --name <name> --pick b\n")
+	if _, err := pickPaths(b, addArgs{ref: "v1", name: "mine", picks: []string{"nope"}}, nil); err == nil || seen(explain("", err)) != "✗ acme/skills has no \"nope\"\n→ dotcrate add https://example.com/acme/skills --ref v1 --name mine   lists what it has\n" {
 		t.Errorf("a wrong pick = %v\n%s", err, seen(explain("", err)))
 	}
 	b.Source, b.Candidates = "acme", b.Candidates[1:]
 	b.Candidates[0].Vendored = "acme"
-	mustSay(t, "the list of a source without more", seen(candidatesScreen(b, addArgs{name: "mine"})), `✓ You have the only component of acme/skills   main @ 0123456
+	mustSay(t, "the list of a source without more", seen(candidatesScreen(b, addArgs{name: "mine"}, nil)), `✓ You have the only component of acme/skills   main @ 0123456
 → dotcrate update acme   gets what is new there
 `)
 }
@@ -442,7 +442,7 @@ func TestPickErrorsKeepANameOnOneLine(t *testing.T) {
 		{Name: "old", Path: "skills/x\nadded 1 component(s)/old", Vendored: "acme"},
 	}}
 	for _, pick := range []string{"pdf", "old"} {
-		_, err := pickPaths(b, addArgs{picks: []string{pick}})
+		_, err := pickPaths(b, addArgs{picks: []string{pick}}, nil)
 		if err == nil {
 			t.Fatalf("pick %s was accepted", pick)
 		}
@@ -456,11 +456,53 @@ func TestPickErrorsKeepANameOnOneLine(t *testing.T) {
 // so the refusal names them all: the user corrects the command once.
 func TestPickNamesEveryMissingCandidate(t *testing.T) {
 	b := app.BrowseView{URL: "https://example.com/a.git", Candidates: []app.CandidateView{{Name: "here", Path: "skills/here"}}}
-	_, err := pickPaths(b, addArgs{picks: []string{"skills/one", "skills/here", "skills/two"}})
+	_, err := pickPaths(b, addArgs{picks: []string{"skills/one", "skills/here", "skills/two"}}, nil)
 	if err == nil {
 		t.Fatal("two names that the repository does not have were accepted")
 	}
 	mustSay(t, "the refusal", seen(explain("", err)), "✗ example.com/a has no \"skills/one\" or \"skills/two\"\n→ dotcrate add https://example.com/a.git   lists what it has\n")
+}
+
+// --pick takes a component as the list names it.
+func TestAPickTakesTheNameInTheList(t *testing.T) {
+	b := app.BrowseView{URL: "https://example.com/acme/skills", Candidates: []app.CandidateView{
+		{Name: "planner", Path: "agents/planner.md", Type: app.Agents}, {Name: "planner", Path: "skills/planner", Type: app.Skills},
+		{Name: "deep", Path: "more/skills/deep", Type: app.Skills}, {Name: "deep", Path: "agents/deep.md", Type: app.Agents},
+		{Name: "dup", Path: "x/dup", Type: app.Skills}, {Name: "dup", Path: "y/dup", Type: app.Skills}, {Name: "dup", Path: "agents/dup.md", Type: app.Agents},
+	}}
+	for pick, want := range map[string]string{"agents/planner": "agents/planner.md", "skills/planner": "skills/planner", "skills/deep": "more/skills/deep", "agents/dup": "agents/dup.md"} {
+		if got, err := pickPaths(b, addArgs{picks: []string{pick}}, nil); err != nil || !slices.Equal(got, []string{want}) {
+			t.Errorf("--pick %s takes %q, %v", pick, got, err)
+		}
+	}
+	if _, err := pickPaths(b, addArgs{picks: []string{"skills/dup"}}, nil); err == nil || !strings.Contains(seen(explain("", err)), "\"skills/dup\" can be x/dup or y/dup, pick one by its path\n") {
+		t.Errorf("--pick skills/dup: %v", err)
+	}
+}
+
+// Two components of one type and name clash, which stops every install. So no
+// command that add shows picks one whose name the config has already.
+func TestNoShownPickClashes(t *testing.T) {
+	b := app.BrowseView{URL: "https://example.com/acme/skills", Ref: "main", Commit: "0123456789", Candidates: []app.CandidateView{
+		{Name: "tdd", Path: "skills/tdd", Type: app.Skills}, {Name: "dup", Path: "x/dup", Type: app.Skills}, {Name: "dup", Path: "agents/dup.md", Type: app.Agents},
+	}}
+	tdd, dup, both := app.ComponentView{Type: app.Skills, Name: "mine", Installed: "tdd"}, app.ComponentView{Type: app.Skills, Name: "dup", Installed: "dup"}, app.ComponentView{Type: app.Agents, Name: "dup", Installed: "dup"}
+	for _, c := range []struct {
+		have       []app.ComponentView
+		list, pick string
+	}{
+		{nil, "tdd", "x/dup"},
+		{[]app.ComponentView{tdd}, "x/dup", "x/dup"},
+		{[]app.ComponentView{tdd, dup}, "agents/dup.md", "agents/dup.md"},
+		{[]app.ComponentView{tdd, dup, both}, "<name>", "<path>"},
+	} {
+		if out := seen(candidatesScreen(b, addArgs{}, c.have)); !strings.HasSuffix(out, " --pick "+c.list+"\n") {
+			t.Errorf("with %+v there, the list says\n%s", c.have, out)
+		}
+		if _, err := pickPaths(b, addArgs{picks: []string{"dup"}}, c.have); err == nil || !strings.HasSuffix(seen(explain("", err)), " --pick "+c.pick+"\n") {
+			t.Errorf("with %+v there, the refusal says\n%s", c.have, seen(explain("", err)))
+		}
+	}
 }
 
 // A name that two components have needs a path. The other picks stay in the
@@ -469,16 +511,16 @@ func TestAnAmbiguousPickKeepsTheOthers(t *testing.T) {
 	b := app.BrowseView{URL: "https://example.com/acme/skills", Candidates: []app.CandidateView{
 		{Name: "dup", Path: "x/dup", Type: app.Skills}, {Name: "dup", Path: "y/dup", Type: app.Skills}, {Name: "tdd", Path: "skills/tdd", Type: app.Skills},
 	}}
-	_, err := pickPaths(b, addArgs{picks: []string{"skills/tdd", "dup"}})
+	_, err := pickPaths(b, addArgs{picks: []string{"skills/tdd", "dup"}}, nil)
 	if err == nil {
 		t.Fatal("a name that two components have was accepted")
 	}
 	mustSay(t, "the refusal", seen(explain("", err)), "✗ \"dup\" can be x/dup or y/dup, pick one by its path\n→ dotcrate add https://example.com/acme/skills --pick skills/tdd,x/dup\n")
 
-	// an add takes none that is broken or there already
-	for _, c := range []app.CandidateView{{Vendored: "acme"}, {Problem: "no front matter"}} {
+	// an add takes none that is broken, and one of the name of another clashes
+	for pick, c := range map[string]app.CandidateView{"y/dup": {Problem: "no front matter"}, "<path>": {Vendored: "acme"}} {
 		b.Candidates[0].Vendored, b.Candidates[0].Problem = c.Vendored, c.Problem
-		if _, err := pickPaths(b, addArgs{picks: []string{"dup"}}); err == nil || !strings.HasSuffix(seen(explain("", err)), " --pick y/dup\n") {
+		if _, err := pickPaths(b, addArgs{picks: []string{"dup"}}, nil); err == nil || !strings.HasSuffix(seen(explain("", err)), " --pick "+pick+"\n") {
 			t.Errorf("with %+v, the refusal says\n%s", c, seen(explain("", err)))
 		}
 	}
@@ -491,7 +533,7 @@ func TestTwoOfOneNameAreToldApart(t *testing.T) {
 		{Name: "dup", Path: "x/dup", Type: app.Skills, Description: "one"}, {Name: "dup", Path: "y/dup", Type: app.Skills, Description: "two"},
 		{Name: "lone", Path: "skills/lone", Type: app.Skills, Description: "three"}, {Name: "lone", Path: "agents/lone.md", Type: app.Agents, Description: "four"},
 	}}
-	mustSay(t, "the list", seen(candidatesScreen(b, addArgs{})), `4 components in acme/skills   main @ 0123456
+	mustSay(t, "the list", seen(candidatesScreen(b, addArgs{}, nil)), `4 components in acme/skills   main @ 0123456
 
     skills/dup    x/dup
     skills/dup    y/dup
@@ -502,11 +544,11 @@ func TestTwoOfOneNameAreToldApart(t *testing.T) {
 `)
 	// the other one would clash with the one that is there
 	b.Candidates[0].Vendored = "acme"
-	if out := seen(candidatesScreen(b, addArgs{})); !strings.HasSuffix(out, " --pick skills/lone\n") {
+	if out := seen(candidatesScreen(b, addArgs{}, nil)); !strings.HasSuffix(out, " --pick skills/lone\n") {
 		t.Errorf("with one of the two there already, the list says\n%s", out)
 	}
 	b.Candidates[0].Vendored = ""
-	mustHave(t, "the list -v", seen(candidatesScreen(b, addArgs{verbose: true})), "\n    skills/dup    one\n      x/dup\n    skills/dup    two\n      y/dup\n")
+	mustHave(t, "the list -v", seen(candidatesScreen(b, addArgs{verbose: true}, nil)), "\n    skills/dup    one\n      x/dup\n    skills/dup    two\n      y/dup\n")
 }
 
 // gitSource commits what dir holds and returns the address of that repository.

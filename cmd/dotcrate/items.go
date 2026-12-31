@@ -51,7 +51,9 @@ type item struct {
 	// registers: it is a key that registers hook components, for all of one event.
 	registers bool
 	// fate is that of a key, or of the HOOK.md that says what a hook registers.
-	fate fate
+	// events are those that the installed HOOK.md registers.
+	fate   fate
+	events []string
 	// removed: somebody took out the key after an install wrote it.
 	removed bool
 	// follows: it changes because another item does. Only -v names it, and it
@@ -60,12 +62,22 @@ type item struct {
 	files   []text // what -v adds
 }
 
+const hookFile = "HOOK.md"
+
+// registered is it as a hook that is installed for events.
+func (it item) registered(events []string) item {
+	it.events = events
+	return it
+}
+
 // followsOneOf reports whether it is a key that registers hooks and that
 // changes because one of items does. What somebody did to the key itself does
-// not follow from a hook, and no key goes because a hook is new.
+// not follow from a hook. A key goes only with a hook that was installed for
+// its event.
 func (it item) followsOneOf(items []item) bool {
+	event := it.name[strings.LastIndex(it.name, "/")+1:]
 	return it.registers && !it.odd && !it.removed && slices.ContainsFunc(items, func(h item) bool {
-		explains := h.fate.writes() && (h.fate != fateMissing || it.fate != fateDropped) || !it.fate.writes() && h.fate == it.fate
+		explains := h.fate.writes() && (it.fate != fateDropped || slices.Contains(h.events, event)) || !it.fate.writes() && h.fate == it.fate
 		return h.kind == kindHook && h.where == it.where && explains
 	})
 }

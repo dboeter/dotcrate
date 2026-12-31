@@ -25,6 +25,8 @@ const (
 	fateOther    // something else is in its place, and stays
 	fateReplaced // the user changed it, and a file with another name replaces it
 	fateGone     // somebody removed it
+	// the user changed it, and only a fetch tells whether it stays
+	fateOpen
 )
 
 // writes reports whether an install writes or removes the file.
@@ -35,7 +37,10 @@ func (f fate) writes() bool {
 var fateMarks = map[fate]string{
 	fateMissing: added, fateOld: changed, fateEdited: changed, fateForeign: changed, fateEqual: same,
 	fateDropped: gone, fateKept: attention, fateOther: attention, fateReplaced: gone, fateGone: gone,
+	fateOpen: attention,
 }
+
+const canReplace = "edited there, install can replace your edit"
 
 // file is one file of a thing at a runtime.
 type file struct {
@@ -63,9 +68,9 @@ func (fs fates) names(of ...fate) []string {
 
 func (fs fates) count(of ...fate) int { return len(fs.names(of...)) }
 
-// planned counts the files that the config has now.
+// planned counts the files that the config has now, or can have.
 func (fs fates) planned() int {
-	return fs.count(fateFine, fateMissing, fateOld, fateEdited, fateForeign, fateEqual)
+	return fs.count(fateFine, fateMissing, fateOld, fateEdited, fateForeign, fateEqual, fateOpen)
 }
 
 // writes reports whether an install writes or removes one of them.
@@ -76,7 +81,7 @@ func (fs fates) writes() bool {
 // mark is that of the whole. It is empty when there is nothing to say.
 func (fs fates) mark() string {
 	switch {
-	case !fs.writes() && fs.count(fateKept, fateOther) > 0:
+	case !fs.writes() && fs.count(fateKept, fateOther, fateOpen) > 0:
 		return attention
 	case fs.planned() == 0:
 		return gone
@@ -138,7 +143,7 @@ func (fs fates) remarks(say func(fate) string) []remark {
 func (fs fates) work(say func(fate) string) []remark {
 	var out []remark
 	for _, f := range fs {
-		if slices.Contains([]fate{fateEdited, fateForeign, fateReplaced}, f.fate) {
+		if slices.Contains([]fate{fateEdited, fateForeign, fateReplaced, fateOpen}, f.fate) {
 			out = append(out, remark{words: cmp.Or(f.says, say(f.fate)), mine: true})
 		}
 	}
@@ -198,7 +203,7 @@ func (fs fates) row(home string, at item, say func(fate) string) (item, bool) {
 	}
 	at.writes, at.fate = fs.writes(), fs[0].fate
 	for _, f := range fs {
-		if f.name == "HOOK.md" {
+		if f.name == hookFile {
 			at.fate = f.fate
 		}
 		switch f.fate {

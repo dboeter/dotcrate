@@ -73,8 +73,8 @@ func addCommand(a addArgs, interactive bool) command {
 			}
 			source = a.url
 		}
+		had := s.Components()
 		if len(a.picks) == 0 && interactive {
-			had := s.Components()
 			if source != "" {
 				err = runAddSource(s, tui.Options{Approval: interactive}, source, a.name)
 			} else {
@@ -95,9 +95,9 @@ func addCommand(a addArgs, interactive bool) command {
 			return screen{}, unreadable(a.url, a.ref, err)
 		}
 		if len(a.picks) == 0 {
-			return candidatesScreen(b, a), nil
+			return candidatesScreen(b, a, had), nil
 		}
-		paths, err := pickPaths(b, a)
+		paths, err := pickPaths(b, a, had)
 		if err != nil {
 			return screen{}, err
 		}
@@ -242,9 +242,9 @@ func unselected(which string, n int) text {
 	return "  " + mark(attention) + " " + plain("No runtime selects "+which+" yet, name "+agree(n, "it", "them")+" in install.yml")
 }
 
-// pickPaths maps each pick, a candidate path or a candidate name that
-// only one candidate has, to its path.
-func pickPaths(b app.BrowseView, a addArgs) ([]string, error) {
+// pickPaths maps each pick, a candidate path or a candidate name that only one
+// candidate has, to its path. have is what the config has already.
+func pickPaths(b app.BrowseView, a addArgs, have []app.ComponentView) ([]string, error) {
 	var out, missing []string
 	for i, p := range a.picks {
 		var match []string
@@ -253,7 +253,7 @@ func pickPaths(b app.BrowseView, a addArgs) ([]string, error) {
 				match = []string{c.Path}
 				break
 			}
-			if c.Name == p {
+			if p == c.Name || p == listed(c) {
 				match = append(match, c.Path)
 			}
 		}
@@ -270,8 +270,8 @@ func pickPaths(b app.BrowseView, a addArgs) ([]string, error) {
 			}
 		default:
 			picks := slices.Clone(a.picks)
-			picks[i] = match[0]
-			if at := slices.IndexFunc(b.Candidates, func(c app.CandidateView) bool { return slices.Contains(match, c.Path) && isNew(c) }); at >= 0 {
+			picks[i] = "" // which leaves the choice open
+			if at := slices.IndexFunc(b.Candidates, func(c app.CandidateView) bool { return slices.Contains(match, c.Path) && fits(b, have, c) }); at >= 0 {
 				picks[i] = b.Candidates[at].Path
 			}
 			for i := range picks {
@@ -286,8 +286,9 @@ func pickPaths(b app.BrowseView, a addArgs) ([]string, error) {
 	return out, nil
 }
 
-// candidatesScreen is what dotcrate add shows when nothing is picked.
-func candidatesScreen(b app.BrowseView, a addArgs) screen {
+// candidatesScreen is what dotcrate add shows when nothing is picked. have is
+// what the config has already.
+func candidatesScreen(b app.BrowseView, a addArgs, have []app.ComponentView) screen {
 	all, pin := plural(len(b.Candidates), "component"), "   "+dim(b.Ref+" @ "+short(b.Commit))
 	s := screen{head: bold(all+" in "+repository(b.URL)) + pin}
 	if len(b.Candidates) == 0 {
@@ -307,7 +308,7 @@ func candidatesScreen(b app.BrowseView, a addArgs) screen {
 		} else if hasTwin(b, c, func(o app.CandidateView) bool { return o.Type == c.Type }) { // the path tells them apart
 			r.where = dim(c.Path)
 		}
-		if c.Path != "." && c.Path != string(c.Type)+"/"+c.Name {
+		if c.Path != "." && c.Path != listed(c) {
 			r.more = []text{plain(c.Path)}
 		}
 		switch {
@@ -327,7 +328,7 @@ func candidatesScreen(b app.BrowseView, a addArgs) screen {
 	case had > 0:
 		s.add(dim(fmt.Sprintf("  %d more that you have already, -v lists %s", had, agree(had, "it", "them"))))
 	}
-	if pick := example(b); pick != "" {
+	if pick := example(b, have); pick != "" {
 		s.next = append(s.next, hint{"dotcrate add " + addressOf(b, a) + " --pick " + word(pick, "<name>"), ""})
 	}
 	if b.Source != "" { // it is browsed at its pin
@@ -336,8 +337,19 @@ func candidatesScreen(b app.BrowseView, a addArgs) screen {
 	return s
 }
 
+// listed is c as the list names it.
+func listed(c app.CandidateView) string { return string(c.Type) + "/" + c.Name }
+
 // isNew reports whether an add takes c.
 func isNew(c app.CandidateView) bool { return c.Problem == "" && c.Vendored == "" }
+
+// fits reports whether an add takes c and the config, which holds have, has
+// nothing else of its type and name. Two of those clash.
+func fits(b app.BrowseView, have []app.ComponentView, c app.CandidateView) bool {
+	return isNew(c) &&
+		!slices.ContainsFunc(have, func(h app.ComponentView) bool { return h.Type == c.Type && h.Installed == c.Name }) &&
+		!hasTwin(b, c, func(o app.CandidateView) bool { return o.Type == c.Type && o.Vendored != "" }) // also before its fetch
+}
 
 // hasTwin reports whether another candidate has the name of c, and is as like
 // says.
@@ -345,19 +357,22 @@ func hasTwin(b app.BrowseView, c app.CandidateView, like func(app.CandidateView)
 	return slices.ContainsFunc(b.Candidates, func(o app.CandidateView) bool { return o.Name == c.Name && o.Path != c.Path && like(o) })
 }
 
-// example is the first of b that an add takes, as --pick takes it. One with
-// the name of a component that is there already would clash with it.
-func example(b app.BrowseView) string {
+// example is the first of b that fits, as --pick takes it. It leaves the choice
+// open when none of the new ones fits, and it is empty when none is new.
+func example(b app.BrowseView, have []app.ComponentView) string {
+	pick := ""
 	for _, c := range b.Candidates {
 		switch {
-		case !isNew(c) || hasTwin(b, c, func(o app.CandidateView) bool { return o.Type == c.Type && o.Vendored != "" }):
+		case !isNew(c):
+		case !fits(b, have, c):
+			pick = "<name>"
 		case hasTwin(b, c, func(app.CandidateView) bool { return true }):
 			return c.Path
 		default:
 			return c.Name
 		}
 	}
-	return ""
+	return pick
 }
 
 const whatIsNew = "gets what is new there"

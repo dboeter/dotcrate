@@ -69,9 +69,6 @@ func refuseErrors(cfg plan.Config, home string, fetches []string) error {
 	if err != nil {
 		return err
 	}
-	found = slices.DeleteFunc(found, func(v check.Finding) bool { // the fetch solves it
-		return v.Gate == check.GateLock && slices.Contains(fetches, v.Path) || inSources(fetches, cfg.RepoRoot, v.Path)
-	})
 	f, err := finderFor(cfg, home)
 	if err != nil {
 		return err
@@ -80,7 +77,7 @@ func refuseErrors(cfg plan.Config, home string, fetches []string) error {
 	for _, v := range found {
 		views = append(views, findingView(v))
 	}
-	errs := f.errors(views)
+	errs := f.errors(slices.DeleteFunc(f.once(views), f.solvedBy(fetches)))
 	if len(errs) == 0 {
 		return nil
 	}
@@ -381,16 +378,15 @@ func dryRun(cfg plan.Config, home string, verbose bool) (screen, error) {
 	}
 	records, err := validPlan(cfg, home)
 	if err != nil {
-		if refused == nil && len(stale) > 0 {
-			return screen{}, waitsForFetch(stale, err, verbose)
+		switch why := refuseErrors(cfg, home, stale); {
+		case refused != nil: // for want of a pin, so it fetches nothing
+			return screen{}.wouldStop(refused, nil, nil, verbose)
+		case why != nil:
+			return screen{}.wouldStop(why, nil, stale, verbose)
+		case len(stale) > 0:
+			return screen{}, waitsForFetch(stale, waiting{stale, true}.edits(cfg, home), err, verbose)
 		}
-		if refused == nil {
-			refused = refuseErrors(cfg, home, nil)
-		}
-		if refused == nil {
-			return screen{}, err
-		}
-		return screen{}.wouldStop(refused, nil, nil, verbose)
+		return screen{}, err
 	}
 	var s screen
 	if verbose {
@@ -402,19 +398,22 @@ func dryRun(cfg plan.Config, home string, verbose bool) (screen, error) {
 	if err != nil {
 		return s, err
 	}
-	w := changes{home: home, fetches: stale}
+	w := changes{home: home, waits: waiting{sources: stale}}
 	items := w.items(f)
-	if refused != nil { // for want of a pin, so it fetches nothing
+	if refused != nil {
 		return s.wouldStop(refused, items, nil, verbose)
 	}
 	if refused := firstRefusal(cfg, home, stale, items); refused != nil {
 		return s.wouldStop(refused, items, stale, verbose)
 	}
-	switch sum := w.sum(items); {
-	case (len(stale) > 0 || len(records) <= 1) && onlyOwn(items):
+	switch sum, own := w.sum(items), onlyOwn(items); {
+	case own && len(records) <= 1, len(stale) > 0 && (own || sum == ""):
 		who, err := finderFor(cfg, home)
 		none := who.nothingYet(stale)
 		none.plan = s.plan
+		if !own {
+			none.list(items, verbose, "-v")
+		}
 		return none, err
 	case sum != "":
 		s.head = answer("", sum)
@@ -433,8 +432,10 @@ func dryRun(cfg plan.Config, home string, verbose bool) (screen, error) {
 const onlyThen = " first, only then it is clear what changes"
 
 // waitsForFetch refuses a dry run whose plan names what is not there yet.
-func waitsForFetch(stale []string, err error, verbose bool) error {
+// edits is what somebody changed at the runtimes.
+func waitsForFetch(stale []string, edits []item, err error, verbose bool) error {
 	s := screen{head: answer(stopped, "Install fetches "+list(stale)+onlyThen), next: []hint{{"dotcrate install", ""}}}
+	s.list(edits, verbose, "-v")
 	if verbose {
 		s.add(errorLines(textfmt.EscapeError(err))...)
 	}
@@ -566,15 +567,19 @@ func refusePlan(cfg plan.Config, home, head string, err error, verbose bool) err
 			views = append(views, findingView(v))
 		}
 	}
-	errs := f.errors(views)
-	if len(errs) == 0 {
+	views = f.once(views)
+	if len(f.errors(views)) == 0 {
 		return err
 	}
-	r := refusal{why: plural(len(errs), "error") + " to fix first", items: errs}
-	if stale, _, _ := unfetched(cfg, home); len(stale) > 0 && f.unknown() != "" {
-		r.why, r.items = some(stale, "source")+" must be fetched first", nil
+	stale, unpinned, _ := unfetched(cfg, home)
+	if errs := f.errors(slices.DeleteFunc(views, f.solvedBy(stale))); len(errs) > 0 {
+		return failure{refusal{why: plural(len(errs), "error") + " to fix first", items: errs}.screen(head, verbose), err}
 	}
-	r.next = nextAfter(invocation{verb: "status"}, cfg.RepoRoot, home) // which says the errors too
+	r := refusal{}
+	if !errors.As(unpinned, &r) {
+		r.next = []hint{fetchHint(stale)}
+	}
+	r.why = some(stale, "source") + " must be fetched first"
 	return failure{r.screen(head, verbose), err}
 }
 

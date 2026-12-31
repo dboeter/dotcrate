@@ -22,6 +22,8 @@ type forecast struct {
 	// own are the keys that the settings files of the config hold, with the
 	// path of the file that they go to. No hook component registers those.
 	own map[string]bool
+	// events are what each installed HOOK.md registers, by its path.
+	events map[string][]string
 }
 
 func foresee(cfg plan.Config, home string, records []plan.Record) (forecast, error) {
@@ -29,7 +31,7 @@ func foresee(cfg plan.Config, home string, records []plan.Record) (forecast, err
 	if err != nil {
 		return forecast{}, err
 	}
-	f := forecast{keys: map[string][]core.KeyChange{}}
+	f := forecast{keys: map[string][]core.KeyChange{}, events: map[string][]string{}}
 	for _, m := range merges {
 		f.keys[m.Destination] = m.Changes
 	}
@@ -44,6 +46,11 @@ func foresee(cfg plan.Config, home string, records []plan.Record) (forecast, err
 		}
 	}
 	f.files, err = core.Forecast(cfg, home, records)
+	for _, c := range f.files {
+		if filepath.Base(c.Destination) == hookFile {
+			f.events[c.Destination] = adapters.HookEvents(home, c.Destination)
+		}
+	}
 	return f, err
 }
 
@@ -61,7 +68,7 @@ func ownKeys(verdicts []core.Verdict) map[string]bool {
 // keeps the files that were as they must be, which tell a new component from
 // an old one.
 func (f forecast) without(still forecast) forecast {
-	out := forecast{keys: f.keys, own: f.own}
+	out := forecast{keys: f.keys, own: f.own, events: f.events}
 	for _, c := range f.files {
 		same := func(s core.Change) bool {
 			return s.Destination == c.Destination && s.Action == c.Action && s.Adopts == c.Adopts
@@ -77,12 +84,11 @@ func (f forecast) without(still forecast) forecast {
 const goneAlready = "already gone"
 
 // changes words a forecast for people: by component, settings key and file
-// of a runtime. ran words it for an install that has run. fetches are the
-// sources that are not fetched yet, and what that decides is left out.
+// of a runtime. ran words it for an install that has run.
 type changes struct {
-	home    string
-	ran     bool
-	fetches []string
+	home  string
+	ran   bool
+	waits waiting
 }
 
 // sum says in one line what an install does: what it writes, or when that is
@@ -155,11 +161,7 @@ func (w changes) items(f forecast) []item {
 		case c.Action == core.ActionRefuse:
 			stops = append(stops, w.obstacle(c))
 		case c.Merge:
-			for _, it := range w.settings(c, f.keys[c.Destination], f.own) {
-				if !unsettled(w.fetches, "", it, it.fate) {
-					settings = append(settings, it)
-				}
-			}
+			settings = append(settings, w.settings(c, f.keys[c.Destination], f.own)...)
 		case strings.HasPrefix(c.Destination, core.StateDir(w.home)+string(filepath.Separator)):
 			it := ownFile(thingAt(w.home, c.Destination))
 			if it, any := (fates{w.file(c, it)}).row(w.home, it, w.say); any {
@@ -167,7 +169,8 @@ func (w changes) items(f forecast) []item {
 			}
 		default:
 			it := w.thing(c)
-			if unsettled(w.fetches, c.From.Origin, it, fateOf(c)) {
+			file, known := w.waits.see(c.From.Origin, it, w.file(c, it))
+			if !known {
 				continue
 			}
 			k := placeOf(it)
@@ -175,7 +178,10 @@ func (w changes) items(f forecast) []item {
 				order = append(order, k)
 				at[k] = it
 			}
-			groups[k] = append(groups[k], w.file(c, it))
+			if events, ok := f.events[c.Destination]; ok {
+				at[k] = at[k].registered(events)
+			}
+			groups[k] = append(groups[k], file)
 		}
 	}
 	var parts []item
@@ -277,6 +283,8 @@ func (w changes) say(f fate) string {
 		return w.tense("stays", "left there") + ", something else is in its place"
 	case fateReplaced:
 		return w.tense("a file with another name replaces it, your edit is backed up", "a file with another name replaced it, "+w.backedUp("your edit"))
+	case fateOpen:
+		return canReplace
 	}
 	return ""
 }
@@ -311,6 +319,7 @@ func (w changes) settings(c core.Change, keys []core.KeyChange, own map[string]b
 		return []item{it}
 	}
 	at.kind = kindSetting
+	hidden := map[string]bool{}
 	var out, parents []item
 	for _, k := range keys {
 		at.name = c.Destination + "#" + k.Key
@@ -322,8 +331,10 @@ func (w changes) settings(c core.Change, keys []core.KeyChange, own map[string]b
 		case k.LocalEdit:
 			f.fate = fateEdited
 		}
+		at.registers, at.removed = registersHooks(w.home, c.Destination, k.Key) && !own[at.name], k.Removed
+		f, known := w.waits.see("", at, f)
+		hidden[at.name] = !known
 		it, _ := fates{f}.row(w.home, at, w.say)
-		it.registers, it.removed = registersHooks(w.home, c.Destination, k.Key) && !own[at.name], k.Removed
 		if !it.registers { // the HOOK.md has the values
 			it.files = append(it.files, longValues(k)...)
 		}
@@ -346,7 +357,7 @@ func (w changes) settings(c core.Change, keys []core.KeyChange, own map[string]b
 		}
 		out[at].files = append(out[at].files, p.files...)
 	}
-	return out
+	return slices.DeleteFunc(out, func(it item) bool { return hidden[it.name] })
 }
 
 var keyFates = map[string]fate{

@@ -148,7 +148,8 @@ by component and runtime, and `cmd/dotcrate/rows.go` makes one line of all files
 of a component at a runtime, as it does for `status`: the mark says what happens
 to the component, and the reason names a file that is an exception. A runtime
 has one key for all hooks of an event, so that key is no part of one hook. When
-it changes because a hook component does, only `--verbose` names it. When
+it changes because a hook component does, only `--verbose` names it. It goes
+because of a hook only when the installed `HOOK.md` registered that event. When
 somebody changed it or took it out, or when it is in the config's own settings
 file, it has a line of its own. A settings change shows the old and the new
 value, or with `--verbose` when one is long. It shows neither when the name of
@@ -177,15 +178,18 @@ the facade cannot load the config or the record of the last install, it names
 on without that record. The [guide](../guide.md#what-you-see) says what a script
 can rely on.
 
-When install would fetch a source first (`fetch.Stale`), that is the next step,
-also when the checks find errors about names or in that source: only the fetch
-shows which of them are left. A review of a component that is here comes before
-it, since install refuses what nobody approved. For the same reason as above,
-`status` names the source and leaves out its components and a name in
-`install.yml` that leads nowhere (`components.UnknownError`), the dry run leaves
-out what the fetch decides (`unsettled` in `cmd/dotcrate/next.go`), and `review`
-leaves out the components of the source. They do the same for a source without a
-pin, which `dotcrate update` fetches.
+When install would fetch a source first (`fetch.Stale`), nobody knows before that
+what the source brings. So the commands name the source and leave out what the
+fetch can change. `cmd/dotcrate/waiting.go` says what that is. `finder.solvedBy`
+leaves out an error about a component of the source, such as one in its files or
+a clash of names, and one about a component that is not there
+(`components.UnknownError`), since the source can have it. `waiting.see` leaves
+out a file or a key at a runtime when the plan after the fetch decides about it,
+but what somebody edited there keeps a line.
+`dotcrate install` is the next step, unless it would fetch and then refuse: for a
+component that is here and waits for a review, or for an error that the fetch
+does not solve. A source without a pin gets the same treatment, and
+`dotcrate update` is its next step.
 
 Commits record state changes of the source of truth: a ref bump that
 changed `upstream/`, or an edit to own components or manifests. Install

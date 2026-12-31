@@ -179,12 +179,23 @@ type OverrideError struct{ Err error }
 func (e OverrideError) Error() string { return e.Err.Error() }
 func (e OverrideError) Unwrap() error { return e.Err }
 
-// UnknownError: install.yml names a component that the config does not have. So
-// is one of a source that is not fetched yet.
+// UnknownError: the config needs a component that it does not have: a name in
+// install.yml, one that a hook requires, or any that is left to select. A source
+// that is not fetched yet can have it.
 type UnknownError struct{ Err error }
 
 func (e UnknownError) Error() string { return e.Err.Error() }
 func (e UnknownError) Unwrap() error { return e.Err }
+
+// OriginError is what is wrong with a component of Origin as it is here. After a
+// fetch it can be another.
+type OriginError struct {
+	Origin string
+	Err    error
+}
+
+func (e OriginError) Error() string { return e.Err.Error() }
+func (e OriginError) Unwrap() error { return e.Err }
 
 // Resolve sets each component's installed name: the declared override
 // for its origin/name key, or its own name. Every override key must
@@ -269,7 +280,7 @@ func Select(resolved []Component, t Type, l manifest.IncludeList) ([]Component, 
 	}
 	// a bare "all" over an empty directory is fine: dotcrate init scaffolds it
 	if len(selected) == 0 && (len(l.Names) > 0 || len(l.Exclude) > 0) {
-		return nil, fmt.Errorf("%s: include list selects zero components", key)
+		return nil, UnknownError{fmt.Errorf("%s: include list selects zero components", key)}
 	}
 	return selected, nil
 }

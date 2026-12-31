@@ -182,6 +182,19 @@ func TestAHookKeyIsNamedWhenNoHookExplainsIt(t *testing.T) {
 				"install --dry-run": "1 component and 1 setting would change\n\n  + hooks/h         claude\n  - settings.json   claude   hooks.SessionStart\n\n→ dotcrate install\n",
 			},
 		},
+		"the settings file does not register it any more, and the hook changes": {
+			func(t *testing.T, c config) {
+				ownSettings(t, c, `{"model": "opus", "hooks": {"SessionStart": [{"command": "one"}]}}`)
+				mustDo(t, c.Config, c.home, "install")
+				ownSettings(t, c, `{"model": "opus"}`)
+				write(t, filepath.Join(c.RepoRoot, "hooks", "g", "HOOK.md"), strings.Replace(claudeStop, "description: ", "description: now ", 1))
+			},
+			map[string]string{
+				"status":            "! 1 component and 1 setting need attention\n\n  ~ hooks/g         claude   out of date\n  - settings.json   claude   hooks.SessionStart, no longer selected\n\n→ dotcrate install\n",
+				"install --dry-run": "1 component and 1 setting would change\n\n  ~ hooks/g         claude\n  - settings.json   claude   hooks.SessionStart\n\n→ dotcrate install\n",
+				"install":           "✓ Installed, 1 component and 1 setting changed\n\n  ~ hooks/g         claude\n  - settings.json   claude   hooks.SessionStart\n",
+			},
+		},
 	} {
 		for args, want := range c.want {
 			t.Run(name+"/"+args, func(t *testing.T) {
@@ -226,15 +239,23 @@ func TestAHookKeyFollowsFromAHook(t *testing.T) {
 		{fateMissing, fateDropped, false}, // a new hook takes no key away
 		{fateEqual, fateMissing, false}, {fateKept, fateOld, false}, {fateOther, fateDropped, false}, {fateGone, fateDropped, false}, {fateFine, fateOld, false},
 	} {
-		key := item{kind: kindSetting, where: "claude", registers: true, fate: c.key}
-		if got := key.followsOneOf([]item{{kind: kindSkill, where: "claude", fate: fateMissing}, {kind: kindHook, where: "claude", fate: c.hook}}); got != c.follows {
+		key := item{kind: kindSetting, name: "settings.json#/hooks/Stop", where: "claude", registers: true, fate: c.key}
+		hook := item{kind: kindHook, where: "claude", fate: c.hook}
+		if c.hook != fateMissing { // so its HOOK.md is installed
+			hook.events = []string{"SessionEnd", "Stop"}
+		}
+		if got := key.followsOneOf([]item{{kind: kindSkill, where: "claude", fate: fateMissing}, hook}); got != c.follows {
 			t.Errorf("%+v: follows = %v", c, got)
 		}
-		if key.followsOneOf([]item{{kind: kindHook, where: "codex", fate: c.hook}}) {
+		elsewhere := hook
+		if elsewhere.where = "codex"; key.followsOneOf([]item{elsewhere}) {
 			t.Errorf("%+v: follows from a hook of another runtime", c)
 		}
-		key.removed = true
-		if key.followsOneOf([]item{{kind: kindHook, where: "claude", fate: c.hook}}) {
+		other := hook
+		if other.events = []string{"SessionEnd"}; key.fate == fateDropped && key.followsOneOf([]item{other}) {
+			t.Errorf("%+v: follows from a hook that never registered it", c)
+		}
+		if key.removed = true; key.followsOneOf([]item{hook}) {
 			t.Errorf("%+v: somebody took it out, which is news", c)
 		}
 	}

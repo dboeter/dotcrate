@@ -87,11 +87,16 @@ func TestNothingIsSaidOfASourceBeforeItsFetch(t *testing.T) {
 	}
 
 	// one that keeps the config from a plan is of the source too
-	write(t, filepath.Join(acme, "hooks", "guard", "HOOK.md"), "no front matter\n")
-	mustSay(t, "a broken hook: status", mustDo(t, cfg, home, "status"), "! 1 source needs attention\n\n  "+changed+"\n"+next)
-	mustSay(t, "a broken hook: the dry run", outputOf(cfg, home, "install", "--dry-run"), "✗ Install fetches acme first, only then it is clear what changes\n→ dotcrate install\n")
-	mustSay(t, "a broken hook: uninstall", outputOf(cfg, home, "uninstall"), "✗ Nothing removed, 1 error to fix first\n\n  ✗ hooks/guard   HOOK.md   frontmatter: missing opening delimiter\n\n"+next)
-	mustHave(t, "a broken hook: install", mustDo(t, cfg, home, "install"), "✓ Already up to date, 4 components\n")
+	for name, doc := range map[string]string{
+		"a broken hook": "no front matter\n", "a hook for another runtime": codexStop,
+		"a hook requires another": strings.Replace(claudeStop, "claude:", "requires: [lib]\nclaude:", 1),
+	} {
+		write(t, filepath.Join(acme, "hooks", "guard", "HOOK.md"), doc)
+		mustSay(t, name+": status", mustDo(t, cfg, home, "status"), "! 1 source needs attention\n\n  "+changed+"\n"+next)
+		mustSay(t, name+": the dry run", outputOf(cfg, home, "install", "--dry-run"), "✗ Install fetches acme first, only then it is clear what changes\n→ dotcrate install\n")
+		mustSay(t, name+": uninstall", outputOf(cfg, home, "uninstall"), "✗ Nothing removed, acme must be fetched first\n"+next)
+		mustHave(t, name+": install", mustDo(t, cfg, home, "install"), "✓ Already up to date, 4 components\n")
+	}
 
 	// a name that is unknown now is no error in install.yml
 	yml := filepath.Join(cfg.RepoRoot, "install.yml")
@@ -201,6 +206,8 @@ func TestAReviewComesBeforeTheFetch(t *testing.T) {
 			t.Errorf("%s says\n%s", args, out)
 		}
 	}
+	// what is asked for can be in the source that is not here
+	mustSay(t, "a review of something else", outputOf(cfg, home, "review", "skills/delta"), "✗ Nothing to review yet\n→ dotcrate install   fetches src-b first\n")
 	out, err := reviewWith(mustLoad(t, cfg, home), "", "y\n", true)
 	if err != nil || !strings.HasSuffix(out, "\n✓ Approved\n") {
 		t.Errorf("review = %v\n%s", err, out)
