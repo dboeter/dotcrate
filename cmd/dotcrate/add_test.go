@@ -7,12 +7,14 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/dboeter/dotcrate/internal/app"
 	"github.com/dboeter/dotcrate/internal/plan"
 	"github.com/dboeter/dotcrate/internal/textfmt"
+	"github.com/dboeter/dotcrate/internal/tui"
 )
 
 func TestParseAdd(t *testing.T) {
@@ -39,7 +41,14 @@ func TestParseAdd(t *testing.T) {
 		"add a b":     "✗ dotcrate add takes one git address or source\n→ dotcrate add --help\n",
 		"add --bogus": "✗ --bogus is not a flag of dotcrate add\n→ dotcrate add --help\n",
 		"add a --ref": "✗ --ref needs a value\n→ dotcrate add --help\n",
+		"add --ref=":  "", // as when a script has nothing to pass
 	} {
+		if want == "" {
+			if _, err := route(strings.Fields(args), false); err != nil {
+				t.Errorf("%s: %v", args, err)
+			}
+			continue
+		}
 		if out, err := do(plan.Config{}, "", strings.Fields(args)...); err == nil || out != want {
 			t.Errorf("%s: %v\n%s", args, err, out)
 		}
@@ -173,22 +182,114 @@ func TestAddListsThenVendorsPicks(t *testing.T) {
 	mustHave(t, "history", mustDo(t, cfg, home, "history", "acme"), "3 changes to acme\n", "   acme           ", "   \"longer files\"\n")
 }
 
+// An add names the files of each component with -v, and says when no runtime
+// selects what it brought: then neither review nor install would name it.
+func TestAddedScreen(t *testing.T) {
+	b := app.BrowseView{URL: "https://example.com/acme/skills", Ref: "main", Commit: "0123456789", Candidates: []app.CandidateView{
+		{Type: app.Skills, Name: "tdd", Path: "skills/tdd"}, {Type: app.Skills, Name: "tdd-extra", Path: "skills/tdd-extra"}, {Type: app.Agents, Name: "tdd", Path: "agents/tdd.md"},
+	}}
+	lines := []app.AddLine{{Path: "skills/tdd", Source: "acme"}, {Path: "skills/tdd-extra", Source: "acme"}, {Path: "agents/tdd.md", Source: "acme"}}
+	var rep app.Report
+	for _, p := range []string{"agents/tdd.md", "skills/tdd-extra/SKILL.md", "skills/tdd/SKILL.md", "skills/tdd/ref/a.md"} {
+		rep.Changes = append(rep.Changes, app.ChangeView{Kind: "added", Path: "upstream/acme/" + p})
+	}
+	comps := func(selected ...string) []app.ComponentView {
+		var out []app.ComponentView
+		for _, id := range []string{"skills/tdd", "skills/tdd-extra", "agents/tdd"} {
+			typ, name, _ := strings.Cut(id, "/")
+			out = append(out, app.ComponentView{Type: app.ComponentType(typ), Name: name, Installed: name, Origin: "acme", Vendored: true, Selected: slices.Contains(selected, id)})
+		}
+		return out
+	}
+	screen := func(verbose bool, selected ...string) (string, []hint) {
+		s, err := addedScreen(finder{}, comps(selected...), b, lines, rep, verbose)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return seen(s), s.next
+	}
+	out, next := screen(true, "skills/tdd", "skills/tdd-extra", "agents/tdd")
+	mustSay(t, "an add -v", out, `✓ Added 3 components from acme/skills   main @ 0123456
+
+  + skills/tdd         acme
+      + upstream/acme/skills/tdd/SKILL.md
+      + upstream/acme/skills/tdd/ref/a.md
+  + skills/tdd-extra   acme
+      + upstream/acme/skills/tdd-extra/SKILL.md
+  + agents/tdd         acme
+      + upstream/acme/agents/tdd.md
+`)
+	if next != nil {
+		t.Errorf("next = %v, want what the config needs", next)
+	}
+	out, next = screen(false, "skills/tdd")
+	mustHave(t, "an add of which one is selected", out, "\n\n  ! No runtime selects skills/tdd-extra and agents/tdd yet, name them in install.yml\n")
+	if next != nil {
+		t.Errorf("next = %v, want what the config needs", next)
+	}
+	out, next = screen(false)
+	mustHave(t, "an add that nothing selects", out, "\n\n  ! No runtime selects them yet, name them in install.yml\n")
+	if next == nil || len(next) > 0 {
+		t.Errorf("next = %v, want none", next)
+	}
+}
+
+// An add in the terminal interface ends with what it brought, and what is
+// next, as an add by --pick does.
+func TestAddByThePickerSaysWhatItBrought(t *testing.T) {
+	cfg, home := vendoredRepo(t)
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills: [alpha, gamma]\n")
+	picker := func(pick func()) {
+		runAdd = func(tui.Facade, tui.Options, string, string, string) error { pick(); return nil }
+		t.Cleanup(func() { runAdd = tui.RunAdd })
+	}
+	add := func(what, want string) {
+		t.Helper()
+		inv, err := route([]string{"add", "https://example.com/acme/skills"}, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, err := inv.on(cfg, home)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mustSay(t, what, seen(s), want)
+	}
+	picker(func() {})
+	add("without a pick", "Nothing added\n→ dotcrate review\n")
+	picker(func() {
+		write(t, filepath.Join(cfg.RepoRoot, "upstream", "src-a", "skills", "delta", "SKILL.md"), skillText("delta"))
+	})
+	add("a pick", `✓ Added 1 component
+
+  + skills/delta   src-a
+
+  ! No runtime selects it yet, name it in install.yml
+`)
+}
+
 // A component that the checks would refuse says why, and is not the example.
 func TestAddSaysWhyAComponentIsBroken(t *testing.T) {
 	b := app.BrowseView{URL: "https://example.com/acme/skills", Ref: "main", Commit: "0123456789", Candidates: []app.CandidateView{
 		{Type: app.Skills, Name: "a", Path: "skills/a", Problem: "frontmatter lacks name; dotcrate check would reject it"},
 		{Type: app.Skills, Name: "b", Path: "skills/b", Description: "works"},
 	}}
-	mustSay(t, "the list", seen(candidatesScreen(b, false)), `2 components in acme/skills   main @ 0123456
+	mustSay(t, "the list", seen(candidatesScreen(b, "", false)), `2 components in acme/skills   main @ 0123456
 
   ✗ skills/a   frontmatter lacks name
     skills/b   works
 
 → dotcrate add https://example.com/acme/skills --pick b
 `)
+	// without the ref the next command would take another version
+	mustHave(t, "the list of a ref", seen(candidatesScreen(b, "v1", false)), "\n→ dotcrate add https://example.com/acme/skills --ref v1 --pick b\n")
+	mustHave(t, "the list of an unsafe ref", seen(candidatesScreen(b, "v1;touch x", false)), "\n→ dotcrate add https://example.com/acme/skills --ref <ref> --pick b\n")
+	if _, err := pickPaths(b, "v1", []string{"nope"}); err == nil || seen(explain(err)) != "✗ acme/skills has no \"nope\"\n→ dotcrate add https://example.com/acme/skills --ref v1   lists what it has\n" {
+		t.Errorf("a wrong pick = %v\n%s", err, seen(explain(err)))
+	}
 	b.Source, b.Candidates = "acme", b.Candidates[1:]
 	b.Candidates[0].Vendored = "acme"
-	mustSay(t, "the list of a source without more", seen(candidatesScreen(b, false)), `✓ You have the only component of acme/skills   main @ 0123456
+	mustSay(t, "the list of a source without more", seen(candidatesScreen(b, "", false)), `✓ You have the only component of acme/skills   main @ 0123456
 → dotcrate update acme   gets what is new there
 `)
 }
@@ -305,7 +406,7 @@ func TestPickErrorsKeepANameOnOneLine(t *testing.T) {
 		{Name: "old", Path: "skills/x\nadded 1 component(s)/old", Vendored: "acme"},
 	}}
 	for _, pick := range []string{"pdf", "old"} {
-		_, err := pickPaths(b, []string{pick})
+		_, err := pickPaths(b, "", []string{pick})
 		if err == nil {
 			t.Fatalf("pick %s was accepted", pick)
 		}
@@ -319,7 +420,7 @@ func TestPickErrorsKeepANameOnOneLine(t *testing.T) {
 // so the refusal names them all: the user corrects the command once.
 func TestPickNamesEveryMissingCandidate(t *testing.T) {
 	b := app.BrowseView{URL: "https://example.com/a.git", Candidates: []app.CandidateView{{Name: "here", Path: "skills/here"}}}
-	_, err := pickPaths(b, []string{"skills/one", "skills/here", "skills/two"})
+	_, err := pickPaths(b, "", []string{"skills/one", "skills/here", "skills/two"})
 	if err == nil {
 		t.Fatal("two names that the repository does not have were accepted")
 	}

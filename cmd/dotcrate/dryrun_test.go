@@ -25,7 +25,7 @@ func TestDryRunNamesAFetchThePlanWaitsOn(t *testing.T) {
 	if err == nil {
 		t.Error("the dry run succeeded")
 	}
-	mustSay(t, "the dry run", out, "✗ Install fetches src-a first, only then it is clear what changes\n")
+	mustSay(t, "the dry run", out, "✗ Install fetches src-a first, only then it is clear what changes\n→ dotcrate install\n")
 }
 
 // settingsConfig is a config whose claude runtime owns keys of

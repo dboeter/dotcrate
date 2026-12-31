@@ -102,7 +102,7 @@ func evidence(home, m string, d app.DiagnosticView) []text {
 	out := []text{"  " + mark(m) + " " + plain(about)}
 	for _, l := range []string{d.Evidence, d.Next} {
 		if l != "" {
-			out = append(out, "    "+plain(strings.ReplaceAll(l, home, "~")))
+			out = append(out, "    "+plain(shortened(home, l)))
 		}
 	}
 	return out

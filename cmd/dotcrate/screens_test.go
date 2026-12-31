@@ -9,8 +9,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/dboeter/dotcrate/internal/app"
 	"github.com/dboeter/dotcrate/internal/components"
+	"github.com/dboeter/dotcrate/internal/configdir"
 	"github.com/dboeter/dotcrate/internal/core"
 	"github.com/dboeter/dotcrate/internal/plan"
 )
@@ -137,7 +139,20 @@ func TestAPipeGetsNoColors(t *testing.T) {
 			t.Error(err)
 		}
 	})
+	// a long command does not push the reasons of the others away
+	long := "cd /" + strings.Repeat("long/", 12)
+	mustSay(t, "hints", seen(screen{head: "h", next: []hint{{long, "why"}, {"dotcrate add", "one"}, {"dotcrate import", "two"}}}), "h\n\n→ "+long+"   why\n→ dotcrate add      one\n→ dotcrate import   two\n")
 	mustSay(t, "show", out, "✗ a\\x1b[31mb\n\n  ~ skills/x   edited there\n\n→ dotcrate check   why\n")
+}
+
+// defaultConfig is the config in the default place below home, on every
+// platform.
+func defaultConfig(t *testing.T, home string) plan.Config {
+	t.Helper()
+	t.Setenv(configdir.Env, "")
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("AppData", filepath.Join(home, ".config"))
+	return plan.Config{RepoRoot: filepath.Join(home, ".config", configdir.Name)}
 }
 
 func TestInitSaysWhatItMadeAndWhatIsNext(t *testing.T) {
@@ -147,7 +162,7 @@ func TestInitSaysWhatItMadeAndWhatIsNext(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	cfg := plan.Config{RepoRoot: filepath.Join(home, ".config", "dotcrate")}
+	cfg := defaultConfig(t, home)
 	mustSay(t, "init", mustDo(t, cfg, home, "init"), `✓ Created ~/.config/dotcrate for claude and codex
 
 → dotcrate import          copy in what they already have
@@ -162,8 +177,29 @@ func TestInitSaysWhatItMadeAndWhatIsNext(t *testing.T) {
 → dotcrate status             what it installs
 → dotcrate init <directory>   start one elsewhere
 `)
+	// the other commands would take the config in the default place
+	elsewhere := plan.Config{RepoRoot: filepath.Join(home, "else", "where")}
+	mustSay(t, "init elsewhere", mustDo(t, elsewhere, home, "init", "else/where"), `✓ Created ~/else/where for claude and codex
+
+→ cd else/where            the other commands then use it
+→ dotcrate import          copy in what they already have
+→ dotcrate add <git-url>   borrow from a repository
+`)
+	out, _ = do(elsewhere, home, "init", "else/where")
+	mustSay(t, "a second init elsewhere", out, `✗ Nothing created, ~/else/where has a config already
+
+→ cd else/where               the other commands then use it
+→ dotcrate status             what it installs
+→ dotcrate init <directory>   start one elsewhere
+`)
+	t.Setenv(configdir.Env, cfg.RepoRoot)
+	elsewhere.RepoRoot = filepath.Join(home, "third")
+	mustSay(t, "init while the environment names another", mustDo(t, elsewhere, home, "init", "third"), `✓ Created ~/third for claude and codex
+
+  ! The other commands use ~/.config/dotcrate, as DOTCRATE_CONFIG says
+`)
 	home = t.TempDir()
-	mustSay(t, "init without a runtime", mustDo(t, plan.Config{RepoRoot: filepath.Join(home, "c")}, home, "init"), `✓ Created ~/c
+	mustSay(t, "init without a runtime", mustDo(t, defaultConfig(t, home), home, "init"), `✓ Created ~/.config/dotcrate
 
   ! No runtime found on this computer, name yours in install.yml
 
@@ -334,9 +370,37 @@ func TestSettingsValuesThatAreShown(t *testing.T) {
 		{"/statusLine/command", "", `"x"`, ""},
 		{"/permissions/allow", `["a"]`, `["a","` + strings.Repeat("b", 40) + `"]`, ""},
 		{"/name", "", "\"a\x1b[2J\"", `: "a\x1b[2J"`},
+		{"/passphrase", "", `"x"`, ""},
+		{"/x/cookie", "", `"x"`, ""},
+		{"/github/pat", "", `"x"`, ""},
+		{"/githubPat", "", `"x"`, ""},
+		{"/pathToTheme", "", `"x"`, `: "x"`},
+		{"/webhook", "", `"x"`, ""},
+		{"/x", "", `{"bearer":"x"}`, ""},
+		{"/includeCoAuthoredBy", "true", "false", ": true → false"},
 	} {
 		if got := values(core.KeyChange{Key: c.key, Old: c.old, New: c.new}); got != c.want {
 			t.Errorf("%s: %q, want %q", c.key, got, c.want)
+		}
+	}
+	for _, c := range []struct {
+		k    core.KeyChange
+		want string
+	}{
+		{core.KeyChange{Key: "/model", Op: core.ChangeSet, Old: `"opus"`, New: `"sonnet"`}, ""}, // the line has them
+		{core.KeyChange{Key: "/env/TOKEN", Op: core.ChangeSet, Old: `"a"`, New: `"b"`}, "value left out, it can be a secret"},
+		{core.KeyChange{Key: "/deny", Op: core.ChangeSet, Old: `["a","a","b","\u001b[2J a long one of the user"]`, New: `["b","a",{"c":1}]`}, `- "a"|- "\u001b[2J a long one of the user"|+ {"c":1}`},
+		{core.KeyChange{Key: "/deny", Op: core.ChangeSet, Old: `["a","a longer one of the user"]`, New: `["a longer one of the user","a"]`}, "the same entries in another order"},
+		{core.KeyChange{Key: "/about", Op: core.ChangeAdd, New: `"a sentence that does not fit in a line"`}, `+ "a sentence that does not fit in a line"`},
+		{core.KeyChange{Key: "/about", Op: core.ChangeRemove, Old: `["x","a sentence that does not fit in a line"]`}, `- "x"|- "a sentence that does not fit in a line"`},
+		{core.KeyChange{Key: "/about", Op: core.ChangeLeave, Old: `"a sentence that does not fit in a line"`}, ""}, // nothing happens to it
+	} {
+		var got []string
+		for _, l := range longValues(c.k) {
+			got = append(got, strings.TrimSpace(ansi.Strip(string(l))))
+		}
+		if strings.Join(got, "|") != c.want {
+			t.Errorf("%s %s: %q, want %q", c.k.Op, c.k.Key, got, c.want)
 		}
 	}
 	if got := keyName("/projects/~1home~1me/a~0b"); got != "projects./home/me.a~b" {

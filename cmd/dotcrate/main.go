@@ -150,7 +150,9 @@ func (inv invocation) start() (screen, error) {
 func (inv invocation) on(cfg plan.Config, home string) (screen, error) {
 	s, err := inv.run(cfg, home)
 	if s.head != "" && s.next == nil && (err == nil || errors.Is(err, errReported)) {
-		s.next = nextAfter(inv, cfg.RepoRoot, home)
+		if s.next = nextAfter(inv, cfg.RepoRoot, home); len(s.next) == 0 {
+			s.next = s.otherwise
+		}
 	}
 	return s, err
 }

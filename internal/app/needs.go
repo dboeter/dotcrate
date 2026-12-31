@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/dboeter/dotcrate/internal/check"
@@ -21,7 +22,8 @@ const (
 // Need is one thing the operator has to do next. Text is one sentence
 // without a final period that names no command or key, so each
 // interface adds its own; Command is the CLI command that does it, or
-// empty when no command does (a save, a manifest fix).
+// empty when no command does (a save, a manifest fix, something in the way
+// of an install).
 type Need struct {
 	Kind    string
 	Count   int
@@ -67,6 +69,8 @@ func NeedsOf(dirty []string, planErr string, findings []FindingView, verdicts []
 			// install would refuse; the listing says whose the links are
 			need.Text += "; " + textfmt.Plural(links, "link") + " in the way"
 			need.Command = "dotcrate import"
+		} else if slices.ContainsFunc(verdicts, func(v VerdictView) bool { return v.Code == "INVALID" }) {
+			need.Command = "" // install would refuse; the user repairs it by hand
 		}
 		out = append(out, need)
 	}

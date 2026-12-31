@@ -145,10 +145,11 @@ create, replace, remove, leave behind or take over as it is, and what stops
 it. `core.MergeChanges`, built on `core.MergePreview`, names the same for
 each owned key of a `merge` destination. `cmd/dotcrate/changes.go` sums both
 up per component and runtime. A settings change shows the old and the new
-value, unless one is long or the name of the key suggests a secret.
-`--verbose` prints the whole plan first. `install` and `uninstall` say what
-they did in the same words, from the same forecast, made just before they
-write.
+value, or with `--verbose` when one is long, but not when the name of a key
+suggests a secret. `--verbose` prints the whole plan first. `install` and
+`uninstall` say what they did in the same words, from the same forecast, made
+just before they write. When one fails, a second forecast shows what is left, so
+the difference is what it did.
 
 A verb returns one screen (`cmd/dotcrate/screen.go`): the plan when
 `--verbose` asks for it, the answer in one line, what it is about, and what
@@ -158,8 +159,9 @@ from outside is escaped when it becomes part of a screen, and color goes
 when stdout is no terminal or `NO_COLOR` is set. When a verb names no next
 step of its own, `cmd/dotcrate/next.go` loads the config through the facade
 and names the command of the most urgent `Needs` item. It names none when
-that item has no command, is the verb just run, or is check after `check`,
-`install`, `add` or `status`, which name the errors. The
+that item is the verb just run, or is check after `check`, `install`, `add` or
+`status`, which name the errors. For drift that only the user can repair, it
+names `status`, unless `status` or `install` just said it. The
 [guide](../guide.md#what-you-see) says what a script can rely on.
 
 Commits record state changes of the source of truth: a ref bump that
@@ -401,6 +403,7 @@ assertion, its marker, and this row together.
 | facade stage-revision | the remote no longer has the recorded commit, or the record holds no full commit id | proceed: the source reads `failed` with the reason; a staged update and its consent stay; nothing in the config changes | `TestUnavailableRevisionFailsTheCheckAlone` |
 | facade install with a plan digest | the plan differs from the one previewed | block, before any runtime mutation (after install's fetch, when it fetched); preview again | `TestRunInstallRefusesAChangedPlan` |
 | install | a record fails mid-apply | block; earlier records stay applied and stated | `TestFailedRendererLeavesDestinationAndRecordsPriorState` |
+| install | it stops after it changed something | block; the CLI names what changed, why it stopped, and a step that is left to the user, such as `/hooks` in Codex | `TestInstallThatStopsHalfwaySaysWhatItDid` |
 | install | installed state disagrees with plan after apply | block; placed files stay | `TestInstallFailsWhenInstalledStateDisagreesWithPlan` |
 | install | a file dotcrate never placed, one edited since, or a link stands where a `render` record goes | proceed: replaced and reported; a file is backed up first, and what a link leads to stays | `TestInstallReportsWhatItOverwrites` |
 | install | seeded destination already exists | leave | `TestSeedIsUserOwned` |

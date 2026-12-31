@@ -1,9 +1,11 @@
 package main
 
 import (
+	"path/filepath"
 	"slices"
 	"strings"
 
+	"github.com/dboeter/dotcrate/internal/adapters"
 	"github.com/dboeter/dotcrate/internal/textfmt"
 )
 
@@ -32,12 +34,24 @@ type item struct {
 	// odd keeps the item a row of its own in a long list: it is about work
 	// of the user, or it stops the command.
 	odd bool
-	// stays: nothing is written for it, and DotCrate stops managing it.
-	stays bool
+	// stays: nothing is written for it, and DotCrate stops managing it. part:
+	// that is about some files of a component, not all of it. writes: something
+	// is written for it after all, which another line would say.
+	stays, part, writes bool
 	// own: DotCrate's own list of the skills, which follows from them.
-	own   bool
-	files []text // what -v adds
+	own bool
+	// linked: a link for a directory, of which dotcrate import knows more.
+	linked bool
+	files  []text // what -v adds
 }
+
+// written reports whether the command writes or removes a file for it.
+func (it item) written() bool { return it.writes || it.mark != same && !it.stays }
+
+// place is one thing at one runtime.
+type place struct{ kind, name, where string }
+
+func placeOf(it item) place { return place{it.kind, it.name, it.where} }
 
 // says is the last column of the item's line.
 func (it item) says() text {
@@ -59,6 +73,30 @@ func placedAt(home, path, typ, name string) item {
 		it.kind, it.name, it.what = typ, name, component(typ, name)
 	}
 	return it
+}
+
+// partOf names a file of the component name as people know it: by its path
+// inside the component.
+func partOf(home, path, name string) string {
+	for _, rt := range adapters.Runtimes() {
+		for _, l := range rt.Locations(home) {
+			if rest, ok := strings.CutPrefix(path, filepath.Join(l.Path, name)+string(filepath.Separator)); ok {
+				return filepath.ToSlash(rest)
+			}
+		}
+	}
+	return filepath.Base(path)
+}
+
+// severally makes a reason about one file one about more.
+var severally = strings.NewReplacer("stays", "stay", "edited it", "edited them", "its place", "their place")
+
+// ofFiles says which files of a component a reason is about.
+func ofFiles(files []string, why text) text {
+	if len(files) > 1 {
+		why = text(severally.Replace(string(why)))
+	}
+	return plain(some(files, "file")+" ") + why
 }
 
 // foldAbove is the longest list that people still read.

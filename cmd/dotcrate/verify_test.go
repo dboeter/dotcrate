@@ -5,10 +5,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/dboeter/dotcrate/internal/core"
+	"github.com/dboeter/dotcrate/internal/flock"
 	"github.com/dboeter/dotcrate/internal/plan"
 )
 
@@ -100,4 +102,91 @@ func capture(t *testing.T, f **os.File, fn func()) string {
 		t.Fatal(err)
 	}
 	return <-out
+}
+
+// noWrite takes the write access from a directory that it makes.
+func noWrite(t *testing.T, dir string) {
+	t.Helper()
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("this user can write in every directory")
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+}
+
+// An install that fails says what it did before that, with the note on it: a
+// later install does not change that file again, so it does not say it.
+// matrix: block
+func TestInstallThatStopsHalfwaySaysWhatItDid(t *testing.T) {
+	cfg, home := minimalRepo(t)
+	write(t, filepath.Join(cfg.RepoRoot, "hooks", "guard", "HOOK.md"), codexStop)
+	write(t, filepath.Join(cfg.RepoRoot, "hooks", "guard", "g.sh"), "exit 0\n")
+	write(t, filepath.Join(cfg.RepoRoot, "skills", "tidy", "SKILL.md"), skillText("tidy"))
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  codex:\n    hooks: all\n  opencode:\n    skills: all\n")
+	noWrite(t, filepath.Join(home, ".config", "opencode", "skills"))
+	out, err := do(cfg, home, "install")
+	if err == nil {
+		t.Error("the install succeeded")
+	}
+	mustSay(t, "install", out, `✗ Install stopped halfway, 1 component changed
+
+  ✗ mkdir ~/.config/opencode/skills/tidy: permission denied
+
+  + hooks/guard   codex
+
+  ! ~/.codex/hooks.json changed; Codex skips a new or changed hook until you trust it: run /hooks in Codex
+
+→ dotcrate install   does the rest, once that is solved
+`)
+	// nothing is written before the second one fails
+	out, _ = do(cfg, home, "install")
+	mustSay(t, "a second install", out, "✗ Nothing installed, mkdir ~/.config/opencode/skills/tidy: permission denied\n")
+}
+
+// An install that another one keeps waiting wrote nothing.
+func TestInstallThatCannotStartWroteNothing(t *testing.T) {
+	cfg, home := minimalRepo(t)
+	write(t, filepath.Join(cfg.RepoRoot, "skills", "tidy", "SKILL.md"), skillText("tidy"))
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills: all\n")
+	mustDo(t, cfg, home, "install")
+	release, err := flock.Acquire(filepath.Join(core.StateDir(home), "lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	for verb, starts := range map[string]string{"install": "✗ Nothing installed, lock held by ", "uninstall": "✗ Nothing removed, lock held by "} {
+		write(t, filepath.Join(cfg.RepoRoot, "skills", "tidy", "SKILL.md"), skillText("tidy")+verb)
+		out, err := do(cfg, home, verb)
+		if err == nil || !strings.HasPrefix(out, starts) || strings.Count(out, "\n") != 1 {
+			t.Errorf("%s: %v\n%s", verb, err, out)
+		}
+	}
+}
+
+// An uninstall that fails says the same.
+func TestUninstallThatStopsHalfwaySaysWhatItDid(t *testing.T) {
+	cfg, home := minimalRepo(t)
+	for _, name := range []string{"one", "two"} {
+		write(t, filepath.Join(cfg.RepoRoot, "skills", name, "SKILL.md"), skillText(name))
+	}
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills: all\n")
+	mustDo(t, cfg, home, "install")
+	noWrite(t, filepath.Join(home, ".claude", "skills", "one"))
+	out, err := do(cfg, home, "uninstall")
+	if err == nil {
+		t.Error("the uninstall succeeded")
+	}
+	mustSay(t, "uninstall", out, `✗ Uninstall stopped halfway, 1 component removed
+
+  ✗ remove ~/.claude/skills/one/SKILL.md: permission denied
+
+  - skills/two   claude
+
+→ dotcrate uninstall   does the rest, once that is solved
+`)
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -148,7 +149,7 @@ skills/gamma   src-a, shown in full
 	if !errors.Is(err, errReported) {
 		t.Fatalf("a declined review = %v\n%s", err, out)
 	}
-	mustHave(t, "a declined review", out, "\nApprove skills/delta? [y/N] ", "\nApprove skills/gamma? [y/N] ", "\n! 1 component not approved, install refuses it\n→ dotcrate review\n")
+	mustHave(t, "a declined review", out, "\nApprove skills/delta? [y/N] ", "\nApprove skills/gamma? [y/N] ", "\n! Approved 1 component, 1 is left and install refuses it\n→ dotcrate review\n")
 	ledger := read(t, filepath.Join(cfg.RepoRoot, "dotcrate.vetted"))
 	if !strings.Contains(ledger, " src-a/delta aaaa ") || strings.Contains(ledger, "gamma") {
 		t.Fatalf("ledger %q; want delta only", ledger)
@@ -169,7 +170,7 @@ skills/gamma   src-a, shown in full
 		t.Fatalf("a review of src-a/gamma = %v\n%s", err, out)
 	}
 	for key, want := range map[string]string{
-		"skills/nope":  "✗ Your config has no component skills/nope\n→ dotcrate status -v   names them all\n",
+		"skills/nope":  "✗ Your config has no component skills/nope\n→ dotcrate review   shows what waits for you\n",
 		"skills/alpha": "✗ skills/alpha is your own, only what you borrowed is reviewed\n",
 	} {
 		if out, err := reviewWith(mustLoad(t, cfg, home), key, "", true); err == nil || out != want {
@@ -288,4 +289,63 @@ func TestReviewKeepsARefusalOnOneLine(t *testing.T) {
 	if want := "✗ skills/x   a, cannot be approved\n\n  x/l\\napproved a/x is not a regular file\n"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
+}
+
+// A component that can never be approved is not a reason to review again. The
+// end says what helps, and what was approved in the same run.
+func TestReviewEndsWithWhatIsLeft(t *testing.T) {
+	for _, c := range []struct {
+		end  reviewEnd
+		want string
+	}{
+		{reviewEnd{shown: 1, refused: []string{"skills/x"}}, "✗ Install refuses it, leave it out in install.yml or fix it in its source\n"},
+		{reviewEnd{shown: 2, refused: []string{"skills/x"}, approved: 1, interactive: true}, "✗ Install refuses skills/x, leave it out in install.yml or fix it in its source\n\n  The other one is approved\n"},
+		{reviewEnd{shown: 5, refused: []string{"skills/x", "skills/y"}, approved: 3, interactive: true}, "✗ Install refuses skills/x and skills/y, leave them out in install.yml or fix them in their source\n\n  The other 3 are approved\n"},
+		{reviewEnd{shown: 2, refused: []string{"skills/x"}, left: 1, interactive: true}, "! 1 component not approved, install refuses it\n\n  ✗ skills/x cannot be approved, leave it out in install.yml or fix it in its source\n\n→ dotcrate review\n"},
+		{reviewEnd{shown: 4, approved: 2, left: 2, interactive: true}, "! Approved 2 components, 2 are left and install refuses them\n→ dotcrate review\n"},
+		{reviewEnd{shown: 2, left: 2}, "! 2 components to approve, which takes a terminal and your yes\n→ dotcrate review\n"},
+		{reviewEnd{shown: 1, left: 1, unselected: "skills/x", interactive: true}, "! 1 component not approved\n→ dotcrate review skills/x\n"},
+		{reviewEnd{shown: 1, left: 1, unselected: "skills/x"}, "! 1 component to approve, which takes a terminal and your yes\n→ dotcrate review skills/x\n"},
+	} {
+		s := c.end.unfinished()
+		if s.next == nil {
+			t.Errorf("%+v: what is next is known", c.end)
+		}
+		mustSay(t, fmt.Sprintf("%+v", c.end), seen(s), c.want)
+	}
+	s := reviewEnd{shown: 1, refused: []string{"skills/x"}, unselected: "skills/x"}.unfinished()
+	mustSay(t, "one that no runtime selects", seen(s), "! No runtime selects it, so that stops no install\n")
+	if s.next != nil {
+		t.Errorf("next = %v, want what the config needs", s.next)
+	}
+}
+
+// A finding names the file by its path in the component: two can have one name.
+func TestReviewNamesTheFileOfAFinding(t *testing.T) {
+	at := filepath.Join("cfg", "upstream", "a", "skills", "x")
+	mustHave(t, "the review", seen(vetScreen("skills/x", app.VetView{Source: "a", Key: "a/x", Type: app.Skills, Findings: []app.FindingView{
+		{Level: "warning", Path: filepath.Join(at, "one", "run.sh"), Message: "code"}, {Level: "warning", Path: filepath.Join(at, "two", "run.sh"), Message: "code"},
+	}}, false)), "\n  ! one/run.sh   code\n  ! two/run.sh   code\n")
+}
+
+// A borrowed component with a link in it can never be approved. Nothing sends
+// the user to a review of it, which cannot help.
+func TestNoReviewOfWhatCannotBeApproved(t *testing.T) {
+	cfg, home := vendoredRepo(t)
+	if err := os.Symlink("SKILL.md", filepath.Join(cfg.RepoRoot, "upstream", "src-a", "skills", "gamma", "l")); err != nil {
+		t.Skip(err)
+	}
+	const why = "l is not a regular file; a vendored component must be plain files\n"
+	for _, args := range []string{"install", "install --dry-run", "status", "check"} {
+		out, _ := do(cfg, home, strings.Fields(args)...)
+		mustHave(t, args, out, "cannot be approved: "+why)
+		if strings.Contains(out, "→") {
+			t.Errorf("%s names a next step:\n%s", args, out)
+		}
+	}
+	out, err := reviewWith(mustLoad(t, cfg, home), "", "", false)
+	if !errors.Is(err, errReported) {
+		t.Errorf("the review: %v", err)
+	}
+	mustSay(t, "the review", out, "✗ skills/gamma   src-a, cannot be approved\n\n  "+why+"\n✗ Install refuses it, leave it out in install.yml or fix it in its source\n")
 }

@@ -61,7 +61,7 @@ func (p printer) lines(ls []text) error {
 }
 
 func reviewRun(s *app.Session, key string, in io.Reader, out printer, interactive, verbose bool) (screen, error) {
-	views, names, err := vetViews(s, key)
+	views, names, unselected, err := vetViews(s, key)
 	if err != nil {
 		return screen{}, err
 	}
@@ -69,7 +69,7 @@ func reviewRun(s *app.Session, key string, in io.Reader, out printer, interactiv
 		return screen{head: answer(fine, nothingToReview(s))}, nil
 	}
 	answers := bufio.NewReader(in)
-	approved, left := 0, 0
+	end := reviewEnd{shown: len(views), interactive: interactive, unselected: unselected}
 	for i, v := range views {
 		if i > 0 {
 			if err := out.print("\n"); err != nil {
@@ -82,8 +82,12 @@ func reviewRun(s *app.Session, key string, in io.Reader, out printer, interactiv
 		if v.Approved {
 			continue
 		}
-		if v.Refused != "" || !interactive {
-			left++
+		if v.Refused != "" {
+			end.refused = append(end.refused, names[i])
+			continue
+		}
+		if !interactive {
+			end.left++
 			continue
 		}
 		if err := out.print("\nApprove " + plain(names[i]) + "? " + dim("[y/N]") + " "); err != nil {
@@ -95,30 +99,75 @@ func reviewRun(s *app.Session, key string, in io.Reader, out printer, interactiv
 			return screen{}, fmt.Errorf("no answer for %s: %w", names[i], err)
 		}
 		if a := strings.ToLower(strings.TrimSpace(line)); a != "y" && a != "yes" {
-			left++
+			end.left++
 			continue
 		}
 		if err := s.Approve(v.ID); err != nil {
 			return screen{}, err
 		}
-		approved++
+		end.approved++
 	}
 	if err := out.print("\n"); err != nil {
 		return screen{}, err
 	}
-	return reviewed(s, approved, left, interactive)
+	if end.left+len(end.refused) > 0 {
+		return end.unfinished(), errReported
+	}
+	return end.finished(s), nil
 }
 
-// reviewed is the end of a review. It fails while something is left that
-// it showed, since install refuses that.
-func reviewed(s *app.Session, approved, left int, interactive bool) (screen, error) {
-	if left > 0 {
-		words := plural(left, "component") + " not approved, install refuses " + agree(left, "it", "them")
-		if !interactive {
-			words = plural(left, "component") + " to approve, which takes a terminal and your yes"
+// reviewEnd is how a review went.
+type reviewEnd struct {
+	shown, approved, left int
+	refused               []string // what can never be approved
+	unselected            string   // the component asked for, when no runtime selects it
+	interactive           bool
+}
+
+// unfinished says what is left of what the review showed. Install refuses
+// that, unless no runtime selects it. Another review does not help with a
+// component that can never be approved.
+func (r reviewEnd) unfinished() screen {
+	n := len(r.refused)
+	wayOut := ", leave " + agree(n, "it", "them") + " out in install.yml or fix " + agree(n, "it", "them") + " in " + agree(n, "its", "their") + " source"
+	if r.left == 0 {
+		if r.unselected != "" {
+			return screen{head: answer(attention, "No runtime selects it, so that stops no install")}
 		}
-		return screen{head: answer(attention, words), next: []hint{{"dotcrate review", ""}}}, errReported
+		which := some(r.refused, "component")
+		if r.shown == 1 {
+			which = "it"
+		}
+		s := screen{head: answer(stopped, "Install refuses "+which+wayOut), next: []hint{}}
+		switch {
+		case r.approved == 1:
+			s.add("  The other one is approved")
+		case r.approved > 1:
+			s.add("  " + plain(fmt.Sprintf("The other %d are approved", r.approved)))
+		}
+		return s
 	}
+	words, again := plural(r.left, "component")+" not approved", "dotcrate review"
+	switch {
+	case !r.interactive:
+		words = plural(r.left, "component") + " to approve, which takes a terminal and your yes"
+	case r.approved > 0:
+		words = fmt.Sprintf("Approved %s, %d %s left and install refuses %s", plural(r.approved, "component"), r.left, agree(r.left, "is", "are"), agree(r.left, "it", "them"))
+	case r.unselected == "":
+		words += ", install refuses " + agree(r.left, "it", "them")
+	}
+	if r.unselected != "" { // a review of everything passes over it
+		again += " " + word(r.unselected, "<component>")
+	}
+	s := screen{head: answer(attention, words), next: []hint{{again, ""}}}
+	if n > 0 {
+		s.add("  " + mark(stopped) + " " + plain(some(r.refused, "component")+" cannot be approved"+wayOut))
+	}
+	return s
+}
+
+// finished says what waits for a review after one that left nothing.
+func (r reviewEnd) finished(s *app.Session) screen {
 	waiting := 0
 	for _, n := range s.Needs() {
 		if n.Kind == app.NeedReview {
@@ -126,12 +175,12 @@ func reviewed(s *app.Session, approved, left int, interactive bool) (screen, err
 		}
 	}
 	switch {
-	case approved == 0:
-		return screen{head: answer(fine, "Approved already")}, nil
+	case r.approved == 0:
+		return screen{head: answer(fine, "Approved already")}
 	case waiting > 0:
-		return screen{head: answer(fine, "Approved, "+plural(waiting, "component")+" left to review"), next: []hint{{"dotcrate review", ""}}}, nil
+		return screen{head: answer(fine, "Approved, "+plural(waiting, "component")+" left to review"), next: []hint{{"dotcrate review", ""}}}
 	}
-	return screen{head: answer(fine, "Approved, nothing left to review")}, nil
+	return screen{head: answer(fine, "Approved, nothing left to review")}
 }
 
 func nothingToReview(s *app.Session) string {
@@ -151,8 +200,9 @@ func nothingToReview(s *app.Session) string {
 }
 
 // vetViews finds what to review, and how the other commands name it: by its
-// type and installed name. key can be that name, or origin/name.
-func vetViews(s *app.Session, key string) (views []app.VetView, names []string, err error) {
+// type and installed name. key can be that name, or origin/name. unselected
+// is the name of the one that key asks for, when no runtime selects it.
+func vetViews(s *app.Session, key string) (views []app.VetView, names []string, unselected string, err error) {
 	installed, asked := map[string]string{}, key
 	var typ app.ComponentType
 	found, own := key == "", false
@@ -164,15 +214,18 @@ func vetViews(s *app.Session, key string) (views []app.VetView, names []string, 
 			if key == name {
 				typ = c.Type
 			}
+			if !c.Selected {
+				unselected = name
+			}
 			key = c.Origin + "/" + c.Name
 		}
 	}
 	switch {
 	case !found:
 		err := fmt.Errorf("no component %s", key)
-		return nil, nil, failure{screen{head: answer(stopped, "Your config has no component "+key), next: []hint{{"dotcrate status -v", "names them all"}}}, err}
+		return nil, nil, "", failure{screen{head: answer(stopped, "Your config has no component "+key), next: []hint{{"dotcrate review", "shows what waits for you"}}}, err}
 	case own:
-		return nil, nil, failure{screen{head: answer(stopped, asked+" is your own, only what you borrowed is reviewed")}, fmt.Errorf("%s is not vendored", key)}
+		return nil, nil, "", failure{screen{head: answer(stopped, asked+" is your own, only what you borrowed is reviewed")}, fmt.Errorf("%s is not vendored", key)}
 	}
 	all, err := s.Vet(key)
 	for _, v := range all {
@@ -181,7 +234,7 @@ func vetViews(s *app.Session, key string) (views []app.VetView, names []string, 
 			names = append(names, installed[string(v.Type)+"/"+v.Key])
 		}
 	}
-	return views, names, err
+	return views, names, unselected, err
 }
 
 // vetScreen is what the operator reads before an approval: whose the
@@ -195,9 +248,16 @@ func vetScreen(name string, v app.VetView, verbose bool) screen {
 		about = "approved already"
 	}
 	s := screen{head: bold(name) + "   " + dim(v.Source+", "+about)}
+	// a file is named by its path in the component
+	_, shipped, _ := strings.Cut(v.Key, "/")
+	root := filepath.Join("upstream", v.Source, string(v.Type), shipped) + string(filepath.Separator)
 	if v.Refused != "" {
 		s.head = mark(stopped) + " " + s.head
-		s.add("  " + plain(v.Refused))
+		why := v.Refused
+		if _, rest, ok := strings.Cut(why, root); ok {
+			why = rest
+		}
+		s.add("  " + plain(why))
 		return s
 	}
 	var found []text
@@ -206,7 +266,11 @@ func vetScreen(name string, v app.VetView, verbose bool) screen {
 		if f.Level == check.LevelError {
 			m = stopped
 		}
-		found = append(found, "  "+mark(m)+" "+plain(filepath.Base(f.Path))+"   "+dim(f.Message))
+		file := filepath.Base(f.Path)
+		if _, rest, ok := strings.Cut(f.Path, root); ok {
+			file = filepath.ToSlash(rest)
+		}
+		found = append(found, "  "+mark(m)+" "+plain(file)+"   "+dim(f.Message))
 	}
 	s.add(found...)
 	for _, f := range v.Files {

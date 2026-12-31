@@ -178,8 +178,8 @@ type VerdictView struct {
 	ComponentID                  string      // "<type>/<origin>/<name>", empty for a destination no component decides
 	Type                         ComponentType
 	Origin, Component, Installed string
-	Edited                       bool // a DRIFTED file that somebody edited where it is installed
-	Moved                        bool // a DRIFTED file for which the config has other content since the last install
+	Edited                       bool // a DRIFTED file or key that somebody edited where it is installed
+	Moved                        bool // a DRIFTED file or key for which the config has another content since the last install
 	Adoptable                    bool // an Edited one whose edit Adopt can take back into the config
 }
 

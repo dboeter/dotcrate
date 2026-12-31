@@ -296,9 +296,9 @@ Status reports one verdict per record: `OK`, `MISSING`, `DRIFTED`, or
 `STALE` (stated but no longer planned). Seeded files are never compared.
 A `STALE` verdict also holds the `Action` that install takes on the file or
 key, from the functions install itself uses: an unedited one is deleted, an
-edited one stays and is no longer managed. A `DRIFTED` verdict on a file that
-install placed says what changed since: the installed file (`Edited`), what
-the plan renders there (`Moved`), or both. An `INVALID` verdict on a
+edited one stays and is no longer managed. A `DRIFTED` verdict on a file or
+key that install wrote says what changed since: what is installed (`Edited`),
+what the plan has for it (`Moved`), or both. An `INVALID` verdict on a
 destination below a linked directory names that link (`Link`).
 A `merge` destination gets one verdict per owned path (`Key`), or a single
 `INVALID` one when the destination is a symlink,

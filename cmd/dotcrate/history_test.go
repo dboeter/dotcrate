@@ -44,7 +44,7 @@ func TestCLIUpdateIsRecorded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mustHave(t, "history -v", out, "1 change to your sources\n\n", "   acme   failed, stays at "+strings.Repeat("a", 40)+"\n", `"newer\nskills"`, "vendir")
+	mustHave(t, "history -v", out, "No changes to your sources, 1 run failed\n\n", "   acme   failed, stays at "+strings.Repeat("a", 40)+"\n", `"newer\nskills"`, "vendir")
 	if out, _ := run("history"); strings.Contains(out, "vendir") || !strings.Contains(out, "   acme   failed, stays at aaaaaaa\n") {
 		t.Errorf("history says\n%s", out)
 	}
@@ -62,6 +62,9 @@ func TestParseUpdate(t *testing.T) {
 	}
 	if a, err := readUpdateArgs([]string{"--note", "all of them", "-v"}); err != nil || a != (updateArgs{note: "all of them", verbose: true}) {
 		t.Error(a, err)
+	}
+	if a, err := readUpdateArgs([]string{"acme", "--note", ""}); err != nil || a != (updateArgs{source: "acme"}) {
+		t.Error("an empty note, as from a script without a reason", a, err)
 	}
 	if inv, err := route([]string{"history", "a", "b"}, false); inv.run != nil || err == nil {
 		t.Error("history of two sources", err)
@@ -84,7 +87,7 @@ func TestHistoryShowsPinsComponentsAndWarnings(t *testing.T) {
   ! 2 lines of the history cannot be read and are left out
   ! acme is not where its last change left it, something else moved it, such as a git pull
 `
-	mustSay(t, "history", seen(historyScreen("", views, now, false)), `3 changes to your sources
+	mustSay(t, "history", seen(historyScreen("", views, now, false)), `2 changes to your sources, 1 put off
 
   17 Dec 10:04   acme                aaaaaaa → bbbbbbb, stopped halfway
                  ~ skills/x\x1b[2J   "why"
@@ -92,9 +95,17 @@ func TestHistoryShowsPinsComponentsAndWarnings(t *testing.T) {
   16 Dec 09:00   acme                put off: bbbbbbb → eeeeeee
   15 Dec 2025    acme                added at ccccccc, ddddddd
 `+warnings)
-	mustHave(t, "history -v", seen(historyScreen("acme", views, now, true)), "3 changes to acme\n", " aaaaaaaaaa → bbbbbbbbbb, stopped halfway\n",
+	mustHave(t, "history -v", seen(historyScreen("acme", views, now, true)), "2 changes to acme, 1 put off\n", " aaaaaaaaaa → bbbbbbbbbb, stopped halfway\n",
 		"\n                 line one\n                 line two\n", "added at acme/skills@cccccccccc, acme/agents@dddddddddd\n")
 	mustSay(t, "an empty history", seen(historyScreen("", nil, now, false)), "✓ No changes recorded yet\n")
+
+	// a run that failed changed nothing
+	failed := app.HistoryEntry{At: now, Kind: "update", Outcome: "failed", From: one("aaaaaaaaaa"), To: one("aaaaaaaaaa")}
+	only := []app.HistoryView{{Source: "acme", Entries: []app.HistoryEntry{failed, failed}}}
+	mustHave(t, "failed runs", seen(historyScreen("", only, now, false)), "No changes to your sources, 2 runs failed\n")
+	// not "no changes": nobody knows
+	mustSay(t, "a history of damaged lines", seen(historyScreen("", []app.HistoryView{{Source: "acme", Unreadable: 2}}, now, false)), "! 2 lines of the history cannot be read, and it has no others\n")
+	mustSay(t, "a history that nobody can read", seen(historyScreen("", []app.HistoryView{{Source: "acme", Problem: "bad\nfile"}}, now, false)), "! The history cannot be read\n\n  bad\\nfile\n")
 }
 
 // The whole way, against a server that refuses: what dotcrate update

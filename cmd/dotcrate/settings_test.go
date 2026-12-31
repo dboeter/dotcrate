@@ -47,7 +47,7 @@ func TestSettingsRoundTripPerRuntime(t *testing.T) {
 			mustDo(t, cfg, home, "status", "--strict")
 			// the runtime edits an owned key: status names it, and no other
 			write(t, dest, `{"runtimeKey": "mine2", "theme": "light", "nested": {"a": 1, "b": 2}}`)
-			mustSay(t, "status after edit", mustDo(t, cfg, home, "status"), "! 1 setting needs attention\n\n  ~ "+filepath.Base(dest)+"   "+runtime+"   theme, not as in the config\n\n→ dotcrate install\n")
+			mustSay(t, "status after edit", mustDo(t, cfg, home, "status"), "! 1 setting needs attention\n\n  ~ "+filepath.Base(dest)+"   "+runtime+"   theme, edited there\n\n→ dotcrate install\n")
 			if _, err := do(cfg, home, "install"); err != nil {
 				t.Fatal(err)
 			}
@@ -94,7 +94,7 @@ func TestCodexSettingsRoundTripKeepsMachineTables(t *testing.T) {
 	// Codex trusts another project and the user edits an owned key
 	edited := strings.Replace(installed, "animations = false", "animations = true", 1) + "\n[projects.\"/home/u/other\"]\ntrust_level = \"trusted\"\n"
 	write(t, dest, edited)
-	mustSay(t, "status after edit", mustDo(t, cfg, home, "status"), "! 1 setting needs attention\n\n  ~ config.toml   codex   tui.animations, not as in the config\n\n→ dotcrate install\n")
+	mustSay(t, "status after edit", mustDo(t, cfg, home, "status"), "! 1 setting needs attention\n\n  ~ config.toml   codex   tui.animations, edited there\n\n→ dotcrate install\n")
 	// the fragment moves on: install updates only dotcrate's lines, and leaves
 	// the dropped key the user edited, and says so
 	write(t, frag, "model_reasoning_effort = \"medium\"\n")

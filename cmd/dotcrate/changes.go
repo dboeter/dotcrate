@@ -1,7 +1,9 @@
 package main
 
 import (
+	"encoding/json"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -41,6 +43,19 @@ func foresee(cfg plan.Config, home string, records []plan.Record) (forecast, err
 	return f, err
 }
 
+// without is what f has and still has not: what happened between the two.
+func (f forecast) without(still forecast) forecast {
+	out := forecast{keys: f.keys}
+	for _, c := range f.files {
+		if !slices.ContainsFunc(still.files, func(s core.Change) bool {
+			return s.Destination == c.Destination && s.Action == c.Action && s.Adopts == c.Adopts
+		}) {
+			out.files = append(out.files, c)
+		}
+	}
+	return out
+}
+
 // goneAlready: install only drops DotCrate's record of it.
 const goneAlready = "already gone"
 
@@ -57,12 +72,16 @@ func (w changes) sum(items []item) string {
 	var writes, starts, stops []item
 	for _, it := range items {
 		switch {
-		case it.stays:
-			stops = append(stops, it)
+		case it.written():
+			writes = append(writes, it)
 		case it.mark == same:
 			starts = append(starts, it)
+		case it.part: // DotCrate goes on with the rest of the component
+			for _, f := range it.files {
+				stops = append(stops, item{kind: kindFile, name: string(f)})
+			}
 		default:
-			writes = append(writes, it)
+			stops = append(stops, it)
 		}
 	}
 	if what, n := tally(writes); n > 0 {
@@ -187,17 +206,25 @@ func (w changes) file(at item, files []core.Change) []item {
 		at.mark = gone
 	}
 	var out []item
+	var about [][]string // the files of each of out, by their path in the component
 	for _, c := range files {
 		it, fileMark := w.action(at, c)
 		if fileMark == "" {
 			continue
 		}
-		it.files = []text{mark(fileMark) + " " + plain(tilde(w.home, c.Destination))}
 		i := slices.IndexFunc(out, func(o item) bool { return o.why == it.why && o.mark == it.mark })
 		if i < 0 {
-			out = append(out, it)
-		} else {
-			out[i].files = append(out[i].files, it.files...)
+			i = len(out)
+			out, about = append(out, it), append(about, nil)
+		}
+		out[i].files = append(out[i].files, mark(fileMark)+" "+plain(tilde(w.home, c.Destination)))
+		about[i] = append(about[i], partOf(w.home, c.Destination, at.name))
+	}
+	allGone := at.mark == gone && len(out) == 1
+	for i := range out {
+		if it := &out[i]; it.stays && len(files) > 1 && !allGone { // the rest of the component is another matter
+			it.part = true
+			it.why = ofFiles(about[i], it.why)
 		}
 	}
 	return most(out)
@@ -211,7 +238,7 @@ func (w changes) action(it item, c core.Change) (item, string) {
 	case core.ActionNone:
 		switch {
 		case c.Adopts:
-			it.mark, it.why = same, dim(takenOver)
+			it.mark = same
 			return it, same
 		case c.Owner == "":
 			it.stays, it.why = true, dim(goneAlready)
@@ -247,7 +274,7 @@ func (w changes) action(it item, c core.Change) (item, string) {
 func most(items []item) []item {
 	for _, says := range []func(item) bool{
 		func(it item) bool { return it.odd },
-		func(it item) bool { return it.mark != same && !it.stays },
+		item.written,
 	} {
 		first := slices.IndexFunc(items, says)
 		if first < 0 {
@@ -255,7 +282,9 @@ func most(items []item) []item {
 		}
 		var out []item
 		var rest []text
+		writes := false
 		for _, it := range items {
+			writes = writes || it.written()
 			if says(it) {
 				out = append(out, it)
 			} else {
@@ -263,13 +292,19 @@ func most(items []item) []item {
 			}
 		}
 		out[0].files = append(out[0].files, rest...)
+		out[0].writes = writes
 		return out
 	}
 	return items
 }
 
-// takenOver: install writes nothing, but an uninstall then removes it.
-const takenOver = "equal already"
+// noteTakenOver says what the mark for something equal means to the user, who
+// may have put it there.
+func (s *screen) noteTakenOver(items []item) {
+	if slices.ContainsFunc(items, func(it item) bool { return it.mark == same }) {
+		s.add(dim("  = equal already, DotCrate manages it from then on and an uninstall removes it too"))
+	}
+}
 
 func (w changes) tense(will, did string) string {
 	if w.ran {
@@ -304,24 +339,29 @@ func (w changes) stop(c core.Change) item {
 	it := w.thing(c)
 	it.mark, it.odd = stopped, true
 	it.files = []text{plain(tilde(w.home, c.Destination))}
-	it.why = plain(without(c.Reason, c.Destination))
-	if c.Link != "" {
-		it.kind, it.name, it.what = kindFile, c.Link, plain(tilde(w.home, c.Link))
-		it.why = plain("a link to " + tilde(w.home, c.Target) + ", install needs a real " + directoryOr(c.Link == c.Destination, "file"))
+	it.why = plain(shortened(w.home, reasonAlone(c.Reason, c.Destination)))
+	switch c.Link {
+	case "":
+	case c.Destination:
+		it.why = linkedFile(w.home, c.Target)
+	default:
+		it.kind, it.name, it.what, it.linked = kindFile, c.Link, plain(tilde(w.home, c.Link)), true
+		it.why = linkedDirectory(w.home, c.Target)
 	}
 	return it
 }
 
-func directoryOr(other bool, word string) string {
-	if other {
-		return word
-	}
-	return "directory"
+func linkedFile(home, target string) text {
+	return plain("a link to " + tilde(home, target) + ", replace it with a regular file")
 }
 
-// without is reason without the path that it is about, since the line names
-// that already.
-func without(reason, path string) string {
+func linkedDirectory(home, target string) text {
+	return plain("a link to " + tilde(home, target) + ", install needs a real directory")
+}
+
+// reasonAlone is reason without the path that it is about, since the line
+// names that already.
+func reasonAlone(reason, path string) string {
 	if _, why, ok := strings.Cut(reason, path+": "); ok {
 		return why
 	}
@@ -335,7 +375,7 @@ func (w changes) settings(c core.Change, keys []core.KeyChange) []item {
 	at.kind = kindSetting
 	if c.Action == core.ActionRelease {
 		at.kind, at.mark, at.odd, at.stays = kindSettings, attention, true, true
-		at.why = yellow("stays as it is, no longer managed: " + without(c.Reason, c.Destination))
+		at.why = yellow("stays as it is, no longer managed: " + shortened(w.home, reasonAlone(c.Reason, c.Destination)))
 		return []item{at}
 	}
 	var out, parents []item
@@ -346,7 +386,7 @@ func (w changes) settings(c core.Change, keys []core.KeyChange) []item {
 			core.ChangeAdd: added, core.ChangeSet: changed, core.ChangeRemove: gone, core.ChangeParent: gone,
 			core.ChangeLeave: attention, core.ChangeAdopt: same, goneAlready: gone,
 		}[k.Op]
-		it.files = []text{mark(it.mark) + " " + plain(tilde(w.home, c.Destination)+"#"+k.Key)}
+		it.files = append([]text{mark(it.mark) + " " + plain(tilde(w.home, c.Destination)+"#"+k.Key)}, longValues(k)...)
 		it.detail = dim(keyName(k.Key) + values(k))
 		switch {
 		case k.Op == core.ChangeParent: // follows from the key that was in it
@@ -356,8 +396,6 @@ func (w changes) settings(c core.Change, keys []core.KeyChange) []item {
 			it.why, it.odd, it.stays = yellow(w.tense("stays, you edited it", "left there, you edited it")), true, true
 		case k.Op == goneAlready:
 			it.why, it.stays = dim(goneAlready), true
-		case k.Op == core.ChangeAdopt:
-			it.why = dim(takenOver)
 		case k.Foreign:
 			it.why, it.odd = yellow(w.tense("replaces what is there, after a backup", w.backedUp("what was there"))), true
 		case k.LocalEdit:
@@ -393,6 +431,9 @@ const longestValue = 30
 // values is ": old → new" when both are short and no secret. An install is
 // often run where others can read along.
 func values(k core.KeyChange) string {
+	if secret(k) {
+		return ""
+	}
 	var both []string
 	for _, v := range []string{k.Old, k.New} {
 		if v == "" {
@@ -403,17 +444,86 @@ func values(k core.KeyChange) string {
 		}
 		both = append(both, v)
 	}
-	if len(both) == 0 || secret(k.Key) {
+	if len(both) == 0 {
 		return ""
 	}
 	return ": " + strings.Join(both, " → ")
 }
 
-// secret reports whether a key can hold a password or a token. It errs on
-// the side of yes.
-func secret(pointer string) bool {
-	p := strings.ToLower(pointer)
-	return slices.ContainsFunc([]string{"env", "header", "key", "token", "secret", "password", "auth", "credential", "hooks", "command", "args", "url"}, func(w string) bool {
-		return strings.Contains(p, w)
-	})
+// longValues is what -v adds for a value that the line leaves out: the
+// entries of a list that go and come, else the whole of both.
+func longValues(k core.KeyChange) []text {
+	const indent = "    "
+	switch {
+	case !slices.Contains([]string{core.ChangeAdd, core.ChangeSet, core.ChangeRemove}, k.Op) || values(k) != "":
+		return nil
+	case secret(k):
+		return []text{indent + dim("value left out, it can be a secret")}
+	}
+	was, is := entries(k.Old), entries(k.New)
+	var out []text
+	for _, v := range was {
+		if i := slices.Index(is, v); i >= 0 {
+			is = slices.Delete(is, i, i+1)
+			continue
+		}
+		out = append(out, indent+mark(gone)+" "+plain(v))
+	}
+	for _, v := range is {
+		out = append(out, indent+mark(added)+" "+plain(v))
+	}
+	if len(out) == 0 {
+		out = []text{indent + dim("the same entries in another order")}
+	}
+	return out
+}
+
+// entries is each entry of a list, and any other value as the only one.
+func entries(value string) []string {
+	var list []json.RawMessage
+	if value == "" {
+		return nil
+	}
+	if json.Unmarshal([]byte(value), &list) != nil {
+		return []string{value}
+	}
+	var out []string
+	for _, e := range list {
+		out = append(out, string(e))
+	}
+	return out
+}
+
+// secretName matches a key that can hold a password or a token. It errs on
+// the side of yes. A hook, a command and an address often have one in them.
+var secretName = regexp.MustCompile(`(?i:env|header|key|token|secret|pass|auth|credential|cookie|bearer|session|private|cert|sign|salt|dsn|hook|command|args|url)|(?i:(^|[/_-])pat([/_-]|$))|[a-z]Pat([/_A-Z-]|$)`)
+
+// secret reports whether k, or a key inside its values, can hold a secret.
+func secret(k core.KeyChange) bool {
+	if yes := func(v string) bool { return v == "" || v == "true" || v == "false" }; yes(k.Old) && yes(k.New) {
+		return false
+	}
+	names := []string{k.Key}
+	for _, v := range []string{k.Old, k.New} {
+		var doc any
+		if json.Unmarshal([]byte(v), &doc) == nil {
+			names = append(names, keysIn(doc)...)
+		}
+	}
+	return slices.ContainsFunc(names, secretName.MatchString)
+}
+
+func keysIn(doc any) []string {
+	var out []string
+	switch v := doc.(type) {
+	case map[string]any:
+		for k, e := range v {
+			out = append(append(out, k), keysIn(e)...)
+		}
+	case []any:
+		for _, e := range v {
+			out = append(out, keysIn(e)...)
+		}
+	}
+	return out
 }

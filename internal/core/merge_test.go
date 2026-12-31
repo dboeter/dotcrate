@@ -3,6 +3,7 @@ package core
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -116,6 +117,33 @@ func TestMergeCreatesMissingFile(t *testing.T) {
 	}
 	if got := read(t, rec.Destination); got != "{\n  \"a\": {\n    \"b\": 1\n  }\n}\n" {
 		t.Fatalf("created %q", got)
+	}
+}
+
+// A settings key tells the user's edit from a changed fragment, as a file does.
+func TestStatusTellsAnEditedKeyFromAChangedFragment(t *testing.T) {
+	cfg, home := testEnv(t)
+	rec := mergeRec(cfg, home, "a.json")
+	write(t, rec.Source, `{"edited": 1, "moved": 1, "both": 1}`)
+	if _, err := ApplyInstall(cfg, home, []plan.Record{rec}); err != nil {
+		t.Fatal(err)
+	}
+	write(t, rec.Source, `{"edited": 1, "moved": 2, "both": 2, "first": 1}`)
+	write(t, rec.Destination, `{"edited": 3, "moved": 1, "both": 3, "first": 3}`)
+	vs, err := Status(cfg, home, []plan.Record{rec})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string][2]bool{}
+	for _, v := range vs {
+		if v.Code != StatusDrifted {
+			t.Errorf("verdict = %+v, want DRIFTED", v)
+		}
+		got[v.Key] = [2]bool{v.Edited, v.Moved}
+	}
+	want := map[string][2]bool{"/edited": {true, false}, "/moved": {false, true}, "/both": {true, true}, "/first": {false, false}}
+	if !maps.Equal(got, want) {
+		t.Errorf("edited and moved = %v, want %v", got, want)
 	}
 }
 

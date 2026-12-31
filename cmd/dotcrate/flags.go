@@ -36,15 +36,7 @@ func (f *flags) parse(args []string, takes string) (string, error) {
 		rest = append(rest, f.Arg(0))
 		args = f.Args()[1:]
 	}
-	empty := ""
-	f.Visit(func(fl *flag.Flag) {
-		if fl.Value.String() == "" {
-			empty = fl.Name
-		}
-	})
 	switch {
-	case empty != "":
-		return "", f.misuse("--" + empty + " needs a value")
 	case len(rest) > 0 && takes == "":
 		return "", f.misuse(fmt.Sprintf("dotcrate %s takes no %q", f.Name(), rest[0]))
 	case len(rest) > 1:

@@ -122,6 +122,13 @@ func TestMappingEscapesEveryDisplayedString(t *testing.T) {
 	scan(back)
 }
 
+func TestMappingCallsOnlyFilesEdited(t *testing.T) {
+	file, key := app.VerdictView{Code: "DRIFTED", Edited: true}, app.VerdictView{Code: "DRIFTED", Key: "/model", Edited: true}
+	if !verdictOf(file).Edited || verdictOf(key).Edited {
+		t.Errorf("edited: file %v, key %v; the page counts the files with it", verdictOf(file).Edited, verdictOf(key).Edited)
+	}
+}
+
 // What the checks say about a component can quote its files, so it takes one
 // line, as in the CLI and the TUI. The output of a program keeps its lines.
 func TestMappingKeepsLineBreaksOnlyInMultiLineText(t *testing.T) {

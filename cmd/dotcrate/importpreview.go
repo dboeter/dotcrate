@@ -76,14 +76,14 @@ func (w importWords) stops(p app.ImportPreview, stops []app.ImportRefusal) []tex
 	dest := filepath.Join(p.ConfigDir, filepath.FromSlash(p.Dest))
 	var rows []row
 	for _, r := range stops {
-		at, why := r.Path, without(r.Message, r.Path)
+		at, why := r.Path, reasonAlone(r.Message, r.Path)
 		if at == "" {
 			at, why = r.Reason, ""
 		}
 		if rest, ok := strings.CutPrefix(at, dest); ok {
 			at = p.Path + rest
 		}
-		rows = append(rows, row{mark: stopped, what: plain(tilde(w.home, at)), where: dim(strings.ReplaceAll(why, w.home, "~"))})
+		rows = append(rows, row{mark: stopped, what: plain(tilde(w.home, at)), where: dim(shortened(w.home, why))})
 	}
 	return table(rows, false)
 }
@@ -112,7 +112,7 @@ func (w importWords) install(p app.ImportPreview, blocked bool, before []app.Imp
 		}
 		var why []text
 		for _, r := range before {
-			why = append(why, mark(stopped)+" "+plain(strings.ReplaceAll(r.Reason, w.home, "~")))
+			why = append(why, mark(stopped)+" "+plain(shortened(w.home, r.Reason)))
 		}
 		out = append(out, row{where: yellow(words) + accent("dotcrate install --dry-run") + yellow(" says why"), more: why})
 	}
@@ -210,7 +210,7 @@ func (w importWords) others(p app.ImportPreview, f future) []row {
 		case o.Already:
 			waiting[o.Effect]++
 		case w.verbose || !strings.HasSuffix(o.Path, "skill-index.txt"): // DotCrate's own list of the skills
-			out = append(out, row{where: plain(f.then("change") + " " + tilde(w.home, o.Path) + ": " + strings.ReplaceAll(o.What, w.home, "~"))})
+			out = append(out, row{where: plain(f.then("change") + " " + tilde(w.home, o.Path) + ": " + shortened(w.home, o.What))})
 		}
 	}
 	var does []string
@@ -236,17 +236,17 @@ func (w importWords) replaces(t app.ImportTarget, f future) []row {
 	var out []row
 	say := func(words text) { out = append(out, row{where: words}) }
 	if len(t.Replaced) > 0 {
-		words := f.then("replace") + " " + someOf(t.Replaced) + " in " + t.Runtime + ", after a backup"
+		words := f.then("replace") + " " + some(t.Replaced, "file") + " in " + t.Runtime + ", after a backup"
 		if t.Reason != app.ContentDiffers { // it is a link, or keys go
-			words += ": " + strings.ReplaceAll(t.Reason, w.home, "~")
+			words += ": " + shortened(w.home, t.Reason)
 		}
 		say(yellow(words))
 	}
 	if len(t.Created) > 0 {
-		say(plain(f.then("add") + " " + someOf(t.Created) + " to " + t.Runtime))
+		say(plain(f.then("add") + " " + some(t.Created, "file") + " to " + t.Runtime))
 	}
 	if len(t.Deleted) > 0 {
-		say(red(f.then("delete") + " " + someOf(t.Deleted) + " from " + t.Runtime + ", an earlier install placed it"))
+		say(red(f.then("delete") + " " + some(t.Deleted, "file") + " from " + t.Runtime + ", an earlier install placed it"))
 	}
 	for _, l := range t.DeadLinks {
 		say(yellow(f.then("replace") + " " + tilde(w.home, l.Path) + ", a link to " + tilde(w.home, l.Target) + " which does not exist: no backup, so note where it leads"))
@@ -259,13 +259,6 @@ func (w importWords) replaces(t app.ImportTarget, f future) []row {
 		}
 	}
 	return out
-}
-
-func someOf(files []string) string {
-	if len(files) > 3 {
-		return plural(len(files), "file")
-	}
-	return list(files)
 }
 
 // concerns are what the checks say about it and what stops no install.

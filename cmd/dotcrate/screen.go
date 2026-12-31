@@ -73,6 +73,8 @@ type screen struct {
 	head   text
 	blocks [][]text // each with an empty line before it
 	next   []hint   // nil: what the config needs now (nextAfter)
+	// otherwise is what to type when next is nil and the config needs nothing.
+	otherwise []hint
 }
 
 // answer is a first line: the mark and the words, or the words alone.
@@ -151,10 +153,11 @@ func (s screen) lines() []text {
 	if len(s.next) > 1 || len(s.next) == 1 && len(s.blocks) > 0 {
 		out = append(out, "")
 	}
+	const longest = 40 // a longer command keeps its reason next to it
 	w := 0
 	for _, h := range s.next {
-		if h.why != "" {
-			w = max(w, ansi.StringWidth(h.command))
+		if c := ansi.StringWidth(h.command); h.why != "" && c <= longest {
+			w = max(w, c)
 		}
 	}
 	for _, h := range s.next {
@@ -200,6 +203,15 @@ func tilde(home, path string) string {
 	return path
 }
 
+// shortened is a sentence with ~ for home in its paths.
+func shortened(home, s string) string {
+	if home == "" {
+		return s
+	}
+	sep := string(filepath.Separator)
+	return strings.ReplaceAll(s, home+sep, "~"+sep)
+}
+
 // inside is path from dir, or as tilde shows it when it is elsewhere.
 func inside(dir, home, path string) string {
 	if rel, err := filepath.Rel(dir, path); err == nil && filepath.IsLocal(rel) && rel != "." {
@@ -216,6 +228,14 @@ func joined(names []string, last string) string {
 		return strings.Join(names, "")
 	}
 	return strings.Join(names[:len(names)-1], ", ") + " " + last + " " + names[len(names)-1]
+}
+
+// some names what a sentence is about, or counts it when that is long.
+func some(names []string, word string) string {
+	if len(names) > 3 {
+		return plural(len(names), word)
+	}
+	return list(names)
 }
 
 // short is a commit as people read it. -v shows the whole one.

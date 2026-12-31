@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/dboeter/dotcrate/internal/configdir"
+	"github.com/dboeter/dotcrate/internal/core"
 	"github.com/dboeter/dotcrate/internal/fetch"
 	"github.com/dboeter/dotcrate/internal/textfmt"
 )
@@ -41,6 +42,19 @@ func explain(err error) screen {
 		s.add(errorLines(rest)...)
 	}
 	return s
+}
+
+// cause is the first line of err, and the others. The record of the plan that
+// it is about stays out: it is long, and the path in the reason says it.
+func cause(home string, err error) (first string, rest []text) {
+	if r := (*core.RecordError)(nil); errors.As(err, &r) {
+		err = r.Err
+	}
+	first, more, _ := strings.Cut(shortened(home, textfmt.EscapeError(err)), "\n")
+	if more != "" {
+		rest = errorLines(more)
+	}
+	return first, rest
 }
 
 func errorLines(s string) []text {

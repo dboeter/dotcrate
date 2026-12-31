@@ -424,7 +424,9 @@ func TestAdoptedRegistrationIsNamed(t *testing.T) {
 	}
 	mustSay(t, "the dry run", mustDo(t, cfg, home, "install", "--dry-run"), `Nothing to write, DotCrate would start managing 1 component
 
-  = hooks/guard   claude   equal already
+  = hooks/guard   claude
+
+  = equal already, DotCrate manages it from then on and an uninstall removes it too
 
 → dotcrate install
 `)

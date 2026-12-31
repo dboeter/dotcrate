@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"os"
 	"os/signal"
@@ -37,8 +38,16 @@ func readImportArgs(args []string) (importArgs, error) {
 	f.StringVar(&a.from, "from", "", "")
 	f.StringVar(&a.apply, "apply", "", "")
 	what, err := f.parse(args, "one component, import them one at a time")
+	empty := ""
+	f.Visit(func(fl *flag.Flag) {
+		if fl.Value.String() == "" {
+			empty = fl.Name
+		}
+	})
 	switch {
 	case err != nil:
+	case empty != "":
+		err = f.misuse("--" + empty + " needs a value")
 	case what == "" && (a.from != "" || a.apply != ""):
 		err = f.misuse("--from and --apply need a component")
 	case what != "":
@@ -122,7 +131,7 @@ func (w importWords) refused(ctx context.Context, s *app.Session, a importArgs, 
 	says := screen{head: answer(stopped, a.id()+" cannot be imported"), next: []hint{{"dotcrate import", "lists what can"}}}
 	why := strings.TrimPrefix(err.Error(), "cannot import "+a.id()+": ")
 	why = strings.TrimSuffix(why, "; dotcrate import lists what there is")
-	says.add("  " + plain(strings.ReplaceAll(why, w.home, "~")))
+	says.add("  " + plain(shortened(w.home, why)))
 	return failure{says, err}
 }
 
@@ -186,7 +195,7 @@ func (w importWords) choice(id string, all []side) screen {
 	for i, d := range all {
 		r := row{what: plain(strings.Join(d.where, ", "))}
 		if i > 0 || d.unread {
-			r.where = dim(strings.ReplaceAll(d.differs, w.home, "~"))
+			r.where = dim(shortened(w.home, d.differs))
 		}
 		if d.unread {
 			s.head = answer(stopped, "Not every copy of "+id+" can be compared, pick one")
@@ -318,7 +327,7 @@ func (w importWords) copyNotes(c app.ImportComponent, p app.ImportCopy) string {
 	if len(notes) == 0 {
 		return ""
 	}
-	return "   " + strings.ReplaceAll(strings.Join(notes, "; "), w.home, "~")
+	return "   " + shortened(w.home, strings.Join(notes, "; "))
 }
 
 func keysLine(lost, changed []string) string {
@@ -389,7 +398,7 @@ func (w importWords) unread(l app.ImportListing) []text {
 		if !n.Unread || n.InTheWay {
 			continue
 		}
-		r := row{mark: attention, what: plain(tilde(w.home, n.Path)), where: plain(n.Runtime), why: dim("not read: " + strings.ReplaceAll(n.Text, w.home, "~"))}
+		r := row{mark: attention, what: plain(tilde(w.home, n.Path)), where: plain(n.Runtime), why: dim("not read: " + shortened(w.home, n.Text))}
 		if n.Target != "" {
 			r.why = dim("not read, since it is a link to " + tilde(w.home, n.Target))
 		}

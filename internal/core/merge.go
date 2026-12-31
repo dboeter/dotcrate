@@ -712,6 +712,9 @@ func mergeVerdicts(cfg plan.Config, st state, dest string, recs []plan.Record) (
 			v.Code = StatusMissing
 		case !bytes.Equal(canonical(c), w.canon):
 			v.Code = StatusDrifted
+			if wrote, had := st.Entries[dest].Keys[w.ptr]; had {
+				v.Edited, v.Moved = wrote.Hash != hashOf(canonical(c)), wrote.Hash != hashOf(w.canon)
+			}
 		}
 		out = append(out, v)
 	}

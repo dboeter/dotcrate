@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 
@@ -69,7 +70,7 @@ func attentionItems(f finder, s *app.Session) []item {
 	out := f.errors(s.Findings())
 	waits := map[string]bool{}
 	for _, v := range s.Findings() {
-		if c, ok := f.component(v); ok && v.Level == check.LevelError {
+		if c, ok := f.component(v); ok && v.Level == check.LevelError && !v.Unselected {
 			waits[c.Type.Dir()+"/"+c.Key()] = true
 		}
 	}
@@ -79,35 +80,28 @@ func attentionItems(f finder, s *app.Session) []item {
 			out = append(out, item{kind: string(c.Type), name: c.Installed, what: component(string(c.Type), c.Installed), where: c.Source, mark: attention, why: dim(notApproved)})
 		}
 	}
-	return append(out, drift(f.home, s.Status(), waits)...)
+	rest, own := drift(f.home, s.Status(), waits)
+	if len(out)+len(rest) == 0 {
+		return own
+	}
+	return append(out, rest...)
 }
 
-// drift lists what is installed and differs from the plan. waits holds the
-// components with an error or without an approval: what they lack comes
-// after that.
-func drift(home string, verdicts []app.VerdictView, waits map[string]bool) []item {
-	var out, own []item
+// drift lists what is installed and differs from the plan, and apart
+// from that DotCrate's own list of the skills, which follows from them.
+// waits holds the components with an error or without an approval: what
+// they lack comes after that.
+func drift(home string, verdicts []app.VerdictView, waits map[string]bool) (out, own []item) {
+	var order []place
+	at, parts := map[place][]item{}, partsOf(home, verdicts)
 	for _, v := range verdicts {
 		if v.Code == core.StatusOK {
 			continue
 		}
-		it := placedAt(home, v.Destination, string(v.Type), v.Installed)
-		if v.Runtime != "" {
-			it.where = v.Runtime
+		it := verdictItem(home, v)
+		if part := parts[placeOf(it)]; v.Key == "" && part != nil {
+			part.words(v, &it)
 		}
-		file := tilde(home, v.Destination)
-		if v.Key != "" {
-			it.kind, it.name = kindSetting, v.Destination+"#"+v.Key
-			file += "#" + v.Key
-		}
-		it.mark, it.why, it.odd = driftWords(home, v)
-		if v.Key != "" {
-			it.detail = plain(keyName(v.Key))
-		}
-		if v.Link != "" {
-			it.kind, it.name, it.what = kindFile, v.Link, plain(tilde(home, v.Link))
-		}
-		it.files = []text{mark(it.mark) + " " + plain(file)}
 		if waits[v.ComponentID] && !it.odd {
 			continue
 		}
@@ -116,15 +110,38 @@ func drift(home string, verdicts []app.VerdictView, waits map[string]bool) []ite
 			own = append(own, it)
 			continue
 		}
-		out = append(out, it)
+		k := placeOf(it)
+		if at[k] == nil {
+			order = append(order, k)
+		}
+		at[k] = append(at[k], it)
 	}
-	if len(out) == 0 && len(waits) == 0 {
-		return own
+	for _, k := range order {
+		out = append(out, most(at[k])...)
 	}
-	return out
+	return out, own
 }
 
 const ownList = "DotCrate's own list of your skills"
+
+// verdictItem words v on its own.
+func verdictItem(home string, v app.VerdictView) item {
+	it := placedAt(home, v.Destination, string(v.Type), v.Installed)
+	if v.Runtime != "" {
+		it.where = v.Runtime
+	}
+	file := tilde(home, v.Destination)
+	if v.Key != "" {
+		it.kind, it.name, it.detail = kindSetting, v.Destination+"#"+v.Key, plain(keyName(v.Key))
+		file += "#" + v.Key
+	}
+	if v.Link != "" {
+		it.kind, it.name, it.what = kindFile, v.Link, plain(tilde(home, v.Link))
+	}
+	it.mark, it.why, it.odd = driftWords(home, v)
+	it.files = []text{mark(it.mark) + " " + plain(file)}
+	return it
+}
 
 func driftWords(home string, v app.VerdictView) (m string, why text, odd bool) {
 	switch v.Code {
@@ -132,9 +149,13 @@ func driftWords(home string, v app.VerdictView) (m string, why text, odd bool) {
 		return added, dim("missing"), false
 	case core.StatusInvalid:
 		if v.Link != "" {
-			return stopped, plain("a link, install needs a real directory"), true
+			target, _ := os.Readlink(v.Link)
+			return stopped, linkedDirectory(home, target), true
 		}
-		return stopped, plain(without(v.Reason, v.Destination)), true
+		if target, err := os.Readlink(v.Destination); err == nil {
+			return stopped, linkedFile(home, target), true
+		}
+		return stopped, plain(shortened(home, reasonAlone(v.Reason, v.Destination))), true
 	case core.StatusStale:
 		switch v.Action {
 		case core.ActionNone:
@@ -152,9 +173,46 @@ func driftWords(home string, v app.VerdictView) (m string, why text, odd bool) {
 	case v.Moved:
 		return changed, dim("out of date"), false
 	case v.Key != "":
-		return changed, dim("not as in the config"), false
+		return changed, yellow("another value is there"), true
 	}
 	return changed, yellow("another file is there"), true
+}
+
+// parts are the files of a component that is installed at a runtime and stays
+// there, by what is the matter with them. Then a verdict about one of them is
+// not about all of it.
+type parts map[[2]string][]string
+
+func matter(v app.VerdictView) [2]string { return [2]string{string(v.Code), string(v.Action)} }
+
+func partsOf(home string, verdicts []app.VerdictView) map[place]parts {
+	out := map[place]parts{}
+	for _, v := range verdicts {
+		if v.Owner != "" && v.Installed != "" && v.Key == "" && (v.Code == core.StatusOK || v.Code == core.StatusDrifted) {
+			out[placeOf(verdictItem(home, v))] = parts{}
+		}
+	}
+	for _, v := range verdicts {
+		if p := out[placeOf(verdictItem(home, v))]; p != nil && v.Key == "" {
+			p[matter(v)] = append(p[matter(v)], partOf(home, v.Destination, v.Installed))
+		}
+	}
+	return out
+}
+
+// words puts what v says about one file in it, which is about the whole.
+func (p parts) words(v app.VerdictView, it *item) {
+	files := p[matter(v)]
+	switch {
+	case v.Code == core.StatusMissing:
+		it.mark, it.why = changed, ofFiles(files, dim("missing"))
+	case v.Code == core.StatusStale && v.Action == core.ActionRelease:
+		it.why = ofFiles(files, yellow("stays, you edited it"))
+	case v.Code == core.StatusStale && v.Action == core.ActionReleaseOther:
+		it.why = ofFiles(files, yellow("stays, something else is in its place"))
+	case v.Code == core.StatusStale:
+		it.mark, it.why = changed, dim("out of date")
+	}
 }
 
 // cleanScreen says what is installed where, when nothing needs attention.

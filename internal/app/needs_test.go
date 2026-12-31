@@ -90,3 +90,14 @@ func TestNeedsIgnoreErrorsInUnselectedComponents(t *testing.T) {
 		t.Fatalf("the junk error is not marked unselected: %+v", s.Findings())
 	}
 }
+
+// Install refuses a destination that is not as it must be, so it is no
+// answer to that. The user repairs it by hand.
+func TestNeedsNameNoInstallThatWouldRefuse(t *testing.T) {
+	repo, home := fixture(t)
+	write(t, filepath.Join(home, ".claude", "skills", "alpha", "SKILL.md", "in-the-way"), "x")
+	ns := load(t, repo, home).Needs()
+	if len(ns) != 1 || ns[0].Kind != NeedDrift || ns[0].Command != "" {
+		t.Fatalf("needs = %+v, want drift without a command", ns)
+	}
+}

@@ -65,8 +65,8 @@ var helps = map[string]help{
 		{"--dry-run -v", "with the whole plan first, for scripts"},
 	}, ""},
 	"uninstall": {"remove what DotCrate placed", []line{
-		{"dotcrate uninstall", "your config stays"},
-	}, nil, ""},
+		{"dotcrate uninstall", "your config stays, and so does what you edited"},
+	}, nil, "remove what DotCrate manages in your runtimes"},
 	"tui": {"all of this in one screen", []line{
 		{"dotcrate", "opens it on a terminal"},
 		{"dotcrate tui", "opens it, or says why it cannot"},

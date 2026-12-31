@@ -1,9 +1,14 @@
 package main
 
 import (
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"slices"
 
 	"github.com/dboeter/dotcrate/internal/app"
+	"github.com/dboeter/dotcrate/internal/check"
 )
 
 // nextAfter names the command to run after a verb, read fresh from the
@@ -18,10 +23,36 @@ func nextAfter(inv invocation, repo, home string) []hint {
 	if installsNothing(s) { // it only lacks DotCrate's own list of the skills
 		needs = slices.DeleteFunc(slices.Clone(needs), func(n app.Need) bool { return n.Kind == app.NeedDrift })
 	}
+	if inv.verb != "install" && onlyUnfetched(s, repo) {
+		return []hint{{"dotcrate install", "fetches what is missing"}}
+	}
 	if h := nextFor(inv.verb, inv.part, needs); h.command != "" {
 		return []hint{h}
 	}
 	return nil
+}
+
+// onlyUnfetched reports whether every error is about a source that is pinned
+// and not there, as on a second computer. Install fetches it before it checks.
+func onlyUnfetched(s *app.Session, repo string) bool {
+	pinned := map[string]bool{}
+	for _, src := range s.Sources() {
+		pinned[src.Name] = src.Pin != ""
+	}
+	errs := 0
+	for _, v := range s.Findings() {
+		if v.Level != check.LevelError || v.Unselected {
+			continue
+		}
+		errs++
+		if v.Gate != check.GateLock || !pinned[v.Path] {
+			return false
+		}
+		if _, err := os.Stat(filepath.Join(repo, "upstream", v.Path)); !errors.Is(err, fs.ErrNotExist) {
+			return false
+		}
+	}
+	return errs > 0
 }
 
 // installsNothing reports whether the config installs nothing, and nothing
@@ -39,10 +70,10 @@ var saysErrors = map[string]bool{"check": true, "install": true, "add": true, "s
 var saysWhy = map[string]bool{"check": true, "history": true}
 
 // nextFor names the most urgent need's command. It stays silent when that
-// need has no command (the verb already failed on it), is the verb just
-// run, or is check after a verb that showed the errors. part: the verb did
-// not do all it can (one source of several, a dry run), so it can still be
-// followed by itself.
+// need has no command and the verb said already what is wrong, when it is
+// the verb just run, or is check after a verb that showed the errors. part:
+// the verb did not do all it can (one source of several, a dry run), so it
+// can still be followed by itself.
 func nextFor(verb string, part bool, needs []app.Need) hint {
 	if len(needs) == 0 {
 		return hint{}
@@ -56,6 +87,9 @@ func nextFor(verb string, part bool, needs []app.Need) hint {
 			}
 		}
 		return hint{}
+	}
+	if n.Kind == app.NeedDrift && n.Command == "" && verb != "status" && verb != "install" {
+		return hint{"dotcrate status", inTheWayOfInstall}
 	}
 	if n.Command == "" || n.Command == "dotcrate "+verb && !part {
 		return hint{}
@@ -72,6 +106,9 @@ func nextFor(verb string, part bool, needs []app.Need) hint {
 // whoseLinks: install does not write through a link, and only the list of
 // dotcrate import tells whose it is.
 const whoseLinks = "says whose the links are"
+
+// inTheWayOfInstall: the user repairs it by hand, and status says what it is.
+const inTheWayOfInstall = "says what is in the way of dotcrate install"
 
 func reason(n app.Need) string {
 	switch n.Kind {

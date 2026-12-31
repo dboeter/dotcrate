@@ -2,6 +2,8 @@ package main
 
 import (
 	"errors"
+	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -88,5 +90,203 @@ func TestStatusStrictFailsOnDrift(t *testing.T) {
 	mustSay(t, "drift", out, "! 1 instruction file needs attention\n\n  ~ CLAUDE.md   claude   edited there\n\n→ dotcrate install\n")
 	if plain := mustDo(t, cfg, home, "status"); plain != out {
 		t.Errorf("plain status says\n%s", plain)
+	}
+}
+
+// One error in a skill that nothing selects does not hide the rest: here
+// that install would update DotCrate's own list of the skills.
+func TestStatusStrictSeesPastAnErrorThatBlocksNothing(t *testing.T) {
+	home := t.TempDir()
+	cfg := plan.Config{RepoRoot: filepath.Join(home, "repo")}
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills: [a]\n")
+	write(t, filepath.Join(cfg.RepoRoot, "skills", "a", "SKILL.md"), skillText("a"))
+	mustDo(t, cfg, home, "install")
+	write(t, filepath.Join(cfg.RepoRoot, "skills", "b", "SKILL.md"), "no front matter\n")
+	out, err := do(cfg, home, "status", "--strict")
+	if !errors.Is(err, errReported) {
+		t.Errorf("status --strict = %v", err)
+	}
+	mustSay(t, "status", out, "! 1 file needs attention\n\n  ~ ~/.dotcrate/skill-index.txt   DotCrate's own list of your skills\n\n→ dotcrate install\n")
+}
+
+// A setting says who changed it: the user, in the runtime, or the config
+// since the last install. Only the first keeps a line of its own in a long
+// list, since install replaces it.
+func TestStatusSaysWhoChangedASetting(t *testing.T) {
+	home := t.TempDir()
+	cfg := plan.Config{RepoRoot: filepath.Join(home, "repo")}
+	settings, installed := filepath.Join(cfg.RepoRoot, "claude.json"), filepath.Join(home, ".claude", "settings.json")
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills: all\n    settings: claude.json\n")
+	write(t, settings, `{"model": "opus", "theme": "dark", "effort": "low"}`)
+	mustDo(t, cfg, home, "install")
+	write(t, installed, `{"model": "mine", "theme": "dark"}`)
+	write(t, settings, `{"model": "opus", "theme": "light", "effort": "low"}`)
+	mustSay(t, "status", mustDo(t, cfg, home, "status"), `! 3 settings need attention
+
+  + settings.json   claude   effort, missing
+  ~ settings.json   claude   model, edited there
+  ~ settings.json   claude   theme, out of date
+
+→ dotcrate install
+`)
+	for i := range 17 {
+		name := fmt.Sprintf("s%02d", i)
+		write(t, filepath.Join(cfg.RepoRoot, "skills", name, "SKILL.md"), skillText(name))
+	}
+	mustSay(t, "a long status", mustDo(t, cfg, home, "status"), `! 17 components and 3 settings need attention
+
+  + claude   17 skills · 1 setting   missing
+  ~ claude   1 setting               out of date
+  -v names each of them
+
+  ~ settings.json   claude   model, edited there
+
+→ dotcrate install
+`)
+}
+
+// Nobody but the user can have set a value that DotCrate has no record of.
+func TestStatusNamesAValueThatWasThereFirst(t *testing.T) {
+	home := t.TempDir()
+	cfg := plan.Config{RepoRoot: filepath.Join(home, "repo")}
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    settings: claude.json\n")
+	write(t, filepath.Join(cfg.RepoRoot, "claude.json"), `{"model": "opus"}`)
+	write(t, filepath.Join(home, ".claude", "settings.json"), `{"model": "mine"}`)
+	mustSay(t, "status", mustDo(t, cfg, home, "status"), "! 1 setting needs attention\n\n  ~ settings.json   claude   model, another value is there\n\n→ dotcrate install\n")
+}
+
+// When only a part of a component is not as in the config, the line says
+// which part, and does not call the whole component missing or dropped.
+func TestStatusNamesThePartOfAComponent(t *testing.T) {
+	setup := func(t *testing.T) (cfg plan.Config, home, source, installed string) {
+		home = t.TempDir()
+		cfg = plan.Config{RepoRoot: filepath.Join(home, "repo")}
+		write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills: all\n  codex:\n    skills: all\n")
+		source, installed = filepath.Join(cfg.RepoRoot, "skills", "a"), filepath.Join(home, ".claude", "skills", "a")
+		write(t, filepath.Join(source, "SKILL.md"), skillText("a"))
+		for _, name := range []string{"one.md", "two.md", "three.md", "four.md"} {
+			write(t, filepath.Join(source, "ref", name), name)
+		}
+		mustDo(t, cfg, home, "install")
+		return cfg, home, source, installed
+	}
+	remove := func(t *testing.T, dir string, names ...string) {
+		t.Helper()
+		for _, name := range names {
+			if err := os.Remove(filepath.Join(dir, "ref", name)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	t.Run("missing", func(t *testing.T) {
+		cfg, home, _, installed := setup(t)
+		remove(t, installed, "one.md")
+		mustSay(t, "one file", mustDo(t, cfg, home, "status"), "! 1 component needs attention\n\n  ~ skills/a   claude   ref/one.md missing\n\n→ dotcrate install\n")
+		remove(t, installed, "two.md", "three.md", "four.md")
+		mustSay(t, "four files", mustDo(t, cfg, home, "status"), "! 1 component needs attention\n\n  ~ skills/a   claude   4 files missing\n\n→ dotcrate install\n")
+	})
+	t.Run("dropped", func(t *testing.T) {
+		cfg, home, source, _ := setup(t)
+		remove(t, source, "one.md")
+		mustSay(t, "status", mustDo(t, cfg, home, "status"), "! 1 component needs attention\n\n  ~ skills/a   claude, codex   out of date\n\n→ dotcrate install\n")
+	})
+	t.Run("dropped and edited", func(t *testing.T) {
+		cfg, home, source, installed := setup(t)
+		remove(t, source, "one.md")
+		write(t, filepath.Join(installed, "ref", "one.md"), "mine")
+		mustSay(t, "status", mustDo(t, cfg, home, "status"), `! 1 component needs attention
+
+  ! skills/a   claude   ref/one.md stays, you edited it
+  ~ skills/a   codex    out of date
+
+→ dotcrate install
+`)
+		mustSay(t, "the dry run", mustDo(t, cfg, home, "install", "--dry-run"), `1 component would change
+
+  ! skills/a   claude   ref/one.md stays, you edited it
+  ~ skills/a   codex
+
+→ dotcrate install
+`)
+		mustSay(t, "the install", mustDo(t, cfg, home, "install"), `✓ Installed, 1 component changed
+
+  ! skills/a   claude   ref/one.md left there, you edited it
+  ~ skills/a   codex
+`)
+	})
+	t.Run("edited before an uninstall", func(t *testing.T) {
+		cfg, home, _, installed := setup(t)
+		write(t, filepath.Join(installed, "ref", "one.md"), "mine")
+		mustSay(t, "the uninstall", mustDo(t, cfg, home, "uninstall"), `✓ Removed 1 component from claude and codex
+
+  ! skills/a   claude   ref/one.md left there, you edited it
+
+→ dotcrate install   puts everything back
+`)
+	})
+	t.Run("edited before an uninstall from one runtime", func(t *testing.T) {
+		cfg, home, _, installed := setup(t)
+		write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills: all\n")
+		mustDo(t, cfg, home, "install")
+		write(t, filepath.Join(installed, "ref", "one.md"), "mine")
+		mustHave(t, "the uninstall", mustDo(t, cfg, home, "uninstall"), "✓ Removed 1 component from claude\n\n  ! skills/a   claude   ref/one.md left there, you edited it\n")
+	})
+	// what of a component stays or is gone counts as files: the component
+	// itself stays managed, unless all of it is meant
+	names := []string{"one.md", "two.md", "three.md", "four.md"}
+	for _, c := range []struct {
+		name   string
+		change func(t *testing.T, source, claude, codex string)
+		want   string
+	}{
+		{"edited and gone", func(t *testing.T, source, claude, codex string) {
+			remove(t, source, "one.md")
+			write(t, filepath.Join(claude, "ref", "one.md"), "mine")
+			remove(t, codex, "one.md")
+		}, `Nothing to write, DotCrate would stop managing 2 files
+
+  ! skills/a   claude   ref/one.md stays, you edited it
+  ~ skills/a   codex    ref/one.md already gone
+`},
+		{"several", func(t *testing.T, source, claude, codex string) {
+			for _, name := range names {
+				write(t, filepath.Join(claude, "ref", name), "mine")
+			}
+			remove(t, source, names...)
+			remove(t, codex, names...)
+		}, `Nothing to write, DotCrate would stop managing 8 files
+
+  ! skills/a   claude   4 files stay, you edited them
+  ~ skills/a   codex    4 files already gone
+`},
+		{"edited, and the rest changes", func(t *testing.T, source, claude, codex string) {
+			remove(t, source, "one.md")
+			write(t, filepath.Join(source, "ref", "two.md"), "new")
+			for _, installed := range []string{claude, codex} {
+				write(t, filepath.Join(installed, "ref", "one.md"), "mine")
+			}
+		}, `1 component would change
+
+  ! skills/a   claude, codex   ref/one.md stays, you edited it
+`},
+		{"all of it gone", func(t *testing.T, source, claude, codex string) {
+			for _, dir := range []string{source, claude, codex} {
+				if err := os.RemoveAll(dir); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}, `Nothing to write, DotCrate would stop managing 1 component
+
+  - skills/a   claude, codex   already gone
+`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			cfg, home, source, installed := setup(t)
+			c.change(t, source, installed, filepath.Join(home, ".codex", "skills", "a"))
+			mustSay(t, "the dry run", mustDo(t, cfg, home, "install", "--dry-run"), c.want+"\n→ dotcrate install\n")
+			if c.name == "several" {
+				mustHave(t, "status", mustDo(t, cfg, home, "status"), "  ! skills/a   claude   4 files stay, you edited them\n")
+			}
+		})
 	}
 }

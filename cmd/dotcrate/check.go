@@ -71,6 +71,7 @@ func (f finder) item(v app.FindingView) item {
 		}
 		if v.Gate == check.GateVetted {
 			it.where, why = c.Origin, strings.TrimPrefix(why, textfmt.EscapeLine(c.Key())+" ")
+			why = strings.Replace(why, textfmt.EscapeLine(c.Path+string(filepath.Separator)), "", 1)
 		}
 	case v.Gate == check.GatePlan: // its path names a step of the check
 		it.what, it.files = "config", nil
@@ -111,11 +112,7 @@ func unapproved(pending []vet.Item) []item {
 	var out []item
 	for _, p := range pending {
 		typ, name := p.Component.Type.Dir(), installedName(p.Component)
-		it := item{kind: typ, name: name, what: component(typ, name), where: p.Source, mark: attention, why: dim(notApproved)}
-		if p.Err != nil {
-			it.mark, it.odd, it.why = stopped, true, plain("cannot be approved: "+p.Err.Error())
-		}
-		out = append(out, it)
+		out = append(out, item{kind: typ, name: name, what: component(typ, name), where: p.Source, mark: attention, why: dim(notApproved)})
 	}
 	return out
 }

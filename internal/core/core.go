@@ -45,9 +45,9 @@ const (
 // Link is then the linked directory on the way to it, when that is why.
 // Action is set only for STALE: what install does with the file or the
 // key, which is not always a removal, since an edited one stays.
-// Edited and Moved are set only for a DRIFTED file that install placed.
-// They say what is no longer as install wrote it: the installed file, and
-// what the plan renders there.
+// Edited and Moved are set only for a DRIFTED file or key that install
+// wrote. They say what is no longer as install wrote it: what is installed,
+// and what the plan has for it.
 type Verdict struct {
 	Code        string
 	Owner       string
@@ -349,9 +349,20 @@ func hashOf(data []byte) string {
 	return hex.EncodeToString(h[:])
 }
 
-func recordErr(r plan.Record, err error) error {
-	return fmt.Errorf("owner %s: record %q: %w", r.Owner, r.Line(), err)
+// RecordError is a failure on one record of the plan. An interface for people
+// can show Err alone, which names the path.
+type RecordError struct {
+	Record plan.Record
+	Err    error
 }
+
+func (e *RecordError) Error() string {
+	return fmt.Sprintf("owner %s: record %q: %v", e.Record.Owner, e.Record.Line(), e.Err)
+}
+
+func (e *RecordError) Unwrap() error { return e.Err }
+
+func recordErr(r plan.Record, err error) error { return &RecordError{r, err} }
 
 // Validate checks the whole plan before any mutation and fails closed.
 // Every error names the owner and the offending record. An include list

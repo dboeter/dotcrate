@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	_ "embed"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/dboeter/dotcrate/internal/adapters"
 	"github.com/dboeter/dotcrate/internal/components"
+	"github.com/dboeter/dotcrate/internal/configdir"
 	"github.com/dboeter/dotcrate/internal/manifest"
 	"github.com/dboeter/dotcrate/internal/plan"
 )
@@ -26,10 +28,10 @@ var configPaths = []string{"skills", "agents", "hooks", "upstream", "sources.yml
 func parseInit(args []string, _ bool) (invocation, error) {
 	f := newFlags("init")
 	dir, err := f.parse(args, "one directory")
-	return invocation{arg: dir, run: initCommand(f.verbose)}, err
+	return invocation{arg: dir, run: initCommand(dir, f.verbose)}, err
 }
 
-func initCommand(verbose bool) command {
+func initCommand(dir string, verbose bool) command {
 	return withRepoLock(func(cfg plan.Config, home string) (screen, error) {
 		at := tilde(home, cfg.RepoRoot)
 		if err := initRepo(cfg.RepoRoot, home); err != nil {
@@ -39,6 +41,7 @@ func initCommand(verbose bool) command {
 					s.add("  " + plain(err.Error()))
 				}
 				s.next = []hint{{"dotcrate status", "what it installs"}, {"dotcrate init <directory>", "start one elsewhere"}}
+				s.unlessFound(dir, cfg.RepoRoot, home)
 				return screen{}, failure{s, err}
 			}
 			return screen{}, err
@@ -60,6 +63,7 @@ func initCommand(verbose bool) command {
 			s.add("  " + mark(attention) + " " + plain("No runtime found on this computer, name yours in install.yml"))
 			s.next = s.next[1:]
 		}
+		s.unlessFound(dir, cfg.RepoRoot, home)
 		if verbose {
 			var files []text
 			for _, name := range slices.Sorted(maps.Keys(scaffold(home))) {
@@ -69,6 +73,27 @@ func initCommand(verbose bool) command {
 		}
 		return s, nil
 	})
+}
+
+// unlessFound changes the next steps when the other commands would not take
+// the config at repo here. dir is how the user named it.
+func (s *screen) unlessFound(dir, repo, home string) {
+	cwd, err := os.Getwd()
+	if err != nil {
+		return
+	}
+	userConfig, err := configdir.UserDir(home)
+	if err != nil {
+		return
+	}
+	switch found, _ := configdir.Resolve(os.Getenv, cwd, userConfig); {
+	case found == repo:
+	case os.Getenv(configdir.Env) != "": // it comes before the current directory
+		s.add("  " + mark(attention) + " " + plain("The other commands use "+tilde(home, os.Getenv(configdir.Env))+", as "+configdir.Env+" says"))
+		s.next = []hint{}
+	default:
+		s.next = slices.Insert(s.next, 0, hint{"cd " + word(filepath.ToSlash(cmp.Or(dir, repo)), "<directory>"), "the other commands then use it"})
+	}
 }
 
 // errConfigThere: init does not write into a config.

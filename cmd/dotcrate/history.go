@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -34,83 +35,117 @@ func historyCommand(source string, verbose bool) command {
 	}
 }
 
+// historyRun is one recorded run, with the source that it was about.
+type historyRun struct {
+	source string
+	app.HistoryEntry
+}
+
 func historyScreen(source string, views []app.HistoryView, now time.Time, verbose bool) screen {
-	type entry struct {
-		source string
-		app.HistoryEntry
+	if len(views) > 0 && views[0].Problem != "" {
+		s := screen{head: answer(attention, "The history cannot be read")}
+		s.add("  " + plain(views[0].Problem))
+		return s
 	}
-	var all []entry
+	var runs []historyRun
+	unreadable := 0 // the same in each view: it is about the whole file
 	for _, v := range views {
+		unreadable = v.Unreadable
 		for _, h := range v.Entries {
-			all = append(all, entry{v.Source, h})
+			runs = append(runs, historyRun{v.Source, h})
 		}
 	}
-	slices.SortStableFunc(all, func(a, b entry) int { return b.At.Compare(a.At) })
+	slices.SortStableFunc(runs, func(a, b historyRun) int { return b.At.Compare(a.At) })
 	about := "your sources"
 	if source != "" {
 		about = source
 	}
-	s := screen{head: answer("", plural(len(all), "change")+" to "+about)}
-	if len(all) == 0 {
-		s.head = answer(fine, "No changes recorded yet")
-	}
-	w := 0
-	for _, e := range all {
-		w = max(w, width(plain(e.source)))
-		for _, c := range e.Components {
-			w = max(w, width(changedComponent(c.ID, string(c.Change))))
-		}
-	}
-	const day = 12 // columns of "30 Dec 09:46"
-	indent := text(strings.Repeat(" ", 2+day+3))
-	var lines []text
-	for _, e := range all {
-		lines = append(lines, "  "+pad(plain(when(e.At, now)), day)+"   "+pad(plain(e.source), w+3)+pinMove(e.HistoryEntry, verbose))
-		note := text("")
-		if e.Note != "" {
-			note = dim(`"` + cut(e.Note, 50) + `"`)
-			if verbose {
-				note = dim(`"` + e.Note + `"`)
-			}
-		}
-		if len(e.Components) == 0 && note != "" {
-			lines = append(lines, indent+note)
-		}
-		for i, c := range e.Components {
-			l := changedComponent(c.ID, string(c.Change))
-			if i == 0 && note != "" {
-				l = pad(l, w+3) + note
-			}
-			lines = append(lines, indent+l)
-		}
-		if verbose && e.Error != "" {
-			for _, l := range strings.Split(strings.TrimSpace(e.Error), "\n") {
-				lines = append(lines, indent+plain(l))
-			}
-		}
-	}
-	s.add(lines...)
-	s.add(historyWarnings(views)...)
-	return s
-}
-
-func historyWarnings(views []app.HistoryView) []text {
-	var out []text
-	warn := func(words string) { out = append(out, "  "+mark(attention)+" "+plain(words)) }
-	if len(views) > 0 {
-		if p := views[0].Problem; p != "" {
-			warn("The history cannot be read: " + p)
-		}
-		if n := views[0].Unreadable; n > 0 {
-			warn(plural(n, "line") + " of the history cannot be read and " + agree(n, "is", "are") + " left out")
-		}
+	s := screen{head: historyAnswer(runs, about)}
+	s.add(historyLines(runs, now, verbose)...)
+	var warnings []text
+	warn := func(words string) { warnings = append(warnings, "  "+mark(attention)+" "+plain(words)) }
+	switch lines := plural(unreadable, "line") + " of the history cannot be read"; {
+	case unreadable == 0:
+	case len(runs) == 0:
+		s.head = answer(attention, lines+", and it has no others")
+	default:
+		warn(lines + " and " + agree(unreadable, "is", "are") + " left out")
 	}
 	for _, v := range views {
 		if v.Untracked {
 			warn(v.Source + " is not where its last change left it, something else moved it, such as a git pull")
 		}
 	}
-	return out
+	s.add(warnings...)
+	return s
+}
+
+func historyLines(runs []historyRun, now time.Time, verbose bool) []text {
+	w := 0
+	for _, r := range runs {
+		w = max(w, width(plain(r.source)))
+		for _, c := range r.Components {
+			w = max(w, width(changedComponent(c.ID, string(c.Change))))
+		}
+	}
+	const day = 12 // columns of "30 Dec 09:46"
+	indent := text(strings.Repeat(" ", 2+day+3))
+	var lines []text
+	for _, r := range runs {
+		lines = append(lines, "  "+pad(plain(when(r.At, now)), day)+"   "+pad(plain(r.source), w+3)+pinMove(r.HistoryEntry, verbose))
+		note := text("")
+		if r.Note != "" {
+			note = dim(`"` + cut(r.Note, 50) + `"`)
+			if verbose {
+				note = dim(`"` + r.Note + `"`)
+			}
+		}
+		if len(r.Components) == 0 && note != "" {
+			lines = append(lines, indent+note)
+		}
+		for i, c := range r.Components {
+			l := changedComponent(c.ID, string(c.Change))
+			if i == 0 && note != "" {
+				l = pad(l, w+3) + note
+			}
+			lines = append(lines, indent+l)
+		}
+		if verbose && r.Error != "" {
+			for _, l := range strings.Split(strings.TrimSpace(r.Error), "\n") {
+				lines = append(lines, indent+plain(l))
+			}
+		}
+	}
+	return lines
+}
+
+// historyAnswer counts the changes. A run that failed or was put off changed
+// nothing, so it counts apart.
+func historyAnswer(runs []historyRun, about string) text {
+	if len(runs) == 0 {
+		return answer(fine, "No changes recorded yet")
+	}
+	failed, putOff := 0, 0
+	for _, r := range runs {
+		switch {
+		case r.Kind == string(history.Postpone):
+			putOff++
+		case r.Outcome == string(history.Failed):
+			failed++
+		}
+	}
+	did := "No changes"
+	if n := len(runs) - failed - putOff; n > 0 {
+		did = plural(n, "change")
+	}
+	did += " to " + about
+	if failed > 0 {
+		did += ", " + plural(failed, "run") + " failed"
+	}
+	if putOff > 0 {
+		did += fmt.Sprintf(", %d put off", putOff)
+	}
+	return answer("", did)
 }
 
 // when is a time as people write it, on this computer's clock.

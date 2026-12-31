@@ -73,10 +73,16 @@ func addCommand(a addArgs, interactive bool) command {
 			source = a.url
 		}
 		if len(a.picks) == 0 && interactive {
+			had := s.Components()
 			if source != "" {
-				return screen{}, tui.RunAddSource(s, tui.Options{Approval: interactive}, source, a.name)
+				err = runAddSource(s, tui.Options{Approval: interactive}, source, a.name)
+			} else {
+				err = runAdd(s, tui.Options{Approval: interactive}, a.url, a.ref, a.name)
 			}
-			return screen{}, tui.RunAdd(s, tui.Options{Approval: interactive}, a.url, a.ref, a.name)
+			if err != nil {
+				return screen{}, err
+			}
+			return pickedScreen(cfg, home, had)
 		}
 		var b app.BrowseView
 		if source != "" {
@@ -88,9 +94,9 @@ func addCommand(a addArgs, interactive bool) command {
 			return screen{}, err
 		}
 		if len(a.picks) == 0 {
-			return candidatesScreen(b, a.verbose), nil
+			return candidatesScreen(b, a.ref, a.verbose), nil
 		}
-		paths, err := pickPaths(b, a.picks)
+		paths, err := pickPaths(b, a.ref, a.picks)
 		if err != nil {
 			return screen{}, err
 		}
@@ -110,29 +116,40 @@ func addCommand(a addArgs, interactive bool) command {
 		if err != nil {
 			return screen{}, err
 		}
-		return addedScreen(f, b, lines, rep, a.verbose)
+		return addedScreen(f, s.Components(), b, lines, rep, a.verbose)
 	}
 }
 
+// runAdd and runAddSource open the picker; a test replaces them.
+var runAdd, runAddSource = tui.RunAdd, tui.RunAddSource
+
 // addedScreen says what an add brought, and what of it stops an install:
 // the source is there then, and the user fixes that (an override, say)
-// rather than doing the add again.
-func addedScreen(f finder, b app.BrowseView, lines []app.AddLine, rep app.Report, verbose bool) (screen, error) {
+// rather than doing the add again. comps is what the config has now.
+func addedScreen(f finder, comps []app.ComponentView, b app.BrowseView, lines []app.AddLine, rep app.Report, verbose bool) (screen, error) {
 	s := screen{head: answer(fine, "Added "+plural(len(lines), "component")+" from "+repository(b.URL)) + "   " + dim(b.Ref+" @ "+short(b.Commit))}
 	var items []item
+	var brought []app.ComponentView
 	for _, l := range lines {
 		c := b.Candidates[slices.IndexFunc(b.Candidates, func(c app.CandidateView) bool { return c.Path == l.Path })]
 		it := item{kind: string(c.Type), name: l.Path, what: component(string(c.Type), c.Name), where: l.Source, mark: added}
+		root := "upstream/" + l.Source + "/" + string(c.Type) + "/" + c.Name
 		for _, ch := range rep.Changes {
-			if strings.HasPrefix(ch.Path, "upstream/"+l.Source+"/"+string(c.Type)+"/"+c.Name) {
+			if ch.Path == root+".md" || strings.HasPrefix(ch.Path, root+"/") {
 				it.files = append(it.files, mark(added)+" "+plain(ch.Path))
 			}
 		}
 		items = append(items, it)
+		if i := slices.IndexFunc(comps, func(v app.ComponentView) bool {
+			return v.Vendored && v.Type == c.Type && v.Origin == l.Source && v.Name == c.Name
+		}); i >= 0 {
+			brought = append(brought, comps[i])
+		}
 	}
 	s.list(items, verbose)
 	errs := f.errors(rep.Findings)
 	if len(errs) == 0 {
+		s.noteUnselected(brought)
 		return s, nil
 	}
 	s.add(table(merged(errs), verbose)...)
@@ -140,9 +157,56 @@ func addedScreen(f finder, b app.BrowseView, lines []app.AddLine, rep app.Report
 	return s, errReported
 }
 
+// pickedScreen says what the user picked in the terminal interface, once
+// that has closed. had is what the config had before.
+func pickedScreen(cfg plan.Config, home string, had []app.ComponentView) (screen, error) {
+	s, err := app.Load(cfg.RepoRoot, home)
+	if err != nil {
+		return screen{}, err
+	}
+	var items []item
+	var brought []app.ComponentView
+	for _, c := range s.Components() {
+		if !c.Vendored || slices.ContainsFunc(had, func(h app.ComponentView) bool { return h.ID == c.ID }) {
+			continue
+		}
+		brought = append(brought, c)
+		items = append(items, item{kind: string(c.Type), name: c.ID, what: component(string(c.Type), c.Name), where: c.Origin, mark: added})
+	}
+	if len(items) == 0 {
+		return screen{head: answer("", "Nothing added")}, nil
+	}
+	out := screen{head: answer(fine, "Added "+plural(len(items), "component"))}
+	out.list(items, false)
+	out.noteUnselected(brought)
+	return out, nil
+}
+
+// noteUnselected says which of the components that an add brought no runtime
+// selects. A review and an install pass over those, so when that is all of
+// them, neither is the next step.
+func (s *screen) noteUnselected(brought []app.ComponentView) {
+	var names []string
+	for _, c := range brought {
+		if !c.Selected {
+			names = append(names, string(c.Type)+"/"+c.Installed)
+		}
+	}
+	n := len(names)
+	which := some(names, "component")
+	switch n {
+	case 0:
+		return
+	case len(brought):
+		which = agree(n, "it", "them")
+		s.next = []hint{}
+	}
+	s.add("  " + mark(attention) + " " + plain("No runtime selects "+which+" yet, name "+agree(n, "it", "them")+" in install.yml"))
+}
+
 // pickPaths maps each pick, a candidate path or a candidate name that
 // only one candidate has, to its path.
-func pickPaths(b app.BrowseView, picks []string) ([]string, error) {
+func pickPaths(b app.BrowseView, ref string, picks []string) ([]string, error) {
 	var out, missing []string
 	for _, p := range picks {
 		var match []string
@@ -167,17 +231,18 @@ func pickPaths(b app.BrowseView, picks []string) ([]string, error) {
 				out = append(out, match[0])
 			}
 		default:
-			return nil, misuse(strconv.Quote(p)+" can be "+joined(match, "or")+", pick one by its path", hint{"dotcrate add " + addressOf(b) + " --pick " + word(match[0], "<path>"), ""})
+			return nil, misuse(strconv.Quote(p)+" can be "+joined(match, "or")+", pick one by its path", hint{"dotcrate add " + addressOf(b, ref) + " --pick " + word(match[0], "<path>"), ""})
 		}
 	}
 	if len(missing) > 0 {
-		return nil, misuse(repository(b.URL)+" has no "+joined(missing, "or"), hint{"dotcrate add " + addressOf(b), "lists what it has"})
+		return nil, misuse(repository(b.URL)+" has no "+joined(missing, "or"), hint{"dotcrate add " + addressOf(b, ref), "lists what it has"})
 	}
 	return out, nil
 }
 
-// candidatesScreen is what dotcrate add shows when nothing is picked.
-func candidatesScreen(b app.BrowseView, verbose bool) screen {
+// candidatesScreen is what dotcrate add shows when nothing is picked. ref is
+// the one that the user asked for.
+func candidatesScreen(b app.BrowseView, ref string, verbose bool) screen {
 	all, pin := plural(len(b.Candidates), "component"), "   "+dim(b.Ref+" @ "+short(b.Commit))
 	s := screen{head: bold(all+" in "+repository(b.URL)) + pin}
 	if len(b.Candidates) == 0 {
@@ -221,20 +286,24 @@ func candidatesScreen(b app.BrowseView, verbose bool) screen {
 		s.add(dim(fmt.Sprintf("  %d more that you have already, -v lists %s", had, agree(had, "it", "them"))))
 	}
 	if example != "" {
-		s.next = append(s.next, hint{"dotcrate add " + addressOf(b) + " --pick " + word(example, "<name>"), ""})
+		s.next = append(s.next, hint{"dotcrate add " + addressOf(b, ref) + " --pick " + word(example, "<name>"), ""})
 	}
 	if b.Source != "" { // it is browsed at its pin
-		s.next = append(s.next, hint{"dotcrate update " + addressOf(b), whatIsNew})
+		s.next = append(s.next, hint{"dotcrate update " + addressOf(b, ref), whatIsNew})
 	}
 	return s
 }
 
 const whatIsNew = "gets what is new there"
 
-// addressOf is what dotcrate add takes to browse b again.
-func addressOf(b app.BrowseView) string {
-	if b.Source != "" {
+// addressOf is what dotcrate add takes to browse b again. ref is the one that
+// the user asked for: without it the command takes the default branch.
+func addressOf(b app.BrowseView, ref string) string {
+	switch {
+	case b.Source != "": // browsed at its pin
 		return word(b.Source, "<source>")
+	case ref != "":
+		return word(b.URL, "<git-url>") + " --ref " + word(ref, "<ref>")
 	}
 	return word(b.URL, "<git-url>")
 }
