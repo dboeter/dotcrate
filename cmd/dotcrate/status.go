@@ -40,15 +40,15 @@ func statusCommand(strict, verbose bool) command {
 			return screen{}, err
 		}
 		items := attentionItems(f, s)
-		if len(items) == 0 {
-			return cleanScreen(home, s, verbose), nil
-		}
 		if len(s.Records()) <= 1 && onlyOwn(items) {
-			var out screen
-			if out.head, out.next = nothingYet(fetchesFirst(s)); strict {
+			out := f.nothingYet(fetchesFirst(s))
+			if strict && len(items) > 0 {
 				return out, errReported
 			}
 			return out, nil
+		}
+		if len(items) == 0 {
+			return cleanScreen(home, s, verbose), nil
 		}
 		what, n := tally(items)
 		out := screen{head: answer(attention, what+" "+agree(n, "needs", "need")+" attention")}
@@ -64,26 +64,55 @@ func statusCommand(strict, verbose bool) command {
 // install, the borrowed components that wait for a review, and what is
 // installed and differs from the plan. An error in a component no runtime
 // selects blocks nothing, so it is left to dotcrate check, as install
-// leaves it.
+// leaves it. Of a source that is not fetched yet it names only the source.
 func attentionItems(f finder, s *app.Session) []item {
-	out := f.errors(s.Findings())
+	fetches, all, unknown := notFetched(s), f.once(s.Findings()), ""
+	if len(fetches) > 0 {
+		unknown = f.unknown()
+	}
+	found := slices.DeleteFunc(slices.Clone(all), func(v app.FindingView) bool {
+		theirs := inSources(fetches, s.ConfigDir(), v.Path) || unknown != "" && strings.HasSuffix(v.Message, unknown)
+		return theirs && v.Level == check.LevelError && !v.Unselected
+	})
+	out := f.errors(found)
 	waits := map[string]bool{}
-	for _, v := range f.once(s.Findings()) {
+	for _, v := range found {
 		if c, ok := f.component(v); ok && v.Level == check.LevelError && !v.Unselected {
 			waits[c.Type.Dir()+"/"+c.Key()] = true
 		}
 	}
+	var unapproved []item
 	for _, c := range s.Components() {
 		if c.Selected && c.Approval == app.ApprovalNeedsReview {
 			waits[c.ID] = true
-			out = append(out, item{kind: string(c.Type), name: c.Installed, what: component(string(c.Type), c.Installed), where: c.Source, mark: attention, why: dim(notApproved)})
+			unapproved = append(unapproved, item{kind: string(c.Type), name: c.Installed, what: component(string(c.Type), c.Installed), where: c.Source, mark: attention, why: dim(notApproved)})
 		}
 	}
-	rest, own := drift(f.home, s.Status(), waits)
-	if len(out)+len(rest) == 0 {
+	verdicts := slices.DeleteFunc(s.Status(), func(v app.VerdictView) bool {
+		it := verdictAt(f.home, v)
+		return v.Code != core.StatusInvalid && v.Action != core.ActionRefuse && unsettled(fetches, v.Origin, it, verdictFile(f.home, v, it).fate)
+	})
+	known := slices.DeleteFunc(slices.Clone(unapproved), func(it item) bool { return slices.Contains(fetches, it.where) })
+	if len(verdicts) < len(s.Status()) || len(found) < len(all) || len(known) < len(unapproved) {
+		out = append(out, changedSources(fetches, found)...)
+	}
+	rest, own := drift(f.home, verdicts, waits)
+	out = slices.Concat(out, known, rest)
+	if len(out) == 0 {
 		return own
 	}
-	return append(out, rest...)
+	return out
+}
+
+// changedSources is a line for each of sources that found has no error about.
+func changedSources(sources []string, found []app.FindingView) []item {
+	var out []item
+	for _, name := range sources {
+		if !slices.ContainsFunc(found, func(v app.FindingView) bool { return v.Gate == check.GateLock && v.Path == name }) {
+			out = append(out, item{kind: kindSource, name: name, what: plain(name), mark: attention, why: dim("changed since the last fetch")})
+		}
+	}
+	return out
 }
 
 // drift lists what is installed and differs from the plan, and apart
@@ -104,7 +133,6 @@ func drift(home string, verdicts []app.VerdictView, waits map[string]bool) (out,
 		file := verdictFile(home, v, it)
 		if v.Key != "" {
 			if key, any := (fates{file}).row(home, it, driftWords); any {
-				key.registers, key.removed = registersHooks(home, v.Destination, v.Key), v.Removed
 				settings = append(settings, key)
 			}
 			continue
@@ -149,6 +177,7 @@ func verdictAt(home string, v app.VerdictView) item {
 	}
 	if v.Key != "" {
 		it.kind, it.name, it.detail = kindSetting, v.Destination+"#"+v.Key, plain(keyName(v.Key))
+		it.registers, it.removed = registersHooks(home, v.Destination, v.Key) && (v.Owner == "" || v.Rendered), v.Removed
 	}
 	if v.Owner == "shared" {
 		it = ownFile(it)
@@ -206,13 +235,8 @@ func cleanScreen(home string, s *app.Session, verbose bool) screen {
 		byRuntime[r.Owner] = append(byRuntime[r.Owner], it)
 		all = append(all, it)
 	}
-	var out screen
-	if len(all) == 0 {
-		out.head, out.next = nothingYet(fetchesFirst(s))
-		return out
-	}
 	what, _ := tally(componentsFirst(all))
-	out.head = answer(fine, what+" installed, nothing to do")
+	out := screen{head: answer(fine, what+" installed, nothing to do")}
 	if len(fetchesFirst(s)) > 0 { // that is next, and can bring more
 		out.head = answer(fine, what+" installed")
 	}

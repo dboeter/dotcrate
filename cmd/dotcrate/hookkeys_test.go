@@ -27,6 +27,10 @@ func TestAHookKeyIsNamedWhenNoHookExplainsIt(t *testing.T) {
 	selects := func(t *testing.T, c config, which string) {
 		write(t, filepath.Join(c.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    hooks: "+which+"\n")
 	}
+	ownSettings := func(t *testing.T, c config, doc string) {
+		write(t, filepath.Join(c.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    hooks: all\n    settings: claude.json\n")
+		write(t, filepath.Join(c.RepoRoot, "claude.json"), doc)
+	}
 	edit := func(t *testing.T, c config, name string) {
 		for _, f := range []string{"HOOK.md", "g.sh"} {
 			write(t, filepath.Join(c.installed, "hooks", name, f), "# mine\n")
@@ -154,6 +158,30 @@ func TestAHookKeyIsNamedWhenNoHookExplainsIt(t *testing.T) {
 `,
 			},
 		},
+		"the settings file of the config registers one too": {
+			func(t *testing.T, c config) {
+				ownSettings(t, c, `{"model": "opus", "hooks": {"SessionStart": [{"command": "one"}]}}`)
+				mustDo(t, c.Config, c.home, "install")
+				ownSettings(t, c, `{"model": "opus", "hooks": {"SessionStart": [{"command": "two"}]}}`)
+				hook(t, c, "h", "Stop")
+			},
+			map[string]string{
+				"status":            "! 1 component and 1 setting need attention\n\n  + hooks/h         claude   missing\n  ~ settings.json   claude   hooks.SessionStart, out of date\n\n→ dotcrate install\n",
+				"install --dry-run": "1 component and 1 setting would change\n\n  + hooks/h         claude\n  ~ settings.json   claude   hooks.SessionStart\n\n→ dotcrate install\n",
+				"uninstall":         "✓ Removed 1 component and 2 settings from claude\n→ dotcrate install   puts everything back\n",
+			},
+		},
+		"the settings file does not register it any more": {
+			func(t *testing.T, c config) {
+				ownSettings(t, c, `{"model": "opus", "hooks": {"SessionStart": [{"command": "one"}]}}`)
+				mustDo(t, c.Config, c.home, "install")
+				ownSettings(t, c, `{"model": "opus"}`)
+				hook(t, c, "h", "Stop")
+			},
+			map[string]string{
+				"install --dry-run": "1 component and 1 setting would change\n\n  + hooks/h         claude\n  - settings.json   claude   hooks.SessionStart\n\n→ dotcrate install\n",
+			},
+		},
 	} {
 		for args, want := range c.want {
 			t.Run(name+"/"+args, func(t *testing.T) {
@@ -195,6 +223,7 @@ func TestAHookKeyFollowsFromAHook(t *testing.T) {
 		{fateOld, fateOld, true}, {fateEdited, fateDropped, true},
 		{fateDropped, fateOld, true}, {fateDropped, fateDropped, true}, {fateDropped, fateGone, true},
 		{fateEqual, fateEqual, true}, {fateGone, fateGone, true},
+		{fateMissing, fateDropped, false}, // a new hook takes no key away
 		{fateEqual, fateMissing, false}, {fateKept, fateOld, false}, {fateOther, fateDropped, false}, {fateGone, fateDropped, false}, {fateFine, fateOld, false},
 	} {
 		key := item{kind: kindSetting, where: "claude", registers: true, fate: c.key}

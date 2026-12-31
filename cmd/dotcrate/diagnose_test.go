@@ -3,7 +3,6 @@ package main
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/dboeter/dotcrate/internal/plan"
@@ -45,7 +44,23 @@ func TestStatusRuntimesFailsWithoutAPlan(t *testing.T) {
 	home := t.TempDir()
 	repo := filepath.Join(home, "repo")
 	write(t, filepath.Join(repo, "install.yml"), "runtimes:\n  codex:\n    skills: [nope]\n")
-	if out, err := do(plan.Config{RepoRoot: repo}, home, "status", "--runtimes"); err == nil || !strings.Contains(out, "nope") {
-		t.Fatalf("err = %v, want the plan error\n%s", err, out)
+	out, err := do(plan.Config{RepoRoot: repo}, home, "status", "--runtimes")
+	if err == nil {
+		t.Error("it succeeded")
 	}
+	mustSay(t, "status --runtimes", out, "✗ Nothing checked, 1 error to fix first\n\n  ✗ install.yml   codex   skills: include list names unknown skill \"nope\"\n")
+}
+
+// Before its sources are there, a config can seem to select nothing.
+func TestStatusRuntimesBeforeTheFirstFetch(t *testing.T) {
+	cfg, home := vendoredRepo(t)
+	for _, dir := range []string{"skills", "upstream"} {
+		if err := os.Rename(filepath.Join(cfg.RepoRoot, dir), filepath.Join(home, dir)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mustSay(t, "with all", mustDo(t, cfg, home, "status", "--runtimes"), "Install would fetch src-a first, only then it is clear what changes\n→ dotcrate install\n")
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills: [gamma]\n")
+	mustSay(t, "with a name", outputOf(cfg, home, "status", "--runtimes"),
+		"✗ Nothing checked, src-a must be fetched first\n→ dotcrate install   fetches src-a first\n")
 }

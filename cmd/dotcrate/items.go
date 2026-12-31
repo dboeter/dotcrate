@@ -48,7 +48,7 @@ type item struct {
 	own bool
 	// linked: a link for a directory, of which dotcrate import knows more.
 	linked bool
-	// registers: it is a key that registers hooks, for all of one event.
+	// registers: it is a key that registers hook components, for all of one event.
 	registers bool
 	// fate is that of a key, or of the HOOK.md that says what a hook registers.
 	fate fate
@@ -62,10 +62,11 @@ type item struct {
 
 // followsOneOf reports whether it is a key that registers hooks and that
 // changes because one of items does. What somebody did to the key itself does
-// not follow from a hook.
+// not follow from a hook, and no key goes because a hook is new.
 func (it item) followsOneOf(items []item) bool {
 	return it.registers && !it.odd && !it.removed && slices.ContainsFunc(items, func(h item) bool {
-		return h.kind == kindHook && h.where == it.where && (h.fate.writes() || !it.fate.writes() && h.fate == it.fate)
+		explains := h.fate.writes() && (h.fate != fateMissing || it.fate != fateDropped) || !it.fate.writes() && h.fate == it.fate
+		return h.kind == kindHook && h.where == it.where && explains
 	})
 }
 

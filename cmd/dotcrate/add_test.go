@@ -474,6 +474,14 @@ func TestAnAmbiguousPickKeepsTheOthers(t *testing.T) {
 		t.Fatal("a name that two components have was accepted")
 	}
 	mustSay(t, "the refusal", seen(explain("", err)), "✗ \"dup\" can be x/dup or y/dup, pick one by its path\n→ dotcrate add https://example.com/acme/skills --pick skills/tdd,x/dup\n")
+
+	// an add takes none that is broken or there already
+	for _, c := range []app.CandidateView{{Vendored: "acme"}, {Problem: "no front matter"}} {
+		b.Candidates[0].Vendored, b.Candidates[0].Problem = c.Vendored, c.Problem
+		if _, err := pickPaths(b, addArgs{picks: []string{"dup"}}); err == nil || !strings.HasSuffix(seen(explain("", err)), " --pick y/dup\n") {
+			t.Errorf("with %+v, the refusal says\n%s", c, seen(explain("", err)))
+		}
+	}
 }
 
 // Two components of one type can share a name. The list then shows the path of
@@ -492,6 +500,12 @@ func TestTwoOfOneNameAreToldApart(t *testing.T) {
 
 → dotcrate add https://example.com/acme/skills --pick x/dup
 `)
+	// the other one would clash with the one that is there
+	b.Candidates[0].Vendored = "acme"
+	if out := seen(candidatesScreen(b, addArgs{})); !strings.HasSuffix(out, " --pick skills/lone\n") {
+		t.Errorf("with one of the two there already, the list says\n%s", out)
+	}
+	b.Candidates[0].Vendored = ""
 	mustHave(t, "the list -v", seen(candidatesScreen(b, addArgs{verbose: true})), "\n    skills/dup    one\n      x/dup\n    skills/dup    two\n      y/dup\n")
 }
 
@@ -551,10 +565,10 @@ func TestASourceThatIsOutOfSyncIsNamed(t *testing.T) {
 	mustSay(t, "status with nothing installed", mustDo(t, cfg, home, "status"), "Install would fetch acme first, only then it is clear what changes\n→ dotcrate install\n")
 
 	selects("[one, two]")
-	const unknown = "\n\n  ✗ install.yml   claude   skills: include list names unknown skill \"two\"\n\n→ dotcrate install   fetches acme first\n"
-	mustSay(t, "status of a name that is not there", outputOf(cfg, home, "status"), "! 1 error needs attention"+unknown)
-	mustSay(t, "check of it", outputOf(cfg, home, "check"), "✗ 1 error"+unknown)
-	mustSay(t, "uninstall with it", outputOf(cfg, home, "uninstall"), "✗ Nothing removed, 1 error to fix first"+unknown)
-	mustSay(t, "review of it", outputOf(cfg, home, "review"), "✗ Nothing to review yet, acme is not fetched\n→ dotcrate install   fetches it\n")
+	const next = "→ dotcrate install   fetches acme first\n"
+	mustSay(t, "status of a name that is not there", outputOf(cfg, home, "status"), "! 1 source needs attention\n\n  ! acme   changed since the last fetch\n\n"+next)
+	mustSay(t, "check of it", outputOf(cfg, home, "check"), "✗ 1 error\n\n  ✗ install.yml   claude   skills: include list names unknown skill \"two\"\n\n"+next)
+	mustSay(t, "uninstall with it", outputOf(cfg, home, "uninstall"), "✗ Nothing removed, acme must be fetched first\n"+next)
+	mustSay(t, "review of it", outputOf(cfg, home, "review"), "✗ Nothing to review yet\n"+next)
 	mustSay(t, "install", outputOf(cfg, home, "install"), "✗ Nothing installed, skills/two is not approved\n\n  Fetched acme first, as dotcrate.lock has it\n\n→ dotcrate review\n")
 }

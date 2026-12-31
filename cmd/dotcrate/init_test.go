@@ -67,7 +67,7 @@ func TestInitThenUpInstallsNothing(t *testing.T) {
 		}
 	}
 	cfg := plan.Config{RepoRoot: repo}
-	const nothing = `Nothing to install yet, no runtime selects a component
+	const nothing = `Nothing to install yet, your config has no components
 
 → dotcrate import          copy in what your runtimes already have
 → dotcrate add <git-url>   borrow from a repository
@@ -96,6 +96,26 @@ func TestInitThenUpInstallsNothing(t *testing.T) {
 	mustSay(t, "status", mustDo(t, cfg, home, "status", "--strict"), nothing)
 	mustSay(t, "check", mustDo(t, cfg, home, "check"), "✓ No problems found\n")
 	mustSay(t, "uninstall", mustDo(t, cfg, home, "uninstall"), "✓ Nothing to remove, DotCrate has nothing installed\n")
+	mustSay(t, "import", mustDo(t, cfg, home, "import"), "✓ Nothing to import\n→ dotcrate add <git-url>   borrow from a repository\n")
+}
+
+// With a component in the config, another one does not help.
+func TestAConfigThatSelectsNothingSaysSo(t *testing.T) {
+	home := t.TempDir()
+	cfg := plan.Config{RepoRoot: filepath.Join(home, "cfg")}
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude: {}\n")
+	write(t, filepath.Join(cfg.RepoRoot, "skills", "one", "SKILL.md"), skillText("one"))
+	all := [][]string{{"status"}, {"status", "--runtimes"}, {"install", "--dry-run"}, {"install"}, {"install"}, {"status"}}
+	for _, args := range all {
+		mustSay(t, strings.Join(args, " "), mustDo(t, cfg, home, args...), "Nothing to install yet\n\n  ! No runtime selects skills/one yet, name it in install.yml\n")
+	}
+	for _, name := range []string{"two", "three", "four"} {
+		write(t, filepath.Join(cfg.RepoRoot, "skills", name, "SKILL.md"), skillText(name))
+	}
+	for _, args := range all {
+		mustSay(t, strings.Join(args, " "), mustDo(t, cfg, home, args...), "Nothing to install yet\n\n  ! No runtime selects 4 components yet, name them in install.yml\n")
+	}
+	mustSay(t, "import", mustDo(t, cfg, home, "import"), "✓ Nothing to import\n")
 }
 
 // matrix: block

@@ -49,7 +49,8 @@ const (
 // Edited and Moved are set only for a DRIFTED file or key that install
 // wrote. They say what is no longer as install wrote it: what is installed,
 // and what the plan has for it. Removed is set only for a MISSING key that
-// install wrote: somebody took it out.
+// install wrote: somebody took it out. Rendered is set only for a planned key
+// that no file of the config holds, as one that registers hook components.
 type Verdict struct {
 	Code        string
 	Owner       string
@@ -61,6 +62,7 @@ type Verdict struct {
 	Edited      bool
 	Moved       bool
 	Removed     bool
+	Rendered    bool
 }
 
 // Discrepancies returns the verdicts that are not OK: what status

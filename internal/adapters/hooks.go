@@ -54,6 +54,19 @@ type hookComponent struct {
 
 func (h hookComponent) library() bool { return len(h.blocks) == 0 }
 
+// HookError is what is wrong in the HOOK.md of a hook component.
+type HookError struct {
+	Name, File string
+	Err        error
+}
+
+func (e *HookError) Error() string { return "hook " + e.Name + ": " + e.Err.Error() }
+func (e *HookError) Unwrap() error { return e.Err }
+
+func hookError(c components.Component, format string, args ...any) error {
+	return &HookError{c.Name, filepath.Join(c.Path, "HOOK.md"), fmt.Errorf(format, args...)}
+}
+
 // parseHook reads a hook component's HOOK.md frontmatter. It holds
 // description, requires, and one block per runtime dotcrate names; any other
 // key fails, so a typo cannot turn a guard into a file nobody calls.
@@ -62,11 +75,11 @@ func parseHook(c components.Component) (hookComponent, error) {
 	file := filepath.Join(c.Path, "HOOK.md")
 	data, err := os.ReadFile(file)
 	if err != nil {
-		return h, fmt.Errorf("hook %s: %w", c.Name, err)
+		return h, hookError(c, "%w", err)
 	}
 	fm, err := components.ParseFrontmatter(data)
 	if err != nil {
-		return h, fmt.Errorf("hook %s: %s: %w", c.Name, file, err)
+		return h, hookError(c, "%s: frontmatter: %w", file, err)
 	}
 	for _, k := range slices.Sorted(maps.Keys(fm)) {
 		v := fm[k]
@@ -75,22 +88,22 @@ func parseHook(c components.Component) (hookComponent, error) {
 		case k == "requires":
 			list, ok := v.([]any)
 			if !ok {
-				return h, fmt.Errorf("hook %s: requires must be a list of component names", c.Name)
+				return h, hookError(c, "requires must be a list of component names")
 			}
 			for _, e := range list {
 				s, ok := e.(string)
 				if !ok {
-					return h, fmt.Errorf("hook %s: requires must be a list of component names", c.Name)
+					return h, hookError(c, "requires must be a list of component names")
 				}
 				h.requires = append(h.requires, s)
 			}
 		case k == "name":
-			return h, fmt.Errorf("hook %s: HOOK.md has a name key; the directory is the name, remove it", c.Name)
+			return h, hookError(c, "HOOK.md has a name key; the directory is the name, remove it")
 		case runtimeNamed(k):
 			h.blocks[k] = v
 		default:
-			return h, fmt.Errorf("hook %s: HOOK.md has unknown key %q (want description, requires, or a runtime name: %s)",
-				c.Name, k, strings.Join(runtimeNames(), ", "))
+			return h, hookError(c, "HOOK.md has unknown key %q (want description, requires, or a runtime name: %s)",
+				k, strings.Join(runtimeNames(), ", "))
 		}
 	}
 	return h, nil
@@ -170,7 +183,7 @@ func hookFragment(cfg plan.Config, f hookFormat, hooksDir string) ([]byte, error
 			groups[name] = into
 		}
 		if err := addBlock(f, h, byName, block, dir, into); err != nil {
-			return nil, fmt.Errorf("hook %s: %s block: %w", name, f.runtime, err)
+			return nil, hookError(h.c, "%s block: %w", f.runtime, err)
 		}
 	}
 	if f.grouped {

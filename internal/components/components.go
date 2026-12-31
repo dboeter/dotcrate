@@ -179,6 +179,13 @@ type OverrideError struct{ Err error }
 func (e OverrideError) Error() string { return e.Err.Error() }
 func (e OverrideError) Unwrap() error { return e.Err }
 
+// UnknownError: install.yml names a component that the config does not have. So
+// is one of a source that is not fetched yet.
+type UnknownError struct{ Err error }
+
+func (e UnknownError) Error() string { return e.Err.Error() }
+func (e UnknownError) Unwrap() error { return e.Err }
+
 // Resolve sets each component's installed name: the declared override
 // for its origin/name key, or its own name. Every override key must
 // match at least one discovered component; a stale or misspelled key
@@ -195,7 +202,7 @@ func Resolve(list []Component, overrides map[string]string) ([]Component, error)
 	for _, key := range slices.Sorted(maps.Keys(overrides)) {
 		idx, ok := byKey[key]
 		if !ok {
-			return nil, OverrideError{fmt.Errorf("override key %q matches no discovered component (want origin/name)", key)}
+			return nil, OverrideError{UnknownError{fmt.Errorf("override key %q matches no discovered component (want origin/name)", key)}}
 		}
 		if err := CheckInstalledName(overrides[key]); err != nil {
 			return nil, OverrideError{fmt.Errorf("override %s: %w", textfmt.EscapeLine(key), err)}
@@ -234,7 +241,7 @@ func Select(resolved []Component, t Type, l manifest.IncludeList) ([]Component, 
 				return nil, fmt.Errorf("%s: exclude repeats %q", key, name)
 			}
 			if !slices.ContainsFunc(ofType, func(c Component) bool { return c.Installed == name }) {
-				return nil, fmt.Errorf("%s: exclude names unknown %s %q", key, t, name)
+				return nil, UnknownError{fmt.Errorf("%s: exclude names unknown %s %q", key, t, name)}
 			}
 			excluded[name] = true
 		}
@@ -256,7 +263,7 @@ func Select(resolved []Component, t Type, l manifest.IncludeList) ([]Component, 
 				return nil, fmt.Errorf("%s: include list names unknown %s %q; a preset stands alone, not inside a list", key, t, name)
 			}
 			if !found {
-				return nil, fmt.Errorf("%s: include list names unknown %s %q", key, t, name)
+				return nil, UnknownError{fmt.Errorf("%s: include list names unknown %s %q", key, t, name)}
 			}
 		}
 	}

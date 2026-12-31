@@ -348,6 +348,9 @@ func TestReviewEndsWithWhatIsLeft(t *testing.T) {
 	if s.next != nil {
 		t.Errorf("next = %v, want what the config needs", s.next)
 	}
+	mustSay(t, "one of two that no runtime selects", seen(reviewEnd{shown: 2, refused: unselected}.unfinished()), "! No runtime selects skills/x, so that stops no install\n")
+	mustSay(t, "one that no runtime selects, and another approved", seen(reviewEnd{shown: 2, approved: 1, refused: unselected, interactive: true}.unfinished()),
+		"! Approved 1 component, skills/x cannot be approved\n\n  No runtime selects it, so that stops no install\n")
 }
 
 // The name of a source and a component can stand for a skill and an agent

@@ -149,6 +149,32 @@ func TestInstallThatStopsHalfwaySaysWhatItDid(t *testing.T) {
 	mustSay(t, "a second install", out, "✗ Nothing installed, mkdir ~/.config/opencode/skills/tidy: permission denied\n")
 }
 
+// The files of a hook do nothing until the settings file names it.
+func TestInstallThatCannotRegisterAHookSaysSo(t *testing.T) {
+	cfg, home := minimalRepo(t)
+	hook := func(name, event, about string) {
+		write(t, filepath.Join(cfg.RepoRoot, "hooks", name, "HOOK.md"), strings.NewReplacer("Stop:", event+":", "description: d", "description: "+about).Replace(claudeStop))
+		write(t, filepath.Join(cfg.RepoRoot, "hooks", name, "g.sh"), "exit 0\n")
+	}
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    hooks: all\n")
+	hook("g", "Stop", "one")
+	mustDo(t, cfg, home, "install")
+	hook("g", "Stop", "two")
+	hook("h", "SessionEnd", "one")
+	noWrite(t, filepath.Join(home, ".claude"))
+	mustSay(t, "install", outputOf(cfg, home, "install"), `✗ Install stopped halfway, 2 components changed
+
+  ✗ write ~/.claude/settings.json: permission denied
+
+  ~ hooks/g   claude
+  + hooks/h   claude
+
+  ! A hook does nothing until it is in ~/.claude/settings.json
+
+→ dotcrate install   does the rest, once that is solved
+`)
+}
+
 // An install that another one keeps waiting wrote nothing.
 func TestInstallThatCannotStartWroteNothing(t *testing.T) {
 	cfg, home := minimalRepo(t)

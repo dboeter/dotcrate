@@ -80,7 +80,11 @@ func importCommand(a importArgs) command {
 			if err != nil {
 				return screen{}, err
 			}
-			return w.listing(l), nil
+			out := w.listing(l)
+			if len(s.Components()) == 0 && len(out.blocks) == 0 {
+				out.otherwise = []hint{borrowHint}
+			}
+			return out, nil
 		}
 		if a.apply != "" {
 			rep, err := s.Import(ctx, app.ComponentType(a.typ), a.name, a.from, a.apply)

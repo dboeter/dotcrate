@@ -100,6 +100,8 @@ type owned struct {
 	value any
 	canon []byte
 	owner string
+	// rendered: a renderer builds the fragment, so no file of the config has it
+	rendered bool
 }
 
 // mergeTarget is a merge destination as read: doc is empty and existed
@@ -208,6 +210,9 @@ func fragmentPaths(cfg plan.Config, r plan.Record) ([]owned, error) {
 	}
 	if len(out) == 0 {
 		return nil, fmt.Errorf("fragment %s owns no keys", r.Source)
+	}
+	for i := range out {
+		out[i].rendered = r.Renderer != ""
 	}
 	slices.SortFunc(out, func(a, b owned) int { return strings.Compare(a.ptr, b.ptr) })
 	return out, nil
@@ -706,7 +711,7 @@ func mergeVerdicts(cfg plan.Config, st state, dest string, recs []plan.Record) (
 	wanted := map[string]bool{}
 	for _, w := range want {
 		wanted[w.ptr] = true
-		v := Verdict{Code: StatusOK, Owner: w.owner, Destination: dest, Key: w.ptr}
+		v := Verdict{Code: StatusOK, Owner: w.owner, Destination: dest, Key: w.ptr, Rendered: w.rendered}
 		switch c, ok := getPath(t.doc, w.segs); {
 		case !ok:
 			v.Code = StatusMissing

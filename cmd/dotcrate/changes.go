@@ -19,6 +19,9 @@ import (
 type forecast struct {
 	files []core.Change
 	keys  map[string][]core.KeyChange
+	// own are the keys that the settings files of the config hold, with the
+	// path of the file that they go to. No hook component registers those.
+	own map[string]bool
 }
 
 func foresee(cfg plan.Config, home string, records []plan.Record) (forecast, error) {
@@ -34,6 +37,7 @@ func foresee(cfg plan.Config, home string, records []plan.Record) (forecast, err
 	// since install writes nothing for it. What status cannot read, the
 	// forecast refuses.
 	verdicts, _ := core.Status(cfg, home, records)
+	f.own = ownKeys(verdicts)
 	for _, v := range verdicts {
 		if v.Code == core.StatusStale && v.Action == core.ActionNone && v.Key != "" {
 			f.keys[v.Destination] = append(f.keys[v.Destination], core.KeyChange{Key: v.Key, Op: goneAlready})
@@ -43,11 +47,21 @@ func foresee(cfg plan.Config, home string, records []plan.Record) (forecast, err
 	return f, err
 }
 
+func ownKeys(verdicts []core.Verdict) map[string]bool {
+	out := map[string]bool{}
+	for _, v := range verdicts {
+		if v.Key != "" && v.Owner != "" && !v.Rendered {
+			out[v.Destination+"#"+v.Key] = true
+		}
+	}
+	return out
+}
+
 // without is what f has and still has not: what happened between the two. It
 // keeps the files that were as they must be, which tell a new component from
 // an old one.
 func (f forecast) without(still forecast) forecast {
-	out := forecast{keys: f.keys}
+	out := forecast{keys: f.keys, own: f.own}
 	for _, c := range f.files {
 		same := func(s core.Change) bool {
 			return s.Destination == c.Destination && s.Action == c.Action && s.Adopts == c.Adopts
@@ -63,10 +77,12 @@ func (f forecast) without(still forecast) forecast {
 const goneAlready = "already gone"
 
 // changes words a forecast for people: by component, settings key and file
-// of a runtime. ran words it for an install that has run.
+// of a runtime. ran words it for an install that has run. fetches are the
+// sources that are not fetched yet, and what that decides is left out.
 type changes struct {
-	home string
-	ran  bool
+	home    string
+	ran     bool
+	fetches []string
 }
 
 // sum says in one line what an install does: what it writes, or when that is
@@ -139,7 +155,11 @@ func (w changes) items(f forecast) []item {
 		case c.Action == core.ActionRefuse:
 			stops = append(stops, w.obstacle(c))
 		case c.Merge:
-			settings = append(settings, w.settings(c, f.keys[c.Destination])...)
+			for _, it := range w.settings(c, f.keys[c.Destination], f.own) {
+				if !unsettled(w.fetches, "", it, it.fate) {
+					settings = append(settings, it)
+				}
+			}
 		case strings.HasPrefix(c.Destination, core.StateDir(w.home)+string(filepath.Separator)):
 			it := ownFile(thingAt(w.home, c.Destination))
 			if it, any := (fates{w.file(c, it)}).row(w.home, it, w.say); any {
@@ -147,6 +167,9 @@ func (w changes) items(f forecast) []item {
 			}
 		default:
 			it := w.thing(c)
+			if unsettled(w.fetches, c.From.Origin, it, fateOf(c)) {
+				continue
+			}
 			k := placeOf(it)
 			if groups[k] == nil {
 				order = append(order, k)
@@ -176,8 +199,8 @@ func (w changes) items(f forecast) []item {
 	return append(blocked(w.home, stops), parts...)
 }
 
-// registersHooks reports whether key of the settings file at dest is one that
-// DotCrate writes for a hook.
+// registersHooks reports whether key of the settings file at dest is where the
+// runtime reads its hooks.
 func registersHooks(home, dest, key string) bool {
 	return locationKind(home, dest) == adapters.LocationHookRegistration || strings.HasPrefix(key, "/hooks/")
 }
@@ -277,8 +300,9 @@ func (s *screen) noteTakenOver(items []item, verbose bool) {
 	}
 }
 
-// settings makes a line for each key of a settings file that changes.
-func (w changes) settings(c core.Change, keys []core.KeyChange) []item {
+// settings makes a line for each key of a settings file that changes. own are
+// the keys that a settings file of the config holds.
+func (w changes) settings(c core.Change, keys []core.KeyChange, own map[string]bool) []item {
 	at := w.thing(c)
 	if c.Action == core.ActionRelease {
 		at.kind = kindSettings
@@ -299,7 +323,7 @@ func (w changes) settings(c core.Change, keys []core.KeyChange) []item {
 			f.fate = fateEdited
 		}
 		it, _ := fates{f}.row(w.home, at, w.say)
-		it.registers, it.removed = registersHooks(w.home, c.Destination, k.Key), k.Removed
+		it.registers, it.removed = registersHooks(w.home, c.Destination, k.Key) && !own[at.name], k.Removed
 		if !it.registers { // the HOOK.md has the values
 			it.files = append(it.files, longValues(k)...)
 		}

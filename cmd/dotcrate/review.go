@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
@@ -67,9 +68,11 @@ func (p printer) lines(ls []text) error {
 
 func reviewRun(s *app.Session, key string, in io.Reader, out printer, interactive, verbose bool) (screen, error) {
 	views, err := vetViews(s, key)
-	if len(views) == 0 && !errors.Is(err, errOwn) {
-		if missing := toFetch(s); len(missing) > 0 { // it can be in there
-			return notYet(missing, err)
+	if fetches := notFetched(s); len(fetches) > 0 && !errors.Is(err, errOwn) {
+		all := len(views)
+		views = slices.DeleteFunc(views, func(v toReview) bool { return !v.Approved && slices.Contains(fetches, v.Source) })
+		if len(views) == 0 { // what was asked for can be in there
+			return notYet(s, all > 0, err)
 		}
 	}
 	if err != nil {
@@ -179,7 +182,7 @@ func (r reviewEnd) unfinished() screen {
 	wayOut := ", leave " + agree(n, "it", "them") + " out in install.yml or fix " + agree(n, "it", "them") + " in " + agree(n, "its", "their") + " source"
 	if len(r.left) == 0 {
 		if n == 0 {
-			return screen{head: answer(attention, "No runtime selects "+agree(len(r.refused), "it", "them")+", so that stops no install")}
+			return r.stopsNothing()
 		}
 		which := some(refused, "component")
 		if r.shown == 1 {
@@ -204,6 +207,24 @@ func (r reviewEnd) unfinished() screen {
 	return s
 }
 
+// stopsNothing is the end when no runtime selects what cannot be approved.
+func (r reviewEnd) stopsNothing() screen {
+	var names []string
+	for _, v := range r.refused {
+		names = append(names, v.name)
+	}
+	which := some(names, "component")
+	if r.shown == 1 {
+		which = "it"
+	}
+	if r.approved == 0 {
+		return screen{head: answer(attention, "No runtime selects "+which+", so that stops no install")}
+	}
+	s := screen{head: answer(attention, "Approved "+plural(r.approved, "component")+", "+which+" cannot be approved")}
+	s.add("  " + plain("No runtime selects "+agree(len(names), "it", "them")+", so that stops no install"))
+	return s
+}
+
 func (r reviewEnd) whatIsLeft() string {
 	n := len(r.left)
 	if !r.interactive {
@@ -225,36 +246,30 @@ func (r reviewEnd) whatIsLeft() string {
 
 // finished says what waits for a review after one that left nothing.
 func (r reviewEnd) finished(s *app.Session) screen {
-	waiting := 0
-	for _, n := range s.Needs() {
-		if n.Kind == app.NeedReview {
-			waiting = n.Count
-		}
-	}
-	switch {
+	away := notFetched(s)
+	switch waiting := toApprove(s, away); {
 	case r.approved == 0:
 		return screen{head: answer(fine, "Approved already")}
 	case waiting > 0:
 		return screen{head: answer(fine, "Approved, "+plural(waiting, "component")+" left to review"), next: []hint{{"dotcrate review", ""}}}
 	}
+	if len(away) > 0 { // what those have can need a review
+		return screen{head: answer(fine, "Approved")}
+	}
 	return screen{head: answer(fine, "Approved, nothing left to review")}
 }
 
-// notYet says that it is too early for a review, and fails when err does.
-func notYet(missing []string, err error) (screen, error) {
-	n := len(missing)
-	m := attention
+// notYet says that it is too early for a review, since a source is not fetched.
+// It fails when err does, or when something waits for a review.
+func notYet(s *app.Session, waits bool, err error) (screen, error) {
+	next := nextAfter(invocation{verb: "review"}, s.ConfigDir(), s.Home())
 	if err != nil {
-		m = stopped
+		return screen{}, failure{screen{head: answer(stopped, "Nothing to review yet"), next: next}, err}
 	}
-	s := screen{
-		head: answer(m, "Nothing to review yet, "+some(missing, "source")+" "+agree(n, "is", "are")+" not fetched"),
-		next: []hint{{"dotcrate install", "fetches " + agree(n, "it", "them")}},
+	if waits {
+		err = errReported
 	}
-	if err != nil {
-		return screen{}, failure{s, err}
-	}
-	return s, nil
+	return screen{head: answer(attention, "Nothing to review yet"), next: next}, err
 }
 
 func nothingToReview(s *app.Session) text {

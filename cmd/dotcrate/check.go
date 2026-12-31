@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/dboeter/dotcrate/internal/adapters"
 	"github.com/dboeter/dotcrate/internal/app"
 	"github.com/dboeter/dotcrate/internal/check"
 	"github.com/dboeter/dotcrate/internal/components"
@@ -71,16 +72,33 @@ func (f finder) once(all []app.FindingView) []app.FindingView {
 	if ofNames && slices.ContainsFunc(vs, func(v app.FindingView) bool { return v.Gate == check.GateCollision }) {
 		return slices.Delete(vs, i, i+1)
 	}
-	r := (*core.RecordError)(nil)
-	if !errors.As(err, &r) || err.Error() != vs[i].Message {
-		return vs
-	}
-	why := strings.TrimPrefix(r.Err.Error(), fmt.Sprintf("destination %q ", r.Record.Destination))
-	vs[i].Message = reasonAlone(why, r.Record.Source)
-	if r.Record.Source != f.cfg.RepoRoot { // that one is made of several files
-		vs[i].Path = r.Record.Source
+	h, r := (*adapters.HookError)(nil), (*core.RecordError)(nil)
+	switch {
+	case err == nil || err.Error() != vs[i].Message:
+	case errors.As(err, &h):
+		why := strings.TrimPrefix(reasonAlone(h.Err.Error(), h.File), "HOOK.md ")
+		if slices.ContainsFunc(vs, func(v app.FindingView) bool { return v.Path == h.File && strings.HasSuffix(v.Message, why) }) { // the check of its files has it
+			return slices.Delete(vs, i, i+1)
+		}
+		vs[i].Path, vs[i].Message = h.File, why
+	case errors.As(err, &r):
+		why := strings.TrimPrefix(r.Err.Error(), fmt.Sprintf("destination %q ", r.Record.Destination))
+		vs[i].Message = reasonAlone(why, r.Record.Source)
+		if r.Record.Source != f.cfg.RepoRoot { // that one is made of several files
+			vs[i].Path = r.Record.Source
+		}
 	}
 	return vs
+}
+
+// unknown says which name in install.yml leads to no component, when that is
+// why there is no plan. A source that is not fetched yet can have it.
+func (f finder) unknown() string {
+	u := components.UnknownError{}
+	if _, err := validPlan(f.cfg, f.home); errors.As(err, &u) {
+		return u.Error()
+	}
+	return ""
 }
 
 // component is the one that the file of a finding is in.

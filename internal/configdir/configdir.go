@@ -26,16 +26,16 @@ var ErrNone = errors.New("no config")
 // directory. It fails when none of those is a config.
 func Resolve(getenv func(string) string, cwd, userConfigDir string) (string, error) {
 	if env := absFrom(cwd, getenv(Env)); env != "" {
-		if !hasManifest(env) {
+		if !HasManifest(env) {
 			return "", fmt.Errorf("%s=%s holds no install.yml or sources.yml", Env, env)
 		}
 		return env, nil
 	}
-	if hasManifest(cwd) {
+	if HasManifest(cwd) {
 		return cwd, nil
 	}
 	def := filepath.Join(userConfigDir, Name)
-	if hasManifest(def) {
+	if HasManifest(def) {
 		return def, nil
 	}
 	return "", fmt.Errorf("%w in %s or %s: run `dotcrate init`, or set %s", ErrNone, cwd, def, Env)
@@ -82,7 +82,8 @@ func absFrom(cwd, p string) string {
 	return filepath.Join(cwd, p)
 }
 
-func hasManifest(dir string) bool {
+// HasManifest reports whether dir is a config to the verbs.
+func HasManifest(dir string) bool {
 	for _, f := range []string{"install.yml", "sources.yml"} {
 		if _, err := os.Stat(filepath.Join(dir, f)); err == nil {
 			return true

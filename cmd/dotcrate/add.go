@@ -234,7 +234,12 @@ func (s *screen) noteUnselected(brought []app.ComponentView) {
 		which = agree(n, "it", "them")
 		s.next = []hint{}
 	}
-	s.add("  " + mark(attention) + " " + plain("No runtime selects "+which+" yet, name "+agree(n, "it", "them")+" in install.yml"))
+	s.add(unselected(which, n))
+}
+
+// unselected says what to do for the n components that which names.
+func unselected(which string, n int) text {
+	return "  " + mark(attention) + " " + plain("No runtime selects "+which+" yet, name "+agree(n, "it", "them")+" in install.yml")
 }
 
 // pickPaths maps each pick, a candidate path or a candidate name that
@@ -266,6 +271,9 @@ func pickPaths(b app.BrowseView, a addArgs) ([]string, error) {
 		default:
 			picks := slices.Clone(a.picks)
 			picks[i] = match[0]
+			if at := slices.IndexFunc(b.Candidates, func(c app.CandidateView) bool { return slices.Contains(match, c.Path) && isNew(c) }); at >= 0 {
+				picks[i] = b.Candidates[at].Path
+			}
 			for i := range picks {
 				picks[i] = word(picks[i], "<path>")
 			}
@@ -287,18 +295,16 @@ func candidatesScreen(b app.BrowseView, a addArgs) screen {
 		return s
 	}
 	var rows []row
-	example, had := "", 0
+	had := 0
 	for _, c := range b.Candidates {
 		if c.Problem == "" && c.Vendored != "" && !a.verbose {
 			had++
 			continue
 		}
 		r := row{mark: unmarked, what: component(string(c.Type), c.Name), where: dim(cut(textfmt.FirstLine(c.Description, 0), 48))}
-		twin, sameName := twins(b, c)
-		switch {
-		case a.verbose:
+		if a.verbose {
 			r.where = dim(textfmt.FirstLine(c.Description, 0))
-		case twin: // the path tells them apart
+		} else if hasTwin(b, c, func(o app.CandidateView) bool { return o.Type == c.Type }) { // the path tells them apart
 			r.where = dim(c.Path)
 		}
 		if c.Path != "." && c.Path != string(c.Type)+"/"+c.Name {
@@ -309,11 +315,6 @@ func candidatesScreen(b app.BrowseView, a addArgs) screen {
 			r.mark, r.where = stopped, plain(strings.TrimSuffix(c.Problem, "; dotcrate check would reject it"))
 		case c.Vendored != "":
 			r.mark, r.where = fine, dim("you have it, from "+c.Vendored)
-		case example == "":
-			example = c.Name
-			if sameName {
-				example = c.Path
-			}
 		}
 		rows = append(rows, r)
 	}
@@ -326,8 +327,8 @@ func candidatesScreen(b app.BrowseView, a addArgs) screen {
 	case had > 0:
 		s.add(dim(fmt.Sprintf("  %d more that you have already, -v lists %s", had, agree(had, "it", "them"))))
 	}
-	if example != "" {
-		s.next = append(s.next, hint{"dotcrate add " + addressOf(b, a) + " --pick " + word(example, "<name>"), ""})
+	if pick := example(b); pick != "" {
+		s.next = append(s.next, hint{"dotcrate add " + addressOf(b, a) + " --pick " + word(pick, "<name>"), ""})
 	}
 	if b.Source != "" { // it is browsed at its pin
 		s.next = append(s.next, hint{"dotcrate update " + word(b.Source, "<source>"), whatIsNew})
@@ -335,16 +336,28 @@ func candidatesScreen(b app.BrowseView, a addArgs) screen {
 	return s
 }
 
-// twins reports whether another candidate has the name of c, and whether one
-// of those has its type too.
-func twins(b app.BrowseView, c app.CandidateView) (sameType, sameName bool) {
-	for _, o := range b.Candidates {
-		if o.Name == c.Name && o.Path != c.Path {
-			sameName = true
-			sameType = sameType || o.Type == c.Type
+// isNew reports whether an add takes c.
+func isNew(c app.CandidateView) bool { return c.Problem == "" && c.Vendored == "" }
+
+// hasTwin reports whether another candidate has the name of c, and is as like
+// says.
+func hasTwin(b app.BrowseView, c app.CandidateView, like func(app.CandidateView) bool) bool {
+	return slices.ContainsFunc(b.Candidates, func(o app.CandidateView) bool { return o.Name == c.Name && o.Path != c.Path && like(o) })
+}
+
+// example is the first of b that an add takes, as --pick takes it. One with
+// the name of a component that is there already would clash with it.
+func example(b app.BrowseView) string {
+	for _, c := range b.Candidates {
+		switch {
+		case !isNew(c) || hasTwin(b, c, func(o app.CandidateView) bool { return o.Type == c.Type && o.Vendored != "" }):
+		case hasTwin(b, c, func(app.CandidateView) bool { return true }):
+			return c.Path
+		default:
+			return c.Name
 		}
 	}
-	return sameType, sameName
+	return ""
 }
 
 const whatIsNew = "gets what is new there"

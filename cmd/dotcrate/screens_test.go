@@ -194,6 +194,16 @@ func TestInitSaysWhatItMadeAndWhatIsNext(t *testing.T) {
 → dotcrate status             what it installs
 → dotcrate init <directory>   start one elsewhere
 `)
+	// no config to the other commands, so a change of directory does not help
+	write(t, filepath.Join(home, "mine", "skills", "x", "SKILL.md"), skillText("x"))
+	write(t, filepath.Join(home, "mine", "hooks", "README"), "")
+	out, err = do(plan.Config{RepoRoot: filepath.Join(home, "mine")}, home, "init", "mine")
+	if err == nil {
+		t.Error("init wrote into a folder in use")
+	}
+	mustSay(t, "init in a folder with skills", out, `✗ Nothing created, ~/mine has skills and hooks already, but no install.yml
+→ dotcrate init <directory>   start one elsewhere
+`)
 	t.Setenv(configdir.Env, cfg.RepoRoot)
 	elsewhere.RepoRoot = filepath.Join(home, "third")
 	mustSay(t, "init while the environment names another", mustDo(t, elsewhere, home, "init", "third"), `✓ Created ~/third for claude and codex
@@ -272,6 +282,20 @@ func TestALongListFoldsButKeepsWhatIsTheUsers(t *testing.T) {
       ~ ~/.codex/skills/s03/SKILL.md
   ~ skills/s04   claude, codex
 `)
+}
+
+// After an install, dotcrate status names what is there. It names nothing that
+// went, and after a halfway stop only what is left to do.
+func TestALongListOfWhatWentHasNoWayToSeeAllOfIt(t *testing.T) {
+	cfg, home := manyHome(t, foldAbove+2)
+	mustDo(t, cfg, home, "install")
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills: [s01]\n  codex:\n    skills: [s01]\n")
+	mustSay(t, "install", mustDo(t, cfg, home, "install"), "✓ Installed, 16 components changed\n\n  - claude   16 skills\n  - codex    16 skills\n")
+
+	cfg, home = manyHome(t, foldAbove+2)
+	noWrite(t, filepath.Join(home, ".codex", "skills"))
+	mustSay(t, "a halfway stop", outputOf(cfg, home, "install"),
+		"✗ Install stopped halfway, 17 components changed\n\n  ✗ mkdir ~/.codex/skills/s01: permission denied\n\n  + claude   17 skills\n\n→ dotcrate install   does the rest, once that is solved\n")
 }
 
 // What names each thing of a long list must still do so after the command ran.

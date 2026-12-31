@@ -143,7 +143,7 @@ func TestNextStepWhenOnlyAFetchIsMissing(t *testing.T) {
 			t.Errorf("%v says\n%s", args, out)
 		}
 	}
-	mustSay(t, "review", mustDo(t, cfg, home, "review"), "! Nothing to review yet, src-a is not fetched\n→ dotcrate install   fetches it\n")
+	mustSay(t, "review", mustDo(t, cfg, home, "review"), "! Nothing to review yet\n→ dotcrate install   fetches src-a first\n")
 	// a name that only the source has is an error too, until it is there
 	for name, yml := range map[string]string{
 		"a component": "runtimes:\n  claude:\n    skills: [gamma]\n",
@@ -155,7 +155,7 @@ func TestNextStepWhenOnlyAFetchIsMissing(t *testing.T) {
 				t.Errorf("with %s that is not there yet, %s says\n%s", name, verb, out)
 			}
 		}
-		const review = "Nothing to review yet, src-a is not fetched\n→ dotcrate install   fetches it\n"
+		const review = "Nothing to review yet\n→ dotcrate install   fetches src-a first\n"
 		if out := outputOf(cfg, home, "review"); !strings.HasSuffix(out, " "+review) {
 			t.Errorf("with %s that is not there yet, review says\n%s", name, out)
 		}
@@ -314,6 +314,20 @@ func TestAnErrorOfThePlanNamesItsFile(t *testing.T) {
 	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  codex:\n    agents: all\n")
 	write(t, filepath.Join(cfg.RepoRoot, "agents", "aide.md"), "---\nname: aide\ndescription: d\nskills: [x]\n---\nbody\n")
 	mustSay(t, "check", outputOf(cfg, home, "check"), "✗ 1 error\n\n  ✗ agents/aide   codex   frontmatter key \"skills\" has no codex equivalent; remove it or exclude the agent definition for codex\n")
+	// a hook says in its HOOK.md what it registers
+	hook := filepath.Join(cfg.RepoRoot, "hooks", "guard")
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    hooks: all\n")
+	write(t, filepath.Join(hook, "g.sh"), "exit 0\n")
+	for text, why := range map[string]string{
+		strings.Replace(claudeStop, "Stop:", "Stopp:", 1):             "hooks/guard   HOOK.md   claude block: unknown claude event \"Stopp\"",
+		strings.Replace(claudeStop, "claude:", "name: g\nclaude:", 1): "hooks/guard   HOOK.md   has a name key; the directory is the name, remove it",
+		"no front matter\n": "hooks/guard   HOOK.md   frontmatter: missing opening delimiter",
+		codexStop:           "install.yml   claude   hook guard has no claude: block, so its author has not checked it against claude; exclude it for claude or add a block",
+	} {
+		write(t, filepath.Join(hook, "HOOK.md"), text)
+		mustSay(t, "check", outputOf(cfg, home, "check"), "✗ 1 error, 1 warning\n\n  ✗ "+why+"\n\n  1 code file in 1 component, -v lists it\n")
+		mustSay(t, "install", outputOf(cfg, home, "install"), "✗ Nothing installed, 1 error to fix first\n\n  ✗ "+why+"\n")
+	}
 	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes: [\n")
 	mustSay(t, "uninstall without a config", outputOf(cfg, home, "uninstall"), "✗ install.yml: yaml: line 1: did not find expected node content\n")
 }

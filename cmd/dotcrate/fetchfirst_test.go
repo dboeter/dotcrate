@@ -1,0 +1,213 @@
+package main
+
+import (
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/dboeter/dotcrate/internal/plan"
+	"github.com/dboeter/dotcrate/internal/vet/vettest"
+)
+
+// What a source brings is only clear once install has fetched it. So before
+// that nobody says that something of it changes, goes or waits. The source has
+// a line of its own, and install is next.
+func TestNothingIsSaidOfASourceBeforeItsFetch(t *testing.T) {
+	for _, bin := range []string{"git", "vendir"} {
+		if _, err := exec.LookPath(bin); err != nil {
+			t.Skip(bin + " not on PATH")
+		}
+	}
+	home, src := t.TempDir(), t.TempDir()
+	cfg := plan.Config{RepoRoot: filepath.Join(home, "cfg")}
+	if err := initRepo(cfg.RepoRoot, home); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills: all\n    hooks: all\n")
+	mine := filepath.Join(cfg.RepoRoot, "skills", "mine", "SKILL.md")
+	write(t, mine, skillText("mine"))
+	for _, name := range []string{"one", "two"} {
+		write(t, filepath.Join(src, "skills", name, "SKILL.md"), skillText(name))
+	}
+	write(t, filepath.Join(src, "hooks", "guard", "HOOK.md"), claudeStop)
+	write(t, filepath.Join(src, "hooks", "guard", "g.sh"), "exit 0\n")
+	mustDo(t, cfg, home, "add", gitSource(t, src), "--name", "acme", "--pick", "one,two,guard")
+	vettest.Approve(cfg.RepoRoot)
+	mustDo(t, cfg, home, "install")
+
+	acme := filepath.Join(cfg.RepoRoot, "upstream", "acme")
+	one := filepath.Join(acme, "skills", "one", "SKILL.md")
+	const (
+		next    = "→ dotcrate install   fetches acme first\n"
+		clean   = "✓ 4 components installed, nothing to do\n"
+		first   = "Install would fetch acme first, only then it is clear what changes\n→ dotcrate install\n"
+		gone    = "✗ acme   named in sources.yml and dotcrate.lock but missing from upstream/\n"
+		changed = "! acme   changed since the last fetch\n"
+	)
+	away := func() {
+		if err := os.Rename(acme, filepath.Join(t.TempDir(), "acme")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		name   string
+		change func()
+		status string
+		waits  bool // something in the source is not approved as it is now
+	}{
+		{"the source is gone", away, "! 1 error needs attention\n\n  " + gone, false},
+		{"a file changed", func() { write(t, one, skillText("one")+"more\n") }, "! 1 source needs attention\n\n  " + changed, true},
+		{"a file is broken", func() { write(t, one, "no front matter\n") }, "! 1 source needs attention\n\n  " + changed, true},
+		{"a file is gone", func() { _ = os.Remove(one) }, "! 1 source needs attention\n\n  " + changed, false},
+		{"a link is in it", func() { link(t, one, filepath.Join(filepath.Dir(one), "l")) }, "! 1 source needs attention\n\n  " + changed, true},
+	} {
+		c.change()
+		mustSay(t, c.name+": status", mustDo(t, cfg, home, "status"), c.status+"\n"+next)
+		if _, err := do(cfg, home, "status", "--strict"); !errors.Is(err, errReported) {
+			t.Errorf("%s: status --strict = %v", c.name, err)
+		}
+		mustSay(t, c.name+": the dry run", mustDo(t, cfg, home, "install", "--dry-run"), first)
+		for _, args := range [][]string{{"review"}, {"review", "skills/one"}} {
+			out, err := do(cfg, home, args...)
+			if !strings.HasSuffix(out, " Nothing to review yet\n"+next) || c.waits && !errors.Is(err, errReported) {
+				t.Errorf("%s: %v = %v\n%s", c.name, args, err, out)
+			}
+		}
+		if c.waits { // the other one is approved as it is now
+			mustSay(t, c.name+": a review of another", mustDo(t, cfg, home, "review", "skills/two"), "✓ Approved already\n"+next)
+		}
+		if out := outputOf(cfg, home, "check"); !strings.HasSuffix(out, "\n"+next) {
+			t.Errorf("%s: check says\n%s", c.name, out)
+		}
+		mustHave(t, c.name+": install", mustDo(t, cfg, home, "install"), "✓ Already up to date, 4 components\n")
+		mustHave(t, c.name+": status after it", mustDo(t, cfg, home, "status"), clean)
+	}
+
+	// one that keeps the config from a plan is of the source too
+	write(t, filepath.Join(acme, "hooks", "guard", "HOOK.md"), "no front matter\n")
+	mustSay(t, "a broken hook: status", mustDo(t, cfg, home, "status"), "! 1 source needs attention\n\n  "+changed+"\n"+next)
+	mustSay(t, "a broken hook: the dry run", outputOf(cfg, home, "install", "--dry-run"), "✗ Install fetches acme first, only then it is clear what changes\n→ dotcrate install\n")
+	mustSay(t, "a broken hook: uninstall", outputOf(cfg, home, "uninstall"), "✗ Nothing removed, 1 error to fix first\n\n  ✗ hooks/guard   HOOK.md   frontmatter: missing opening delimiter\n\n"+next)
+	mustHave(t, "a broken hook: install", mustDo(t, cfg, home, "install"), "✓ Already up to date, 4 components\n")
+
+	// a name that is unknown now is no error in install.yml
+	yml := filepath.Join(cfg.RepoRoot, "install.yml")
+	all := read(t, yml)
+	for name, c := range map[string]struct {
+		selects string
+		change  func()
+		status  string
+	}{
+		"in a list, the source is gone":  {"    skills: [mine, one, two]\n", away, "! 1 error needs attention\n\n  " + gone},
+		"in a list, a skill is gone":     {"    skills: [mine, one, two]\n", func() { _ = os.Rename(filepath.Dir(one), filepath.Join(t.TempDir(), "one")) }, "! 1 source needs attention\n\n  " + changed},
+		"left out, the source is gone":   {"    skills: {all: true, exclude: [two]}\n", away, "! 1 error needs attention\n\n  " + gone},
+		"overridden, the source is gone": {"    skills: all\noverrides:\n  acme/one: uno\n", away, "! 1 error needs attention\n\n  " + gone},
+	} {
+		write(t, yml, "runtimes:\n  claude:\n    hooks: all\n"+c.selects)
+		c.change()
+		mustSay(t, name+": status", mustDo(t, cfg, home, "status"), c.status+"\n"+next)
+		for verb, what := range map[string]string{"uninstall": "removed", "status --runtimes": "checked"} {
+			mustSay(t, name+": "+verb, outputOf(cfg, home, strings.Fields(verb)...), "✗ Nothing "+what+", acme must be fetched first\n"+next)
+		}
+		write(t, yml, all)
+		mustDo(t, cfg, home, "install")
+	}
+
+	// what is the user's own is clear already
+	away()
+	write(t, mine, skillText("mine")+"more\n")
+	mustSay(t, "an own change: status", mustDo(t, cfg, home, "status"), "! 1 error and 1 component need attention\n\n"+
+		"  ✗ acme                   named in sources.yml and dotcrate.lock but missing from upstream/\n  ~ skills/mine   claude   out of date\n\n"+next)
+	mustSay(t, "an own change: the dry run", mustDo(t, cfg, home, "install", "--dry-run"),
+		"1 component would change\n\n  ~ skills/mine   claude\n\n  ! Install fetches acme first, which can change more than this shows\n\n→ dotcrate install\n")
+	mustDo(t, cfg, home, "install")
+
+	// and so is that an install replaces an edit
+	write(t, filepath.Join(home, ".claude", "skills", "one", "SKILL.md"), "my edit\n")
+	write(t, filepath.Join(acme, "skills", "two", "SKILL.md"), skillText("two")+"more\n")
+	mustSay(t, "an edit: status", mustDo(t, cfg, home, "status"), "! 1 component and 1 source need attention\n\n"+
+		"  ! acme                  changed since the last fetch\n  ~ skills/one   claude   edited there, install replaces your edit\n\n"+next)
+	mustSay(t, "an edit: the dry run", mustDo(t, cfg, home, "install", "--dry-run"),
+		"1 component would change\n\n  ~ skills/one   claude   replaces your edit, after a backup\n\n  ! Install fetches acme first, which can change more than this shows\n\n→ dotcrate install\n")
+}
+
+// Install does not fetch while another source has no pin. The checks say so.
+func TestNoFetchIsNextWithoutAPin(t *testing.T) {
+	cfg, home := vendoredRepo(t)
+	upstream := filepath.Join(cfg.RepoRoot, "upstream")
+	if err := os.Rename(upstream, upstream+".away"); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(cfg.RepoRoot, "sources.yml"), read(t, filepath.Join(cfg.RepoRoot, "sources.yml"))+"      - path: src-b\n        git:\n          url: https://example.com/b\n          ref: v1\n")
+	mustSay(t, "review", mustDo(t, cfg, home, "review"), "! Nothing to review yet\n→ dotcrate check   says what stops the install\n")
+	if out := outputOf(cfg, home, "check"); !strings.HasSuffix(out, "\n→ dotcrate update\n") {
+		t.Errorf("check says\n%s", out)
+	}
+}
+
+// A source without a pin is not here before an update. What it brought to the
+// runtimes is still selected, so nobody says that this goes.
+func TestNothingIsSaidOfASourceBeforeItsPin(t *testing.T) {
+	cfg, home := vendoredRepo(t)
+	vettest.Approve(cfg.RepoRoot)
+	mustDo(t, cfg, home, "install")
+	lock := filepath.Join(cfg.RepoRoot, "dotcrate.lock")
+	for _, gone := range []string{filepath.Join(cfg.RepoRoot, "upstream"), lock} {
+		if err := os.Rename(gone, gone+".away"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const waits = " Nothing to review yet\n→ dotcrate check   says what stops the install\n"
+	for _, c := range []struct{ name, lock, why string }{
+		{"without a lock", "", "dotcrate.lock is missing"},
+		{"without a pin", "apiVersion: vendir.k14s.io/v1alpha1\nkind: LockConfig\ndirectories: []\n", "src-a has no pin yet"},
+	} {
+		if c.lock != "" {
+			write(t, lock, c.lock)
+		}
+		mustSay(t, c.name+": status", mustDo(t, cfg, home, "status"), "! 1 error needs attention\n\n"+
+			"  ✗ src-a   named in sources.yml but missing from upstream/ and dotcrate.lock\n\n→ dotcrate update\n")
+		mustSay(t, c.name+": the dry run", outputOf(cfg, home, "install", "--dry-run"), "✗ Install would stop, "+c.why+"\n→ dotcrate update\n")
+		mustSay(t, c.name+": review", mustDo(t, cfg, home, "review"), "!"+waits)
+		mustSay(t, c.name+": a review of one", outputOf(cfg, home, "review", "skills/gamma"), "✗"+waits)
+	}
+	yml := filepath.Join(cfg.RepoRoot, "install.yml")
+	all := read(t, yml)
+	write(t, yml, "runtimes:\n  claude:\n    skills: [alpha, gamma]\n")
+	mustSay(t, "with names: status", mustDo(t, cfg, home, "status"), "! 1 error needs attention\n\n"+
+		"  ✗ src-a   named in sources.yml but missing from upstream/ and dotcrate.lock\n\n→ dotcrate update\n")
+	mustSay(t, "with names: uninstall", outputOf(cfg, home, "uninstall"), "✗ Nothing removed, src-a must be fetched first\n→ dotcrate update\n")
+	write(t, yml, all)
+	// what is the user's own is clear already
+	write(t, filepath.Join(cfg.RepoRoot, "skills", "alpha", "SKILL.md"), skillText("alpha")+"more\n")
+	mustSay(t, "an own change: the dry run", outputOf(cfg, home, "install", "--dry-run"),
+		"✗ Install would stop, src-a has no pin yet\n\n  Otherwise it would change\n  ~ skills/alpha   claude\n\n→ dotcrate update\n")
+}
+
+// Install refuses what nobody approved, also after it has fetched. So a review
+// of what is here comes before a source that is not, and says nothing of that.
+func TestAReviewComesBeforeTheFetch(t *testing.T) {
+	cfg, home := vendoredRepo(t) // with one component to approve
+	for name, pin := range map[string]string{"sources.yml": "url: https://example.com/b\n          ref: v1", "dotcrate.lock": "sha: bbbb"} {
+		at := filepath.Join(cfg.RepoRoot, name)
+		write(t, at, read(t, at)+"      - path: src-b\n        git:\n          "+pin+"\n")
+	}
+	const why = "   1 component waits for your approval"
+	for args, next := range map[string]string{"status": "", "check": why, "history": why, "install --dry-run": ""} {
+		if out := outputOf(cfg, home, strings.Fields(args)...); !strings.HasSuffix(out, "\n→ dotcrate review"+next+"\n") {
+			t.Errorf("%s says\n%s", args, out)
+		}
+	}
+	out, err := reviewWith(mustLoad(t, cfg, home), "", "y\n", true)
+	if err != nil || !strings.HasSuffix(out, "\n✓ Approved\n") {
+		t.Errorf("review = %v\n%s", err, out)
+	}
+	for _, args := range []string{"status", "check", "history", "review"} {
+		if out := outputOf(cfg, home, args); !strings.HasSuffix(out, "\n→ dotcrate install   fetches src-b first\n") {
+			t.Errorf("after the review, %s says\n%s", args, out)
+		}
+	}
+}

@@ -181,6 +181,7 @@ type VerdictView struct {
 	Edited                       bool // a DRIFTED file or key that somebody edited where it is installed
 	Moved                        bool // a DRIFTED file or key for which the config has another content since the last install
 	Removed                      bool // a MISSING key that install wrote: somebody took it out
+	Rendered                     bool // a planned key that registers hook components, and is in no settings file of the config
 	Adoptable                    bool // an Edited one whose edit Adopt can take back into the config
 }
 
@@ -656,7 +657,7 @@ func (s *Session) Status() []VerdictView {
 			Code: v.Code, Owner: v.Owner, Destination: v.Destination, Key: v.Key, Reason: v.Reason, Link: v.Link, Action: v.Action,
 			ComponentID: attributionID(from), Type: ComponentType(from.Type),
 			Origin: from.Origin, Component: from.Component, Installed: from.Installed,
-			Edited: v.Edited, Moved: v.Moved, Removed: v.Removed, Adoptable: v.Edited && !v.Moved && adoptable(rec),
+			Edited: v.Edited, Moved: v.Moved, Removed: v.Removed, Rendered: v.Rendered, Adoptable: v.Edited && !v.Moved && adoptable(rec),
 		}
 		switch v.Owner {
 		case "":

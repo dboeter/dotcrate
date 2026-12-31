@@ -35,6 +35,9 @@ func TestMergeFragmentFromARenderer(t *testing.T) {
 	if got := codes(t, cfg, home, []plan.Record{rec}); !slices.Equal(got, []string{"OK|shared|" + rec.Destination + "#/r/s"}) {
 		t.Fatalf("status = %v", got)
 	}
+	if vs, err := Status(cfg, home, []plan.Record{rec}); err != nil || !vs[0].Rendered {
+		t.Fatalf("status = %+v, %v; want a rendered key", vs, err)
+	}
 	if _, err := ApplyUninstall(cfg, home, []plan.Record{rec}); err != nil {
 		t.Fatal(err)
 	}
@@ -163,8 +166,8 @@ func TestAKeyThatSomebodyTookOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, v := range vs {
-		if v.Code != StatusMissing || v.Removed != want[v.Key] {
-			t.Errorf("verdict = %+v, want MISSING and removed %v", v, want[v.Key])
+		if v.Code != StatusMissing || v.Removed != want[v.Key] || v.Rendered {
+			t.Errorf("verdict = %+v, want MISSING, removed %v and not rendered", v, want[v.Key])
 		}
 	}
 	changes, err := MergeChanges(cfg, home, []plan.Record{rec})

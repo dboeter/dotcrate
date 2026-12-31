@@ -20,7 +20,11 @@ func runtimesCommand(verbose bool) command {
 		}
 		diags, err := s.Diagnose()
 		if err != nil {
-			return screen{}, err
+			return screen{}, refusePlan(cfg, home, "Nothing checked, ", err, verbose)
+		}
+		if len(diags) == 0 {
+			f, err := finderFor(cfg, home)
+			return f.nothingYet(fetchesFirst(s)), err
 		}
 		return runtimesScreen(home, diags, verbose), nil
 	}
@@ -28,10 +32,6 @@ func runtimesCommand(verbose bool) command {
 
 func runtimesScreen(home string, diags []app.DiagnosticView, verbose bool) screen {
 	var s screen
-	if len(diags) == 0 {
-		s.head, s.next = nothingYet(nil)
-		return s
-	}
 	var rows []row
 	var why [][]text
 	n := map[string]int{}

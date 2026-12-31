@@ -146,16 +146,16 @@ it. `core.MergeChanges`, built on `core.MergePreview`, names the same for
 each owned key of a `merge` destination. `cmd/dotcrate/changes.go` sorts both
 by component and runtime, and `cmd/dotcrate/rows.go` makes one line of all files
 of a component at a runtime, as it does for `status`: the mark says what happens
-to the component, and the reason names a file that is an exception. A settings
-file has one key for all hooks of an event, so that key is no part of one hook.
-When it changes because a hook does, only `--verbose` names it. When somebody
-changed it or took it out, it has a line of its own. A settings
-change shows the old and the new value, or with `--verbose` when one is long. It
-shows neither when the name of the key, or of one inside the values, suggests a
-secret. `--verbose` prints the whole plan first. `install` and
-`uninstall` say what they did in the same words, from the same forecast, made
-just before they write. When one fails, a second forecast shows what is left, so
-the difference is what it did.
+to the component, and the reason names a file that is an exception. A runtime
+has one key for all hooks of an event, so that key is no part of one hook. When
+it changes because a hook component does, only `--verbose` names it. When
+somebody changed it or took it out, or when it is in the config's own settings
+file, it has a line of its own. A settings change shows the old and the new
+value, or with `--verbose` when one is long. It shows neither when the name of
+the key, or of one inside the values, suggests a secret. `--verbose` prints the
+whole plan first. `install` and `uninstall` say what they did in the same words,
+from the same forecast, made just before they write. When one fails, a second
+forecast shows what is left, so the difference is what it did.
 
 A verb returns one screen (`cmd/dotcrate/screen.go`): the plan when
 `--verbose` asks for it, the answer in one line, what it is about, and what
@@ -166,17 +166,26 @@ when stdout is no terminal or `NO_COLOR` is set. Every verb lists the errors of
 the checks through `finder` (`cmd/dotcrate/check.go`), which names the component
 and its file, and leaves out the plan's error when that is about a clash of names
 or an override, which the checks report too.
-When a verb names no next
-step of its own, `cmd/dotcrate/next.go` loads the config through the facade
-and names the command of the most urgent `Needs` item. It names none when
-that item is the verb just run, or is check after `check`, `install`, `add` or
-`status`, which name the errors. For drift that only the user can repair, it
-names `status`, unless `status` or `install` just said it. When install would
-fetch a source first (`fetch.Stale`), it comes before the errors about names,
-since only that fetch shows which of them are wrong. When the facade cannot load the config or
-the record of the last install, it names `status`, which fails with the reason.
-`check` is about the config alone and goes on without that record. The
-[guide](../guide.md#what-you-see) says what a script can rely on.
+
+When a verb names no next step of its own, `cmd/dotcrate/next.go` loads the
+config through the facade and names the command of the most urgent `Needs` item.
+It names none when that item is the verb just run, or is check after `check`,
+`install`, `add` or `status`, which name the errors. For drift that only the user
+can repair, it names `status`, unless `status` or `install` just said it. When
+the facade cannot load the config or the record of the last install, it names
+`status`, which fails with the reason. `check` is about the config alone and goes
+on without that record. The [guide](../guide.md#what-you-see) says what a script
+can rely on.
+
+When install would fetch a source first (`fetch.Stale`), that is the next step,
+also when the checks find errors about names or in that source: only the fetch
+shows which of them are left. A review of a component that is here comes before
+it, since install refuses what nobody approved. For the same reason as above,
+`status` names the source and leaves out its components and a name in
+`install.yml` that leads nowhere (`components.UnknownError`), the dry run leaves
+out what the fetch decides (`unsettled` in `cmd/dotcrate/next.go`), and `review`
+leaves out the components of the source. They do the same for a source without a
+pin, which `dotcrate update` fetches.
 
 Commits record state changes of the source of truth: a ref bump that
 changed `upstream/`, or an edit to own components or manifests. Install

@@ -21,8 +21,8 @@ import (
 //go:embed scaffold/sources.yml
 var sourcesYML string
 
-// configPaths mark a directory that already holds a config; init
-// refuses to write into one.
+// configPaths mark a directory that already holds a config or a part of one;
+// init refuses to write into it.
 var configPaths = []string{"skills", "agents", "hooks", "upstream", "sources.yml", "install.yml", manifest.LockName, manifest.LedgerName}
 
 func parseInit(args []string, _ bool) (invocation, error) {
@@ -35,16 +35,22 @@ func initCommand(dir string, verbose bool) command {
 	return withRepoLock(func(cfg plan.Config, home string) (screen, error) {
 		at := tilde(home, cfg.RepoRoot)
 		if err := initRepo(cfg.RepoRoot, home); err != nil {
-			if errors.Is(err, errConfigThere) {
-				s := screen{head: answer(stopped, "Nothing created, "+at+" has a config already")}
-				if verbose {
-					s.add("  " + plain(err.Error()))
-				}
-				s.next = []hint{{"dotcrate status", "what it installs"}, {"dotcrate init <directory>", "start one elsewhere"}}
-				s.unlessFound(dir, cfg.RepoRoot, home)
-				return screen{}, failure{s, err}
+			there := inUse{}
+			if !errors.As(err, &there) {
+				return screen{}, err
 			}
-			return screen{}, err
+			s := screen{next: []hint{{"dotcrate init <directory>", "start one elsewhere"}}}
+			if verbose {
+				s.add("  " + plain(err.Error()))
+			}
+			if configdir.HasManifest(cfg.RepoRoot) {
+				s.head = answer(stopped, "Nothing created, "+at+" has a config already")
+				s.next = slices.Insert(s.next, 0, hint{"dotcrate status", "what it installs"})
+				s.unlessFound(dir, cfg.RepoRoot, home)
+			} else { // the other commands would not use it
+				s.head = answer(stopped, "Nothing created, "+at+" has "+list(there.has)+" already, but no install.yml")
+			}
+			return screen{}, failure{s, err}
 		}
 		var found []string
 		for _, rt := range adapters.Runtimes() {
@@ -54,7 +60,7 @@ func initCommand(dir string, verbose bool) command {
 		}
 		s := screen{next: []hint{
 			{"dotcrate import", "copy in what they already have"},
-			{"dotcrate add <git-url>", "borrow from a repository"},
+			borrowHint,
 		}}
 		if len(found) > 0 {
 			s.head = answer(fine, "Created "+at+" for "+list(found))
@@ -96,8 +102,12 @@ func (s *screen) unlessFound(dir, repo, home string) {
 	}
 }
 
-// errConfigThere: init does not write into a config.
-var errConfigThere = errors.New("refusing to overwrite")
+// inUse: init writes only into a folder that has none of configPaths.
+type inUse struct{ has []string }
+
+func (e inUse) Error() string {
+	return strings.Join(e.has, ", ") + " already exists; refusing to overwrite"
+}
 
 // initRepo scaffolds the smallest config `dotcrate install` accepts in dir: it
 // installs nothing until the user adds a component or a source.
@@ -111,7 +121,7 @@ func initRepo(dir, home string) error {
 		}
 	}
 	if len(present) > 0 {
-		return fmt.Errorf("%s already exists; %w", strings.Join(present, ", "), errConfigThere)
+		return inUse{present}
 	}
 	for _, t := range components.Types {
 		if err := os.MkdirAll(filepath.Join(dir, t.Dir()), 0o755); err != nil {

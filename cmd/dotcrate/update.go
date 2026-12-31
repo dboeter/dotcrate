@@ -59,7 +59,7 @@ func updateCommand(a updateArgs) command {
 			return screen{}, err
 		}
 		if len(names) == 0 && a.source == "" {
-			return screen{head: answer(fine, "No sources to update yet"), otherwise: []hint{{"dotcrate add <git-url>", "borrow from a repository"}}}, nil
+			return screen{head: answer(fine, "No sources to update yet"), otherwise: []hint{borrowHint}}, nil
 		}
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 		defer stop()

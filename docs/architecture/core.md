@@ -302,8 +302,9 @@ edited one stays and is no longer managed. A `DRIFTED` verdict on a file or
 key that install wrote says what changed since: what is installed (`Edited`),
 what the plan has for it (`Moved`), or both. A `MISSING` verdict on a key
 that install wrote says that somebody took it out (`Removed`), as does the
-`add` of `MergeChanges`. An `INVALID` verdict on a
-destination below a linked directory names that link (`Link`).
+`add` of `MergeChanges`. A verdict on a planned key says when a renderer builds
+it (`Rendered`), as the one that registers hook components does. An `INVALID`
+verdict on a destination below a linked directory names that link (`Link`).
 A `merge` destination gets one verdict per owned path (`Key`), or a single
 `INVALID` one when the destination is a symlink,
 malformed, or holds a non-object where an owned path needs an object.
