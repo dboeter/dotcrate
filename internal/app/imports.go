@@ -25,9 +25,9 @@ type ImportListing struct {
 	// nothing can be imported then, since no ownership is known.
 	RecordsError string
 	Components   []ImportComponent // in components.Types order, then by name
-	// Managed counts the components left out of Components because
-	// DotCrate placed every copy of them and the copies are unchanged.
-	Managed int
+	// Managed names the components left out of Components because DotCrate
+	// placed every copy of them and the copies are unchanged, as type/name.
+	Managed []string
 	// Notes are what stands there and is no component: it needs a step by
 	// hand, or another installer manages it.
 	Notes []ImportNote
@@ -139,7 +139,7 @@ func (s *Session) imports(ctx context.Context) (ImportListing, error) {
 	skills := map[string]ImportComponent{}
 	for _, c := range groupCopies(view) {
 		if !slices.ContainsFunc(c.Copies, func(p ImportCopy) bool { return p.Ownership != OwnerManaged }) {
-			out.Managed++
+			out.Managed = append(out.Managed, string(c.Type)+"/"+c.Name)
 			continue
 		}
 		if o, ok := listed[c.Name]; ok && c.Type == Skills {

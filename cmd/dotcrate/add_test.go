@@ -327,14 +327,24 @@ func TestAddOfARepositoryThatGitCannotRead(t *testing.T) {
 		}
 	}
 	// what git says about a repository that is private or not there
-	err := unreadable("https://github.com/acme/nope", "", errors.New("git ls-remote: exit status 128\n  | fatal: could not read Username for 'https://github.com': terminal prompts disabled"))
+	err := unreadable("https://github.com/acme/nope", "", errors.New("git ls-remote: exit status 128\n  | fatal: could not read Username for 'https://github.com': terminal prompts disabled"), false)
 	mustSay(t, "a private repository", seen(explain("", err)), `✗ Cannot read acme/nope
 
   | fatal: could not read Username for 'https://github.com': terminal prompts disabled
 
   It is not there, or it is private and git cannot sign in
 `)
-	if err := errors.New("lock held"); unreadable("https://github.com/acme/nope", "", err) != err {
+	// a pin is tried twice, and the user name in an address can be a token
+	asks := "git fetch: exit status 128\n  | fatal: could not read Password for 'https://" + "T0KEN" + "@example.com': terminal prompts disabled"
+	const asked = "fatal: could not read Password for 'https://example.com': terminal prompts disabled\n"
+	err = errors.New(asks + "\n" + asks)
+	mustSay(t, "a token", seen(explain("", unreadable("one", "", err, false))), "✗ Cannot read one\n\n  | "+asked+"\n  It is not there, or it is private and git cannot sign in\n")
+	if all := seen(explain("", unreadable("one", "", err, true))); strings.Count(all, asked) != 2 || strings.Contains(all, "T0KEN") {
+		t.Errorf("a token, with -v\n%s", all)
+	}
+	err = unreadable("git@example.com:acme/nope", "v1", errors.New("git fetch: exit status 128\n  | git@example.com: Permission denied (publickey).\n  | fatal: Could not read from remote repository.\n  | \n  | Please make sure you have the correct access rights\n  | and the repository exists."), false)
+	mustSay(t, "no key", seen(explain("", err)), "✗ Cannot read acme/nope at v1\n\n  | git@example.com: Permission denied (publickey).\n\n  -v shows all that git printed\n")
+	if err := errors.New("lock held"); unreadable("https://github.com/acme/nope", "", err, false) != err {
 		t.Error("another error than git's lost its words")
 	}
 }

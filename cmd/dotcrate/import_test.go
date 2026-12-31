@@ -461,7 +461,7 @@ func TestImportPreviewCountsWhatWaitsAnyway(t *testing.T) {
 }
 
 // What is left out for one reason has the reason once, also with -v. What
-// DotCrate placed is no part of that: dotcrate status -v names it.
+// DotCrate placed is no part of that: it is counted, and with -v named.
 func TestImportSaysOnceWhyItLeavesThingsOut(t *testing.T) {
 	cfg, home := manyHome(t, 2)
 	mustDo(t, cfg, home, "install")
@@ -484,6 +484,7 @@ func TestImportSaysOnceWhyItLeavesThingsOut(t *testing.T) {
       ~/.claude/skills/drafts
       ~/.codex/skills/drafts
 
-  DotCrate manages 2 components here already, dotcrate status -v names them
+  DotCrate manages 2 components here already
+    skills   s01, s02
 `)
 }

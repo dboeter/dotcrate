@@ -243,8 +243,8 @@ func TestImportsExplainOwnership(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if l.Managed == 0 {
-		t.Error("no managed component was counted")
+	if !slices.Equal(l.Managed, []string{"skills/gamma", "agents/helper"}) {
+		t.Errorf("managed = %v", l.Managed)
 	}
 	owners := map[string]string{}
 	for _, c := range l.Components {

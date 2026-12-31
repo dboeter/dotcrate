@@ -199,7 +199,7 @@ entry that is no component, an instruction file, settings keys, and
 hooks that another tool registered. `Unread` marks a place that was not
 looked in, `InTheWay` a link that stops an install, and `Target` says where
 a link leads. A component of which DotCrate placed
-every copy is only counted (`Managed`). When a link stops an install, core
+every copy is only named (`Managed`). When a link stops an install, core
 sends the user to this listing. So the notes also name each such link that
 no copy names: one inside a component, or one outside the runtimes'
 directories, such as `~/.dotcrate`.

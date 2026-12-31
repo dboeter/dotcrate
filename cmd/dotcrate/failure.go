@@ -3,6 +3,8 @@ package main
 import (
 	"errors"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/dboeter/dotcrate/internal/configdir"
@@ -40,49 +42,76 @@ func explain(home string, err error) screen {
 	return s
 }
 
-// downloadFailed words a run of vendir that failed: why, and what git said about
-// which source. verbose shows all that vendir printed, which starts with the
-// config. Another error stays as it is.
+// downloadFailed words a run of vendir that failed: why, what git said about
+// which source, and what else went wrong after it. verbose shows all that vendir
+// printed, which starts with the config. Another error stays as it is.
 func downloadFailed(home string, err error, verbose bool) error {
 	e := (*fetch.SyncError)(nil)
 	if !errors.As(err, &e) {
 		return err
 	}
 	head := "The download failed"
-	if why := history.Why(err); why != "" {
+	_, after, _ := strings.Cut(err.Error(), e.Error())
+	if rest, undone := strings.CutSuffix(after, "; nothing was added"); undone {
+		head, after = "Nothing added, the download failed", rest
+	}
+	if why := history.Why(e); why != "" {
 		head += ", " + why
 	}
 	s := screen{head: answer(stopped, head)}
-	source, said := e.Said()
-	if verbose || len(said) == 0 {
+	switch source, said := e.Said(); {
+	case verbose:
 		s.add(errorLines(withoutPassword(shortened(home, textfmt.EscapeError(e))))...)
-		return failure{s, err}
+	case len(said) == 0:
+		s.add("  " + plain("vendir sync: "+e.Err.Error()))
+	default:
+		s.addReason(home, source, said)
 	}
+	for l := range strings.Lines(after) { // the output of a second run is marked
+		l = withoutPassword(shortened(home, strings.TrimSpace(strings.TrimPrefix(l, ";"))))
+		switch {
+		case l == "":
+		case !strings.HasPrefix(l, "|"):
+			s.add("  " + mark(attention) + " " + plain(strings.ToUpper(l[:1])+l[1:]))
+		case verbose:
+			last := len(s.blocks) - 1
+			s.blocks[last] = append(s.blocks[last], "  "+plain(l))
+		}
+	}
+	if !verbose && len(e.Output) > 0 {
+		s.add(dim("  -v shows all that vendir printed"))
+	}
+	return failure{s, err}
+}
+
+// addReason shows what git or vendir said of source, if it named one.
+func (s *screen) addReason(home, source string, said []string) {
 	var rows []row
+	var lines []text
 	for i, l := range said {
 		r := row{what: plain(source), where: plain(withoutPassword(shortened(home, l)))}
 		if i > 0 {
 			r.what = ""
 		}
-		if source == "" {
-			s.add("  | " + r.where)
-			continue
-		}
-		rows = append(rows, r)
+		rows, lines = append(rows, r), append(lines, "  | "+r.where)
 	}
-	s.add(table(rows, false)...)
-	s.add(signIn(strings.Join(said, "\n"))...)
-	s.add(dim("  -v shows all that vendir printed"))
-	return failure{s, err}
+	if source == "" {
+		s.add(lines...)
+	} else {
+		s.add(table(rows, false)...)
+	}
+	s.add(signIn(said)...)
 }
 
 // signIn explains what git says of a repository that it needs a login for.
-func signIn(said string) []text {
-	if !strings.Contains(said, "could not read Username") {
+func signIn(said []string) []text {
+	if !slices.ContainsFunc(said, asksLogin.MatchString) {
 		return nil
 	}
 	return []text{"  It is not there, or it is private and git cannot sign in"}
 }
+
+var asksLogin = regexp.MustCompile("could not read (Username|Password)")
 
 // cause is the first line of err, and the others. The record of the plan that
 // it is about stays out: it is long, and the path in the reason says it.

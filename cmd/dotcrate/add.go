@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/dboeter/dotcrate/internal/app"
+	"github.com/dboeter/dotcrate/internal/fetch"
 	"github.com/dboeter/dotcrate/internal/plan"
 	"github.com/dboeter/dotcrate/internal/textfmt"
 	"github.com/dboeter/dotcrate/internal/tui"
@@ -92,7 +93,7 @@ func addCommand(a addArgs, interactive bool) command {
 			b, err = s.Browse(context.Background(), a.url, a.ref)
 		}
 		if err != nil {
-			return screen{}, unreadable(a.url, a.ref, err)
+			return screen{}, unreadable(a.url, a.ref, err, a.verbose)
 		}
 		if len(a.picks) == 0 {
 			out := candidatesScreen(b, a, had)
@@ -137,9 +138,9 @@ func addCommand(a addArgs, interactive bool) command {
 }
 
 // unreadable words an error of git about the repository at url, most often a
-// mistake in the address.
-func unreadable(url, ref string, err error) error {
-	first, rest, _ := strings.Cut(textfmt.EscapeError(err), "\n")
+// mistake in the address. verbose shows all that git printed.
+func unreadable(url, ref string, err error, verbose bool) error {
+	first, rest, _ := strings.Cut(withoutPassword(textfmt.EscapeError(err)), "\n")
 	if !strings.HasPrefix(first, "git ") {
 		return err
 	}
@@ -148,8 +149,27 @@ func unreadable(url, ref string, err error) error {
 		at += " at " + ref
 	}
 	s := screen{head: answer(stopped, "Cannot read "+at)}
-	s.add(errorLines(cmp.Or(rest, first))...)
-	s.add(signIn(rest)...)
+	var printed strings.Builder
+	for l := range strings.Lines(rest) {
+		if l, ok := strings.CutPrefix(l, "  | "); ok { // the others name a git command
+			printed.WriteString(l)
+		}
+	}
+	said, all := fetch.Reasons(printed.String())
+	if verbose || len(said) == 0 {
+		s.add(errorLines(cmp.Or(rest, first))...)
+		all = true
+	} else {
+		var lines []text
+		for _, l := range said {
+			lines = append(lines, "  | "+plain(l))
+		}
+		s.add(lines...)
+	}
+	s.add(signIn(said)...)
+	if !all {
+		s.add(dim("  -v shows all that git printed"))
+	}
 	return failure{s, err}
 }
 

@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -39,6 +40,30 @@ func TestAFailedDownloadSaysWhy(t *testing.T) {
 	if err := errors.New("lock held"); downloadFailed("", err, false) != err {
 		t.Error("another error lost its words")
 	}
+	// what is joined to it needs somebody too, and the output of a second run does not
+	home := filepath.FromSlash("/home/x")
+	left := errors.New("vendir's temporary clone could not be removed and can hold the source's password: delete " + filepath.Join(home, "cfg", ".vendir-tmp-1") + " (permission denied)")
+	const lost = "✗ The download failed\n\n  acme   fatal: one\n\n"
+	const one = "    Git [x]: exit status 128 (stderr: fatal: one\n)\n"
+	for name, c := range map[string]struct {
+		err  error
+		want string
+	}{
+		"a clone that stays": {errors.Join(failed(one), left), lost + "  ! Vendir's temporary clone could not be removed and can hold the source's password: delete ~/cfg/.vendir-tmp-1 (permission denied)\n"},
+		"a lock that is not put back": {fmt.Errorf("%w; putting back the old dotcrate.lock also failed: %w", failed(one), errors.New("disk full")),
+			lost + "  ! Putting back the old dotcrate.lock also failed: disk full\n"},
+		"an add that is undone": {fmt.Errorf("%w; nothing was added", errors.Join(failed(one), left)),
+			strings.Replace(lost, "The", "Nothing added, the", 1) + "  ! Vendir's temporary clone could not be removed and can hold the source's password: delete ~/cfg/.vendir-tmp-1 (permission denied)\n"},
+		"an add that is not": {fmt.Errorf("%w; fetching upstream/ back failed: %w", failed(one), failed(one)), lost + "  ! Fetching upstream/ back failed: fetch: vendir sync: exit status 1\n"},
+	} {
+		mustSay(t, name, seen(explain("", downloadFailed(home, c.err, false))), c.want+"\n  -v shows all that vendir printed\n")
+		if all := filepath.ToSlash(seen(explain("", downloadFailed(home, c.err, true)))); strings.Contains(all, "S3CRET") || strings.Count(all, "vendir: Error:") != strings.Count(c.err.Error(), "vendir: Error:") ||
+			!strings.Contains(all, strings.TrimSpace(strings.Split(c.want, "\n\n")[2])) {
+			t.Errorf("%s -v says\n%s", name, all)
+		}
+	}
+	mustSay(t, "nothing said", seen(explain("", downloadFailed("", &fetch.SyncError{Err: errors.New("signal: killed"), Output: []byte("apiVersion: vendir.k14s.io/v1alpha1\n" + config)}, false))),
+		"✗ The download failed\n\n  vendir sync: signal: killed\n\n  -v shows all that vendir printed\n")
 	mustSay(t, "no output", seen(explain("", downloadFailed("", &fetch.SyncError{Err: errors.New("signal: killed")}, false))), "✗ The download failed\n\n  vendir sync: signal: killed\n")
 }
 
