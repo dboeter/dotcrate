@@ -286,7 +286,7 @@ func TestDryRunRefusesADestinationItCannotRead(t *testing.T) {
 	if !errors.Is(err, errReported) {
 		t.Errorf("dry run = %v", err)
 	}
-	mustHave(t, "the dry run", out, "✗ Install would stop, something is in the way\n\n  ✗ skills/foo   codex   ", "\n      ~/.codex/skills/foo/SKILL.md\n")
+	mustHave(t, "the dry run", out, "✗ Install would stop, something is in the way\n\n  ✗ skills/foo   codex   ", "\n      ✗ ~/.codex/skills/foo/SKILL.md\n")
 	out, err = do(cfg, home, "install")
 	if err == nil {
 		t.Error("install ran")

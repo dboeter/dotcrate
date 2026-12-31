@@ -249,7 +249,7 @@ func TestALongListFoldsButKeepsWhatIsTheUsers(t *testing.T) {
   ~ codex    16 skills   out of date
   -v names each of them
 
-  ~ skills/s03   claude   edited there
+  ~ skills/s03   claude   edited there, out of date
 
 → dotcrate install
 `)
@@ -376,12 +376,28 @@ func TestSettingsValuesThatAreShown(t *testing.T) {
 		{"/githubPat", "", `"x"`, ""},
 		{"/pathToTheme", "", `"x"`, `: "x"`},
 		{"/webhook", "", `"x"`, ""},
-		{"/x", "", `{"bearer":"x"}`, ""},
+		{"/pwd", "", `"x"`, ""},
+		{"/dbCreds", "", `"x"`, ""},
+		{"/jwt", "", `"x"`, ""},
+		{"/x/otp", "", `"x"`, ""},
+		{"/psk", "", `"x"`, ""},
+		{"/pin", "", `"x"`, ""},
+		{"/githubPAT", "", `"x"`, ""},
+		{"/GH_PAT", "", `"x"`, ""},
+		{"/connectionString", "", `"x"`, ""},
+		{"/notify", "", `["say","x"]`, ""},
+		{"/upstream", "", `"http://u:p@h"`, ""}, // an address can hold one
+		{"/pinned", "", `"x"`, `: "x"`},
+		{"/pattern", "", `"x"`, `: "x"`},
+		{"/tui/notifications", "", `"x"`, `: "x"`},
 		{"/includeCoAuthoredBy", "true", "false", ": true → false"},
 	} {
 		if got := values(core.KeyChange{Key: c.key, Old: c.old, New: c.new}); got != c.want {
 			t.Errorf("%s: %q, want %q", c.key, got, c.want)
 		}
+	}
+	if got := values(core.KeyChange{Key: "/servers", New: `[{t = "x"}]`, Fields: []string{"name", "token"}}); got != "" {
+		t.Errorf("a secret below a key: %q", got)
 	}
 	for _, c := range []struct {
 		k    core.KeyChange
@@ -389,10 +405,10 @@ func TestSettingsValuesThatAreShown(t *testing.T) {
 	}{
 		{core.KeyChange{Key: "/model", Op: core.ChangeSet, Old: `"opus"`, New: `"sonnet"`}, ""}, // the line has them
 		{core.KeyChange{Key: "/env/TOKEN", Op: core.ChangeSet, Old: `"a"`, New: `"b"`}, "value left out, it can be a secret"},
-		{core.KeyChange{Key: "/deny", Op: core.ChangeSet, Old: `["a","a","b","\u001b[2J a long one of the user"]`, New: `["b","a",{"c":1}]`}, `- "a"|- "\u001b[2J a long one of the user"|+ {"c":1}`},
-		{core.KeyChange{Key: "/deny", Op: core.ChangeSet, Old: `["a","a longer one of the user"]`, New: `["a longer one of the user","a"]`}, "the same entries in another order"},
+		{core.KeyChange{Key: "/deny", Op: core.ChangeSet, Old: strings.Repeat("o", 40), New: "n", OldItems: []string{`"a"`, `"a"`, `"b"`, `"\u001b[2J"`}, NewItems: []string{`"b"`, `"a"`, `{c = 1}`}}, `- "a"|- "\u001b[2J"|+ {c = 1}`},
+		{core.KeyChange{Key: "/deny", Op: core.ChangeSet, Old: strings.Repeat("o", 40), New: "n", OldItems: []string{"1", "2"}, NewItems: []string{"2", "1"}}, "the same entries in another order"},
 		{core.KeyChange{Key: "/about", Op: core.ChangeAdd, New: `"a sentence that does not fit in a line"`}, `+ "a sentence that does not fit in a line"`},
-		{core.KeyChange{Key: "/about", Op: core.ChangeRemove, Old: `["x","a sentence that does not fit in a line"]`}, `- "x"|- "a sentence that does not fit in a line"`},
+		{core.KeyChange{Key: "/about", Op: core.ChangeRemove, Old: strings.Repeat("o", 40), OldItems: []string{"1", "2"}}, "- 1|- 2"},
 		{core.KeyChange{Key: "/about", Op: core.ChangeLeave, Old: `"a sentence that does not fit in a line"`}, ""}, // nothing happens to it
 	} {
 		var got []string

@@ -196,7 +196,7 @@ func TestStatusNamesThePartOfAComponent(t *testing.T) {
 		write(t, filepath.Join(installed, "ref", "one.md"), "mine")
 		mustSay(t, "status", mustDo(t, cfg, home, "status"), `! 1 component needs attention
 
-  ! skills/a   claude   ref/one.md stays, you edited it
+  ! skills/a   claude   ref/one.md stays because you edited it
   ~ skills/a   codex    out of date
 
 → dotcrate install
@@ -219,7 +219,7 @@ func TestStatusNamesThePartOfAComponent(t *testing.T) {
 		write(t, filepath.Join(installed, "ref", "one.md"), "mine")
 		mustSay(t, "the uninstall", mustDo(t, cfg, home, "uninstall"), `✓ Removed 1 component from claude and codex
 
-  ! skills/a   claude   ref/one.md left there, you edited it
+  - skills/a   claude   ref/one.md left there, you edited it
 
 → dotcrate install   puts everything back
 `)
@@ -229,7 +229,7 @@ func TestStatusNamesThePartOfAComponent(t *testing.T) {
 		write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills: all\n")
 		mustDo(t, cfg, home, "install")
 		write(t, filepath.Join(installed, "ref", "one.md"), "mine")
-		mustHave(t, "the uninstall", mustDo(t, cfg, home, "uninstall"), "✓ Removed 1 component from claude\n\n  ! skills/a   claude   ref/one.md left there, you edited it\n")
+		mustHave(t, "the uninstall", mustDo(t, cfg, home, "uninstall"), "✓ Removed 1 component from claude\n\n  - skills/a   claude   ref/one.md left there, you edited it\n")
 	})
 	// what of a component stays or is gone counts as files: the component
 	// itself stays managed, unless all of it is meant
@@ -267,7 +267,7 @@ func TestStatusNamesThePartOfAComponent(t *testing.T) {
 			}
 		}, `1 component would change
 
-  ! skills/a   claude, codex   ref/one.md stays, you edited it
+  ~ skills/a   claude, codex   ref/one.md stays, you edited it
 `},
 		{"all of it gone", func(t *testing.T, source, claude, codex string) {
 			for _, dir := range []string{source, claude, codex} {
@@ -285,7 +285,7 @@ func TestStatusNamesThePartOfAComponent(t *testing.T) {
 			c.change(t, source, installed, filepath.Join(home, ".codex", "skills", "a"))
 			mustSay(t, "the dry run", mustDo(t, cfg, home, "install", "--dry-run"), c.want+"\n→ dotcrate install\n")
 			if c.name == "several" {
-				mustHave(t, "status", mustDo(t, cfg, home, "status"), "  ! skills/a   claude   4 files stay, you edited them\n")
+				mustHave(t, "status", mustDo(t, cfg, home, "status"), "  ! skills/a   claude   4 files stay because you edited them\n")
 			}
 		})
 	}

@@ -99,7 +99,7 @@ func TestNoNextStepThatInstallWouldRefuse(t *testing.T) {
 		}, "✗ settings.json   claude   not valid JSON"},
 		"a file where a directory must be": {"skills: all", func(t *testing.T, home string) {
 			write(t, filepath.Join(home, ".claude", "skills", "a"), "a file")
-		}, "✗ skills/a   claude   ~/.claude/skills/a is a file, and ~/.claude/skills/a/SKILL.md needs a directory there; move it away\n"},
+		}, "✗ ~/.claude/skills/a   claude   a file, install needs a directory there; move it away\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			home := t.TempDir()

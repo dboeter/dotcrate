@@ -281,9 +281,9 @@ func (c *Change) merge(cfg plan.Config, st state, recs []plan.Record) {
 		c.Reason = c.mergeFault(mergeFormat(st, c.Destination, recs).stateName(), err)
 		return
 	}
-	for i := range c.Keys {
-		c.Keys[i].Old, c.Keys[i].New = "", ""
-		c.Adopts = c.Adopts || c.Keys[i].Op == ChangeAdopt
+	for i, k := range c.Keys {
+		c.Keys[i] = KeyChange{Key: k.Key, Op: k.Op, LocalEdit: k.LocalEdit, Foreign: k.Foreign}
+		c.Adopts = c.Adopts || k.Op == ChangeAdopt
 	}
 	_, serr := os.Lstat(c.Destination)
 	switch {

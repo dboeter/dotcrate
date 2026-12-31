@@ -207,7 +207,7 @@ func (p stop) words(err error, verbose bool) error {
 	past := map[string]string{"install": "installed", "uninstall": "removed"}[p.verb]
 	name := strings.ToUpper(p.verb[:1]) + p.verb[1:]
 	why := append([]text{"  " + mark(stopped) + " " + plain(first)}, rest...)
-	items := p.items(p.before.without(p.still))
+	items := p.done()
 	switch {
 	case p.unknown != nil:
 		s := screen{head: answer(stopped, name+" stopped"), next: []hint{{"dotcrate status", "what is in place now"}}}
@@ -219,7 +219,7 @@ func (p stop) words(err error, verbose bool) error {
 		return failure{s, err}
 	}
 	s := screen{head: answer(stopped, name+" stopped halfway"), next: []hint{{"dotcrate " + p.verb, "does the rest, once that is solved"}}}
-	if what, n := tally(slices.DeleteFunc(slices.Clone(items), func(it item) bool { return !it.written() })); n > 0 {
+	if what, n := tally(slices.DeleteFunc(slices.Clone(items), func(it item) bool { return !it.writes || it.partly })); n > 0 {
 		s.head = answer(stopped, name+" stopped halfway, "+what+" "+strings.Replace(past, "installed", "changed", 1))
 	}
 	s.add(why...)
@@ -227,6 +227,29 @@ func (p stop) words(err error, verbose bool) error {
 	s.noteTakenOver(items)
 	s.addNotes(p.home, p.notes)
 	return failure{s, err}
+}
+
+// done is what was changed before the stop. A component of which a file is left
+// counts for nothing: neither the old one nor the new one is there.
+func (p stop) done() []item {
+	left := p.items(p.still)
+	for _, c := range p.still.files {
+		if c.Merge { // items gives the key of a hook to one hook only
+			left = append(left, p.settings(c, p.still.keys[c.Destination])...)
+		}
+	}
+	items := p.items(p.before.without(p.still))
+	for i := range items {
+		it := &items[i]
+		it.partly = slices.ContainsFunc(left, func(l item) bool {
+			return placeOf(l) == placeOf(*it) || it.kind == kindHook && l.registers != nil && l.where == it.where
+		})
+		if it.partly {
+			it.odd = true
+			it.why = yellow("only a part") + text(strings.Repeat(", ", min(len(it.why), 1))) + it.why
+		}
+	}
+	return items
 }
 
 // fetchFirst brings upstream/ to the lock, and says so when that changed it.
@@ -503,7 +526,7 @@ func uninstallCommand(verbose bool) command {
 			default:
 				plain = append(plain, it)
 			}
-			if !it.written() { // it stays, or somebody removed it before
+			if !it.writes { // it stays, or somebody removed it before
 				continue
 			}
 			removed = append(removed, it)

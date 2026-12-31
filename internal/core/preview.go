@@ -37,6 +37,11 @@ type KeyChange struct {
 	// Foreign is a LocalEdit of a key dotcrate has no record of writing, so
 	// the value is the user's or another tool's.
 	Foreign bool
+	// OldItems and NewItems are the entries of Old and New when that is a
+	// list. Fields names every key inside the two, sorted: each can hold a
+	// secret, as an owned path can.
+	OldItems, NewItems []string
+	Fields             []string
 }
 
 // DestChanges is what install would do to one merge destination.
@@ -158,14 +163,49 @@ func destChanges(cfg plan.Config, st state, dest string, recs []plan.Record) ([]
 		default:
 			continue // dropped and already gone
 		}
+		c.OldItems, c.NewItems = items(old, show), items(nu, show)
+		c.Fields = fieldsIn(old, nu)
 		out = append(out, c)
 	}
 	for _, p := range st.Entries[filepath.Clean(dest)].Created {
 		old, had := getPath(before.doc, parsePointer(p))
 		if _, has := getPath(afterObj, parsePointer(p)); had && !has {
-			out = append(out, KeyChange{Key: p, Op: ChangeParent, Old: show(old)})
+			out = append(out, KeyChange{Key: p, Op: ChangeParent, Old: show(old), Fields: fieldsIn(old)})
 		}
 	}
 	slices.SortStableFunc(out, func(a, b KeyChange) int { return strings.Compare(a.Key, b.Key) })
 	return out, nil
+}
+
+// items is each entry of a list as show writes it, and nil for another value.
+func items(v any, show func(any) string) []string {
+	list, _ := v.([]any)
+	var out []string
+	for _, e := range list {
+		out = append(out, show(e))
+	}
+	return out
+}
+
+// fieldsIn names every key inside vs, at any depth.
+func fieldsIn(vs ...any) []string {
+	names := map[string]bool{}
+	var walk func(any)
+	walk = func(v any) {
+		switch x := v.(type) {
+		case []any:
+			for _, e := range x {
+				walk(e)
+			}
+		case map[string]any:
+			for name, e := range x {
+				names[name] = true
+				walk(e)
+			}
+		}
+	}
+	for _, v := range vs {
+		walk(v)
+	}
+	return slices.Sorted(maps.Keys(names))
 }

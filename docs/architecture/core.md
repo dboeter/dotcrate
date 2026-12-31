@@ -286,7 +286,9 @@ every merge destination the plan or the state names: `add`, `change`
 (a dropped path whose value was edited), `remove-parent` (a parent
 dotcrate created that the removal leaves empty), or `adopt` (the value is
 equal, so nothing is written, but install records it as its own, and an
-uninstall then removes it). Neither writes nor
+uninstall then removes it). Each change holds both values, the entries of a list
+apart, and the name of every key inside them, by which an interface knows that a
+value can be a secret. Neither writes nor
 locks. `dotcrate install --dry-run` names them, and fails
 when a planned destination cannot be merged, since install refuses it.
 

@@ -1,7 +1,7 @@
 package main
 
 import (
-	"path/filepath"
+	"cmp"
 	"slices"
 	"strings"
 
@@ -31,22 +31,40 @@ type item struct {
 	mark       string
 	detail     text // which key of a settings file; a short list leaves it out
 	why        text
+	gist       text // why, in a line that counts many things
 	// odd keeps the item a row of its own in a long list: it is about work
 	// of the user, or it stops the command.
 	odd bool
-	// stays: nothing is written for it, and DotCrate stops managing it. part:
-	// that is about some files of a component, not all of it. writes: something
-	// is written for it after all, which another line would say.
-	stays, part, writes bool
+	// writes: the command writes or removes a file of it. starts and stops are
+	// the files that DotCrate begins or ceases to manage without that, and
+	// whole says that those are all of it.
+	writes        bool
+	starts, stops []string
+	whole         bool
+	// partly: the command stopped before it was done with it.
+	partly bool
 	// own: DotCrate's own list of the skills, which follows from them.
 	own bool
 	// linked: a link for a directory, of which dotcrate import knows more.
 	linked bool
-	files  []text // what -v adds
+	// registers: this key of a settings file registers hooks, and so belongs to
+	// a hook that changes too.
+	registers *file
+	files     []text // what -v adds
 }
 
-// written reports whether the command writes or removes a file for it.
-func (it item) written() bool { return it.writes || it.mark != same && !it.stays }
+// managed is what sum counts for paths, which are files of it: it as a whole,
+// or each file.
+func (it item) managed(paths []string) []item {
+	if it.whole && len(paths) > 0 {
+		return []item{it}
+	}
+	var out []item
+	for _, p := range paths {
+		out = append(out, item{kind: kindFile, name: p})
+	}
+	return out
+}
 
 // place is one thing at one runtime.
 type place struct{ kind, name, where string }
@@ -75,28 +93,15 @@ func placedAt(home, path, typ, name string) item {
 	return it
 }
 
-// partOf names a file of the component name as people know it: by its path
-// inside the component.
-func partOf(home, path, name string) string {
+// runtimeDirs are the directories where the runtimes keep their components.
+func runtimeDirs(home string) []string {
+	var out []string
 	for _, rt := range adapters.Runtimes() {
 		for _, l := range rt.Locations(home) {
-			if rest, ok := strings.CutPrefix(path, filepath.Join(l.Path, name)+string(filepath.Separator)); ok {
-				return filepath.ToSlash(rest)
-			}
+			out = append(out, l.Path)
 		}
 	}
-	return filepath.Base(path)
-}
-
-// severally makes a reason about one file one about more.
-var severally = strings.NewReplacer("stays", "stay", "edited it", "edited them", "its place", "their place")
-
-// ofFiles says which files of a component a reason is about.
-func ofFiles(files []string, why text) text {
-	if len(files) > 1 {
-		why = text(severally.Replace(string(why)))
-	}
-	return plain(some(files, "file")+" ") + why
+	return out
 }
 
 // foldAbove is the longest list that people still read.
@@ -123,7 +128,7 @@ func (s *screen) list(items []item, verbose bool) {
 			odd = append(odd, it)
 			continue
 		}
-		k := key{it.where, it.mark, it.why}
+		k := key{it.where, it.mark, cmp.Or(it.gist, it.why)}
 		if groups[k] == nil {
 			order = append(order, k)
 		}

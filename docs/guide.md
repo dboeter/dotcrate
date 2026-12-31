@@ -396,8 +396,8 @@ then the command that you most likely want next. This is `dotcrate status`:
 - **`-v` gives the details.** It works on every command, and adds each file, path
   and reason. `--verbose` is the same.
 - **A setting shows its old and new value**, or with `-v` when that is long: of a
-  list, the entries that go and come. A value is left out when the name of its key
-  suggests a secret, such as a token, a command or an address.
+  list, the entries that go and come. A value is left out when the name of its key,
+  or of one inside it, suggests a secret, such as a token, a command or an address.
 - **A long list gets short.** More than 15 things that change or need attention
   are counted per runtime. Your own work keeps a line of its own, such as an edit
   that install replaces.

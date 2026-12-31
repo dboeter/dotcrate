@@ -1,11 +1,11 @@
 package main
 
 import (
-	"encoding/json"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/dboeter/dotcrate/internal/adapters"
@@ -43,13 +43,16 @@ func foresee(cfg plan.Config, home string, records []plan.Record) (forecast, err
 	return f, err
 }
 
-// without is what f has and still has not: what happened between the two.
+// without is what f has and still has not: what happened between the two. It
+// keeps the files that were as they must be, which tell a new component from
+// an old one.
 func (f forecast) without(still forecast) forecast {
 	out := forecast{keys: f.keys}
 	for _, c := range f.files {
-		if !slices.ContainsFunc(still.files, func(s core.Change) bool {
+		same := func(s core.Change) bool {
 			return s.Destination == c.Destination && s.Action == c.Action && s.Adopts == c.Adopts
-		}) {
+		}
+		if fateOf(c) == fateFine || !slices.ContainsFunc(still.files, same) {
 			out.files = append(out.files, c)
 		}
 	}
@@ -71,18 +74,11 @@ type changes struct {
 func (w changes) sum(items []item) string {
 	var writes, starts, stops []item
 	for _, it := range items {
-		switch {
-		case it.written():
+		if it.writes {
 			writes = append(writes, it)
-		case it.mark == same:
-			starts = append(starts, it)
-		case it.part: // DotCrate goes on with the rest of the component
-			for _, f := range it.files {
-				stops = append(stops, item{kind: kindFile, name: string(f)})
-			}
-		default:
-			stops = append(stops, it)
 		}
+		starts = append(starts, it.managed(it.starts)...)
+		stops = append(stops, it.managed(it.stops)...)
 	}
 	if what, n := tally(writes); n > 0 {
 		return w.tense(what+" would change", "Installed, "+what+" changed")
@@ -132,50 +128,44 @@ func locationKind(home, path string) adapters.LocationKind {
 // register hooks follow from the hooks themselves, and DotCrate's own list
 // of skills from the skills, so they show only when nothing else does.
 func (w changes) items(f forecast) []item {
-	var stops, parts, settings, own []item
-	type thing struct{ kind, name, where string }
-	var order []thing
-	files := map[thing][]core.Change{}
+	var stops []obstacle
+	var settings, own []item
+	var order []place
+	groups, at := map[place]fates{}, map[place]item{}
 	for _, c := range f.files {
 		switch {
 		case c.Action == core.ActionRefuse:
-			stops = append(stops, w.stop(c))
+			stops = append(stops, w.obstacle(c))
 		case c.Merge:
 			settings = append(settings, w.settings(c, f.keys[c.Destination])...)
 		case strings.HasPrefix(c.Destination, core.StateDir(w.home)+string(filepath.Separator)):
-			at := thingAt(w.home, c.Destination)
-			at.own = true
-			own = append(own, w.file(at, []core.Change{c})...)
-		default:
-			at := w.thing(c)
-			k := thing{at.kind, at.name, at.where}
-			if files[k] == nil {
-				order = append(order, k)
+			it := thingAt(w.home, c.Destination)
+			it.own = true
+			if it, any := (fates{w.file(c, it)}).row(w.home, it, w.say); any {
+				own = append(own, it)
 			}
-			files[k] = append(files[k], c)
+		default:
+			it := w.thing(c)
+			k := placeOf(it)
+			if groups[k] == nil {
+				order = append(order, k)
+				at[k] = it
+			}
+			groups[k] = append(groups[k], w.file(c, it))
 		}
 	}
+	settings = register(settings, order, groups)
+	var parts []item
 	for _, k := range order {
-		parts = append(parts, w.file(w.thing(files[k][0]), files[k])...)
+		if it, any := groups[k].row(w.home, at[k], w.say); any {
+			parts = append(parts, it)
+		}
 	}
 	rank := []string{kindSkill, kindAgent, kindHook, kindInstructions, kindSettings, kindFile}
 	slices.SortStableFunc(parts, func(a, b item) int {
 		return slices.Index(rank, a.kind) - slices.Index(rank, b.kind)
 	})
-	for _, it := range settings {
-		if it.kind != kindHook {
-			parts = append(parts, it)
-			continue
-		}
-		// the hook that it registers is above, when it changes too
-		it.kind = kindSetting
-		i := slices.IndexFunc(parts, func(p item) bool { return p.kind == kindHook && p.where == it.where })
-		if i < 0 || it.odd {
-			parts = append(parts, it)
-		} else {
-			parts[i].files = append(parts[i].files, it.files...)
-		}
-	}
+	parts = append(parts, settings...)
 	for _, it := range own {
 		if len(parts) == 0 || it.odd {
 			parts = append(parts, it)
@@ -183,7 +173,24 @@ func (w changes) items(f forecast) []item {
 			parts[0].files = append(parts[0].files, it.files...)
 		}
 	}
-	return append(stops, parts...)
+	return append(blocked(w.home, stops), parts...)
+}
+
+// register moves each key that registers hooks to the first hook of that
+// runtime that changes too, as one of its files, and returns the others.
+func register(settings []item, order []place, groups map[place]fates) []item {
+	var out []item
+	for _, it := range settings {
+		i := slices.IndexFunc(order, func(k place) bool {
+			return k.kind == kindHook && k.where == it.where && groups[k].mark() != ""
+		})
+		if it.registers == nil || it.odd || i < 0 {
+			out = append(out, it)
+			continue
+		}
+		groups[order[i]] = append(groups[order[i]], *it.registers)
+	}
+	return out
 }
 
 // thing names what c is a file of. The plan knows a component's name; for a
@@ -196,114 +203,70 @@ func (w changes) thing(c core.Change) item {
 	return it
 }
 
-// file words the changes of one component's files at one runtime.
-func (w changes) file(at item, files []core.Change) []item {
-	at.mark = changed
+func (w changes) obstacle(c core.Change) obstacle {
+	o := obstacle{at: w.thing(c), path: c.Destination, reason: c.Reason}
+	if c.Link != c.Destination {
+		o.link = c.Link
+	}
+	return o
+}
+
+func (w changes) file(c core.Change, at item) file {
+	f := file{path: c.Destination, name: partOf(w.home, c.Destination, at.name), fate: fateOf(c)}
 	switch {
-	case !slices.ContainsFunc(files, func(c core.Change) bool { return c.Action != core.ActionCreate }):
-		at.mark = added
-	case !slices.ContainsFunc(files, func(c core.Change) bool { return c.Owner != "" }): // the config has it no more
-		at.mark = gone
+	case c.Action == core.ActionReplaceLink:
+		f.says = w.tense("replaces a link to "+tilde(w.home, c.Target)+", which leads nowhere", "replaced a link to "+tilde(w.home, c.Target)+", which led nowhere")
+	case f.fate == fateForeign && c.Link != "":
+		f.says = w.tense("replaces", "replaced") + " a link to " + tilde(w.home, c.Target) + ", which stays as it is"
 	}
-	var out []item
-	var about [][]string // the files of each of out, by their path in the component
-	for _, c := range files {
-		it, fileMark := w.action(at, c)
-		if fileMark == "" {
-			continue
-		}
-		i := slices.IndexFunc(out, func(o item) bool { return o.why == it.why && o.mark == it.mark })
-		if i < 0 {
-			i = len(out)
-			out, about = append(out, it), append(about, nil)
-		}
-		out[i].files = append(out[i].files, mark(fileMark)+" "+plain(tilde(w.home, c.Destination)))
-		about[i] = append(about[i], partOf(w.home, c.Destination, at.name))
-	}
-	allGone := at.mark == gone && len(out) == 1
-	for i := range out {
-		if it := &out[i]; it.stays && len(files) > 1 && !allGone { // the rest of the component is another matter
-			it.part = true
-			it.why = ofFiles(about[i], it.why)
-		}
-	}
-	return most(out)
+	return f
 }
 
-// action says what c does to it, and the mark of the file itself. No mark
-// means that nothing happens.
-func (w changes) action(it item, c core.Change) (item, string) {
-	fileMark := changed
+func fateOf(c core.Change) fate {
 	switch c.Action {
-	case core.ActionNone:
-		switch {
-		case c.Adopts:
-			it.mark = same
-			return it, same
-		case c.Owner == "":
-			it.stays, it.why = true, dim(goneAlready)
-			return it, gone
-		}
-		return it, ""
 	case core.ActionCreate:
-		fileMark = added
-	case core.ActionDelete:
-		fileMark = gone
+		return fateMissing
 	case core.ActionReplace, core.ActionReplaceLink:
-		it.why = yellow(w.replaced(c))
-	case core.ActionRetire:
-		it.mark, fileMark = gone, gone
-		it.why = yellow(w.tense("a file with another name replaces it, your edit is backed up", "a file with another name replaced it, "+w.backedUp("your edit")))
+		switch {
+		case c.Link != "" || c.LocalEdit && !c.Managed:
+			return fateForeign
+		case c.LocalEdit:
+			return fateEdited
+		}
+		return fateOld
+	case core.ActionDelete:
+		return fateDropped
 	case core.ActionRelease:
-		it.mark, fileMark, it.stays = attention, attention, true
-		it.why = yellow(w.tense("stays, you edited it", "left there, you edited it"))
+		return fateKept
 	case core.ActionReleaseOther:
-		it.mark, fileMark, it.stays = attention, attention, true
-		it.why = yellow(w.tense("stays", "left there") + ", something else is in its place")
+		return fateOther
+	case core.ActionRetire:
+		return fateReplaced
 	}
-	it.odd = it.why != ""
-	if it.own && !it.odd {
-		it.why = dim(ownList)
+	switch { // nothing is written
+	case c.Adopts:
+		return fateEqual
+	case c.Owner == "":
+		return fateGone
 	}
-	return it, fileMark
+	return fateFine
 }
 
-// most keeps the lines about one component that say the most: what concerns
-// the user's own work, else what is written. The first one takes the files
-// of those that it leaves out.
-func most(items []item) []item {
-	for _, says := range []func(item) bool{
-		func(it item) bool { return it.odd },
-		item.written,
-	} {
-		first := slices.IndexFunc(items, says)
-		if first < 0 {
-			continue
-		}
-		var out []item
-		var rest []text
-		writes := false
-		for _, it := range items {
-			writes = writes || it.written()
-			if says(it) {
-				out = append(out, it)
-			} else {
-				rest = append(rest, it.files...)
-			}
-		}
-		out[0].files = append(out[0].files, rest...)
-		out[0].writes = writes
-		return out
+// say words what happens to work of the user. The mark says the rest.
+func (w changes) say(f fate) string {
+	switch f {
+	case fateEdited:
+		return w.tense("replaces your edit, after a backup", w.backedUp("your edit"))
+	case fateForeign:
+		return w.tense("replaces a file that DotCrate did not place, after a backup", w.backedUp("the file that was there"))
+	case fateKept:
+		return w.tense("stays, you edited it", "left there, you edited it")
+	case fateOther:
+		return w.tense("stays", "left there") + ", something else is in its place"
+	case fateReplaced:
+		return w.tense("a file with another name replaces it, your edit is backed up", "a file with another name replaced it, "+w.backedUp("your edit"))
 	}
-	return items
-}
-
-// noteTakenOver says what the mark for something equal means to the user, who
-// may have put it there.
-func (s *screen) noteTakenOver(items []item) {
-	if slices.ContainsFunc(items, func(it item) bool { return it.mark == same }) {
-		s.add(dim("  = equal already, DotCrate manages it from then on and an uninstall removes it too"))
-	}
+	return ""
 }
 
 func (w changes) tense(will, did string) string {
@@ -317,92 +280,46 @@ func (w changes) backedUp(what string) string {
 	return what + " is in " + tilde(w.home, core.BackupRoot(w.home))
 }
 
-// replaced says what a write puts out of the way, or nothing when that is
-// what DotCrate itself wrote.
-func (w changes) replaced(c core.Change) string {
-	switch {
-	case c.Action == core.ActionReplaceLink:
-		return w.tense("replaces a link to "+tilde(w.home, c.Target)+", which leads nowhere", "replaced a link to "+tilde(w.home, c.Target)+", which led nowhere")
-	case c.Link != "":
-		return w.tense("replaces", "replaced") + " a link to " + tilde(w.home, c.Target) + ", which stays as it is"
-	case c.LocalEdit && c.Managed:
-		return w.tense("replaces your edit, after a backup", w.backedUp("your edit"))
-	case c.LocalEdit:
-		return w.tense("replaces a file that DotCrate did not place, after a backup", w.backedUp("the file that was there"))
+// noteTakenOver says what it means that something is equal already: the user
+// may have put it there.
+func (s *screen) noteTakenOver(items []item) {
+	if slices.ContainsFunc(items, func(it item) bool { return len(it.starts) > 0 }) {
+		s.add(dim("  Equal already (=): DotCrate manages it from then on, so an uninstall removes it too"))
 	}
-	return ""
 }
 
-// stop is what makes install refuse to start. One linked directory stops
-// every file below it, and is one thing.
-func (w changes) stop(c core.Change) item {
-	it := w.thing(c)
-	it.mark, it.odd = stopped, true
-	it.files = []text{plain(tilde(w.home, c.Destination))}
-	it.why = plain(shortened(w.home, reasonAlone(c.Reason, c.Destination)))
-	switch c.Link {
-	case "":
-	case c.Destination:
-		it.why = linkedFile(w.home, c.Target)
-	default:
-		it.kind, it.name, it.what, it.linked = kindFile, c.Link, plain(tilde(w.home, c.Link)), true
-		it.why = linkedDirectory(w.home, c.Target)
-	}
-	return it
-}
-
-func linkedFile(home, target string) text {
-	return plain("a link to " + tilde(home, target) + ", replace it with a regular file")
-}
-
-func linkedDirectory(home, target string) text {
-	return plain("a link to " + tilde(home, target) + ", install needs a real directory")
-}
-
-// reasonAlone is reason without the path that it is about, since the line
-// names that already.
-func reasonAlone(reason, path string) string {
-	if _, why, ok := strings.Cut(reason, path+": "); ok {
-		return why
-	}
-	return strings.TrimLeft(strings.TrimPrefix(reason, path), ": ")
-}
-
-// settings words the changes of a settings file, one item per key. A key
-// that registers a hook comes back as a hook, for items to place.
+// settings makes a line for each key of a settings file that changes. A key
+// that registers hooks also comes back as a file, for register.
 func (w changes) settings(c core.Change, keys []core.KeyChange) []item {
 	at := w.thing(c)
-	at.kind = kindSetting
 	if c.Action == core.ActionRelease {
-		at.kind, at.mark, at.odd, at.stays = kindSettings, attention, true, true
-		at.why = yellow("stays as it is, no longer managed: " + shortened(w.home, reasonAlone(c.Reason, c.Destination)))
-		return []item{at}
+		at.kind = kindSettings
+		f := file{path: c.Destination, fate: fateKept, says: "stays as it is, no longer managed: " + shortened(w.home, reasonAlone(c.Reason, c.Destination))}
+		it, _ := fates{f}.row(w.home, at, w.say)
+		return []item{it}
 	}
+	at.kind = kindSetting
 	var out, parents []item
 	for _, k := range keys {
-		it := at
-		it.name = c.Destination + "#" + k.Key
-		it.mark = map[string]string{
-			core.ChangeAdd: added, core.ChangeSet: changed, core.ChangeRemove: gone, core.ChangeParent: gone,
-			core.ChangeLeave: attention, core.ChangeAdopt: same, goneAlready: gone,
-		}[k.Op]
-		it.files = append([]text{mark(it.mark) + " " + plain(tilde(w.home, c.Destination)+"#"+k.Key)}, longValues(k)...)
-		it.detail = dim(keyName(k.Key) + values(k))
+		at.name = c.Destination + "#" + k.Key
+		registers := locationKind(w.home, c.Destination) == adapters.LocationHookRegistration || strings.HasPrefix(k.Key, "/hooks/")
+		f := file{path: at.name, name: filepath.Base(c.Destination), fate: keyFates[k.Op]}
 		switch {
-		case k.Op == core.ChangeParent: // follows from the key that was in it
+		case f.fate == fateKept || f.fate == fateEqual || f.fate == fateDropped:
+		case k.Foreign:
+			f.fate, f.says = fateForeign, w.tense("replaces what is there, after a backup", w.backedUp("what was there"))
+		case k.LocalEdit:
+			f.fate = fateEdited
+		}
+		it, _ := fates{f}.row(w.home, at, w.say)
+		it.files = append(it.files, longValues(k)...)
+		it.detail = dim(keyName(k.Key) + values(k))
+		if k.Op == core.ChangeParent { // follows from the key that was in it
 			parents = append(parents, it)
 			continue
-		case k.Op == core.ChangeLeave:
-			it.why, it.odd, it.stays = yellow(w.tense("stays, you edited it", "left there, you edited it")), true, true
-		case k.Op == goneAlready:
-			it.why, it.stays = dim(goneAlready), true
-		case k.Foreign:
-			it.why, it.odd = yellow(w.tense("replaces what is there, after a backup", w.backedUp("what was there"))), true
-		case k.LocalEdit:
-			it.why, it.odd = yellow(w.tense("replaces your edit, after a backup", w.backedUp("your edit"))), true
 		}
-		if locationKind(w.home, c.Destination) == adapters.LocationHookRegistration || strings.HasPrefix(k.Key, "/hooks/") {
-			it.kind = kindHook
+		if f.registration = registers; registers {
+			it.registers = &f
 		}
 		out = append(out, it)
 	}
@@ -413,6 +330,11 @@ func (w changes) settings(c core.Change, keys []core.KeyChange) []item {
 		out[len(out)-1].files = append(out[len(out)-1].files, it.files...)
 	}
 	return out
+}
+
+var keyFates = map[string]fate{
+	core.ChangeAdd: fateMissing, core.ChangeSet: fateOld, core.ChangeAdopt: fateEqual,
+	core.ChangeRemove: fateDropped, core.ChangeParent: fateDropped, core.ChangeLeave: fateKept, goneAlready: fateGone,
 }
 
 // keyName is a JSON pointer as people write a key.
@@ -460,7 +382,13 @@ func longValues(k core.KeyChange) []text {
 	case secret(k):
 		return []text{indent + dim("value left out, it can be a secret")}
 	}
-	was, is := entries(k.Old), entries(k.New)
+	entries := func(items []string, value string) []string {
+		if items == nil && value != "" {
+			return []string{value}
+		}
+		return items
+	}
+	was, is := entries(k.OldItems, k.Old), slices.Clone(entries(k.NewItems, k.New))
 	var out []text
 	for _, v := range was {
 		if i := slices.Index(is, v); i >= 0 {
@@ -478,52 +406,24 @@ func longValues(k core.KeyChange) []text {
 	return out
 }
 
-// entries is each entry of a list, and any other value as the only one.
-func entries(value string) []string {
-	var list []json.RawMessage
-	if value == "" {
-		return nil
-	}
-	if json.Unmarshal([]byte(value), &list) != nil {
-		return []string{value}
-	}
-	var out []string
-	for _, e := range list {
-		out = append(out, string(e))
-	}
-	return out
-}
-
-// secretName matches a key that can hold a password or a token. It errs on
-// the side of yes. A hook, a command and an address often have one in them.
-var secretName = regexp.MustCompile(`(?i:env|header|key|token|secret|pass|auth|credential|cookie|bearer|session|private|cert|sign|salt|dsn|hook|command|args|url)|(?i:(^|[/_-])pat([/_-]|$))|[a-z]Pat([/_A-Z-]|$)`)
-
-// secret reports whether k, or a key inside its values, can hold a secret.
+// secret reports whether k can hold a password or a token, going by its name
+// and by the names inside its values. It errs on the side of yes. An address
+// can have one in it, and so can a command.
 func secret(k core.KeyChange) bool {
-	if yes := func(v string) bool { return v == "" || v == "true" || v == "false" }; yes(k.Old) && yes(k.New) {
+	if yesOrNo := func(v string) bool { return v == "" || v == "true" || v == "false" }; yesOrNo(k.Old) && yesOrNo(k.New) {
 		return false
 	}
-	names := []string{k.Key}
-	for _, v := range []string{k.Old, k.New} {
-		var doc any
-		if json.Unmarshal([]byte(v), &doc) == nil {
-			names = append(names, keysIn(doc)...)
-		}
-	}
-	return slices.ContainsFunc(names, secretName.MatchString)
+	return strings.Contains(k.Old+k.New, "://") || slices.ContainsFunc(append([]string{k.Key}, k.Fields...), secretName)
 }
 
-func keysIn(doc any) []string {
-	var out []string
-	switch v := doc.(type) {
-	case map[string]any:
-		for k, e := range v {
-			out = append(append(out, k), keysIn(e)...)
-		}
-	case []any:
-		for _, e := range v {
-			out = append(out, keysIn(e)...)
-		}
-	}
-	return out
+var (
+	secretParts = regexp.MustCompile(`(?i)env|header|key|token|secret|pass|phrase|pwd|auth|login|cred|cookie|bearer|session|private|cert|sign|salt|jwt|dsn|url|proxy|connection|hook|command|cmd|args|helper|notify`)
+	// these are parts of other words too
+	secretWords = []string{"pat", "pin", "otp", "psk", "pw", "pem", "ssh", "sas", "uri", "seed", "access", "account", "license"}
+	wordEnds    = regexp.MustCompile(`([a-z0-9])([A-Z])|([A-Z])([A-Z][a-z])`)
+)
+
+func secretName(key string) bool {
+	words := strings.FieldsFunc(wordEnds.ReplaceAllString(key, "$1$3 $2$4"), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	return secretParts.MatchString(key) || slices.ContainsFunc(words, func(w string) bool { return slices.Contains(secretWords, strings.ToLower(w)) })
 }

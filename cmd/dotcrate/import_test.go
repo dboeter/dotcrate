@@ -426,7 +426,7 @@ func TestAdoptedRegistrationIsNamed(t *testing.T) {
 
   = hooks/guard   claude
 
-  = equal already, DotCrate manages it from then on and an uninstall removes it too
+  Equal already (=): DotCrate manages it from then on, so an uninstall removes it too
 
 → dotcrate install
 `)

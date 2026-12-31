@@ -2,7 +2,9 @@ package core
 
 import (
 	"os"
+	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/dboeter/dotcrate/internal/plan"
@@ -105,9 +107,9 @@ func TestMergeChangesShapeChangeAndRemovedParents(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []DestChanges{{Destination: rec.Destination, Planned: true, Changes: []KeyChange{
-		{Key: "/a", Op: ChangeSet, Old: `{"x":1}`, New: "[1]"},
+		{Key: "/a", Op: ChangeSet, Old: `{"x":1}`, New: "[1]", NewItems: []string{"1"}, Fields: []string{"x"}},
 		{Key: "/a/x", Op: ChangeRemove, Old: "1"},
-		{Key: "/env", Op: ChangeParent, Old: `{"FOO":"1"}`},
+		{Key: "/env", Op: ChangeParent, Old: `{"FOO":"1"}`, Fields: []string{"FOO"}},
 		{Key: "/env/FOO", Op: ChangeRemove, Old: `"1"`},
 		{Key: "/keep", Op: ChangeAdd, New: "true"},
 	}}}
@@ -159,5 +161,36 @@ func TestMergeChangesDeletedUnplannedDestination(t *testing.T) {
 	}
 	if got, err := MergeChanges(cfg, home, nil); err != nil || len(got) != 0 {
 		t.Fatalf("changes %+v, err %v; want none", got, err)
+	}
+}
+
+// An interface that shows a list says which entries go and come, and must
+// know what keys are inside, in JSON and in TOML.
+func TestKeyChangesTellWhatIsInAValue(t *testing.T) {
+	for format, c := range map[string]struct{ dest, there, planned, item string }{
+		FormatJSON: {"settings.json", `{"servers": [{"name": "mine"}]}`, `{"servers": [{"name": "x", "auth": {"token": "t"}}]}`, `{"auth":{"token":"t"},"name":"x"}`},
+		FormatTOML: {"config.toml", "servers = [{name = \"mine\"}]\n", "servers = [{name = \"x\", auth = {token = \"t\"}}]\n", `{ auth = { token = "t" }, name = "x" }`},
+	} {
+		cfg, home := testEnv(t)
+		rec := mergeRec(cfg, home, c.dest)
+		rec.Destination, rec.Argument = filepath.Join(home, ".rt", c.dest), format
+		write(t, rec.Source, c.planned)
+		write(t, rec.Destination, c.there)
+		got, err := MergeChanges(cfg, home, []plan.Record{rec})
+		if err != nil || len(got) != 1 || len(got[0].Changes) != 1 {
+			t.Fatalf("%s: %+v, %v", format, got, err)
+		}
+		k := got[0].Changes[0]
+		if !slices.Equal(k.Fields, []string{"auth", "name", "token"}) || !slices.Equal(k.NewItems, []string{c.item}) || len(k.OldItems) != 1 {
+			t.Errorf("%s: fields %v, items %v and %v", format, k.Fields, k.OldItems, k.NewItems)
+		}
+		// a forecast is for more eyes, so it has no value at all
+		all, err := Forecast(cfg, home, []plan.Record{rec})
+		if err != nil || len(all) != 1 || len(all[0].Keys) != 1 {
+			t.Fatalf("%s: %+v, %v", format, all, err)
+		}
+		if k := all[0].Keys[0]; k.Old+k.New != "" || k.OldItems != nil || k.NewItems != nil {
+			t.Errorf("%s: the forecast has values: %+v", format, k)
+		}
 	}
 }

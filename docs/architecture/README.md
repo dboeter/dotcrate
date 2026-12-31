@@ -143,10 +143,13 @@ install; then the approval gate, and compose, validate, apply, verify.
 nothing (ADR 0024). `core.Forecast` names each file that install would
 create, replace, remove, leave behind or take over as it is, and what stops
 it. `core.MergeChanges`, built on `core.MergePreview`, names the same for
-each owned key of a `merge` destination. `cmd/dotcrate/changes.go` sums both
-up per component and runtime. A settings change shows the old and the new
-value, or with `--verbose` when one is long, but not when the name of a key
-suggests a secret. `--verbose` prints the whole plan first. `install` and
+each owned key of a `merge` destination. `cmd/dotcrate/changes.go` sorts both
+by component and runtime, and `cmd/dotcrate/rows.go` makes one line of all files
+of a component at a runtime, as it does for `status`: the mark says what happens
+to the component, and the reason names a file that is an exception. A settings
+change shows the old and the new value, or with `--verbose` when one is long. It
+shows neither when the name of the key, or of one inside the values, suggests a
+secret. `--verbose` prints the whole plan first. `install` and
 `uninstall` say what they did in the same words, from the same forecast, made
 just before they write. When one fails, a second forecast shows what is left, so
 the difference is what it did.

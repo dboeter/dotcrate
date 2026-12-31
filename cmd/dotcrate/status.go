@@ -3,7 +3,6 @@ package main
 import (
 	"cmp"
 	"maps"
-	"os"
 	"slices"
 	"strings"
 
@@ -92,127 +91,87 @@ func attentionItems(f finder, s *app.Session) []item {
 // waits holds the components with an error or without an approval: what
 // they lack comes after that.
 func drift(home string, verdicts []app.VerdictView, waits map[string]bool) (out, own []item) {
+	var stops []obstacle
 	var order []place
-	at, parts := map[place][]item{}, partsOf(home, verdicts)
+	groups, at, waiting := map[place]fates{}, map[place]item{}, map[place]bool{}
 	for _, v := range verdicts {
-		if v.Code == core.StatusOK {
-			continue
-		}
-		it := verdictItem(home, v)
-		if part := parts[placeOf(it)]; v.Key == "" && part != nil {
-			part.words(v, &it)
-		}
-		if waits[v.ComponentID] && !it.odd {
-			continue
-		}
-		if v.Owner == "shared" {
-			it.own, it.why = true, dim(ownList)
-			own = append(own, it)
+		it := verdictAt(home, v)
+		if v.Code == core.StatusInvalid || v.Action == core.ActionRefuse {
+			stops = append(stops, obstacle{at: it, path: v.Destination, reason: cmp.Or(v.Reason, v.Destination+": cannot be read"), link: v.Link})
 			continue
 		}
 		k := placeOf(it)
-		if at[k] == nil {
+		if groups[k] == nil {
 			order = append(order, k)
+			at[k] = it
 		}
-		at[k] = append(at[k], it)
+		waiting[k] = waiting[k] || waits[v.ComponentID]
+		groups[k] = append(groups[k], verdictFile(home, v, it))
 	}
+	out = blocked(home, stops)
 	for _, k := range order {
-		out = append(out, most(at[k])...)
+		it, any := groups[k].row(home, at[k], driftWords)
+		switch {
+		case !any || waiting[k] && !it.odd:
+		case it.own && !it.odd:
+			own = append(own, it)
+		default:
+			out = append(out, it)
+		}
 	}
 	return out, own
 }
 
 const ownList = "DotCrate's own list of your skills"
 
-// verdictItem words v on its own.
-func verdictItem(home string, v app.VerdictView) item {
+// verdictAt names what v is about.
+func verdictAt(home string, v app.VerdictView) item {
 	it := placedAt(home, v.Destination, string(v.Type), v.Installed)
 	if v.Runtime != "" {
 		it.where = v.Runtime
 	}
-	file := tilde(home, v.Destination)
 	if v.Key != "" {
 		it.kind, it.name, it.detail = kindSetting, v.Destination+"#"+v.Key, plain(keyName(v.Key))
-		file += "#" + v.Key
 	}
-	if v.Link != "" {
-		it.kind, it.name, it.what = kindFile, v.Link, plain(tilde(home, v.Link))
-	}
-	it.mark, it.why, it.odd = driftWords(home, v)
-	it.files = []text{mark(it.mark) + " " + plain(file)}
+	it.own = v.Owner == "shared"
 	return it
 }
 
-func driftWords(home string, v app.VerdictView) (m string, why text, odd bool) {
+func verdictFile(home string, v app.VerdictView, at item) file {
+	f := file{path: v.Destination, name: partOf(home, v.Destination, at.name), old: v.Edited && v.Moved}
+	if v.Key != "" {
+		f.path += "#" + v.Key
+	}
 	switch v.Code {
 	case core.StatusMissing:
-		return added, dim("missing"), false
-	case core.StatusInvalid:
-		if v.Link != "" {
-			target, _ := os.Readlink(v.Link)
-			return stopped, linkedDirectory(home, target), true
+		f.fate = fateMissing
+	case core.StatusDrifted:
+		switch {
+		case v.Edited:
+			f.fate = fateEdited
+		case v.Moved:
+			f.fate = fateOld
+		case v.Key != "":
+			f.fate, f.says = fateForeign, "another value is there"
+		default:
+			f.fate = fateForeign
 		}
-		if target, err := os.Readlink(v.Destination); err == nil {
-			return stopped, linkedFile(home, target), true
-		}
-		return stopped, plain(shortened(home, reasonAlone(v.Reason, v.Destination))), true
 	case core.StatusStale:
-		switch v.Action {
-		case core.ActionNone:
-			return gone, dim("no longer selected, " + goneAlready), false
-		case core.ActionRelease:
-			return attention, yellow("no longer selected, stays because you edited it"), true
-		case core.ActionReleaseOther:
-			return attention, yellow("no longer selected, something else is in its place"), true
-		}
-		return gone, dim("no longer selected"), false
+		f.fate = map[core.Action]fate{
+			core.ActionNone: fateGone, core.ActionDelete: fateDropped, core.ActionRelease: fateKept,
+			core.ActionReleaseOther: fateOther, core.ActionRetire: fateReplaced,
+		}[v.Action]
 	}
-	switch { // DRIFTED
-	case v.Edited:
-		return changed, yellow("edited there"), true
-	case v.Moved:
-		return changed, dim("out of date"), false
-	case v.Key != "":
-		return changed, yellow("another value is there"), true
-	}
-	return changed, yellow("another file is there"), true
+	return f
 }
 
-// parts are the files of a component that is installed at a runtime and stays
-// there, by what is the matter with them. Then a verdict about one of them is
-// not about all of it.
-type parts map[[2]string][]string
-
-func matter(v app.VerdictView) [2]string { return [2]string{string(v.Code), string(v.Action)} }
-
-func partsOf(home string, verdicts []app.VerdictView) map[place]parts {
-	out := map[place]parts{}
-	for _, v := range verdicts {
-		if v.Owner != "" && v.Installed != "" && v.Key == "" && (v.Code == core.StatusOK || v.Code == core.StatusDrifted) {
-			out[placeOf(verdictItem(home, v))] = parts{}
-		}
-	}
-	for _, v := range verdicts {
-		if p := out[placeOf(verdictItem(home, v))]; p != nil && v.Key == "" {
-			p[matter(v)] = append(p[matter(v)], partOf(home, v.Destination, v.Installed))
-		}
-	}
-	return out
-}
-
-// words puts what v says about one file in it, which is about the whole.
-func (p parts) words(v app.VerdictView, it *item) {
-	files := p[matter(v)]
-	switch {
-	case v.Code == core.StatusMissing:
-		it.mark, it.why = changed, ofFiles(files, dim("missing"))
-	case v.Code == core.StatusStale && v.Action == core.ActionRelease:
-		it.why = ofFiles(files, yellow("stays, you edited it"))
-	case v.Code == core.StatusStale && v.Action == core.ActionReleaseOther:
-		it.why = ofFiles(files, yellow("stays, something else is in its place"))
-	case v.Code == core.StatusStale:
-		it.mark, it.why = changed, dim("out of date")
-	}
+// driftWords words a fate for who looks at what is installed.
+func driftWords(f fate) string {
+	return map[fate]string{
+		fateMissing: "missing", fateOld: "out of date", fateEdited: "edited there", fateForeign: "another file is there",
+		fateDropped: "no longer selected", fateKept: "stays because you edited it", fateOther: "stays, something else is in its place",
+		fateReplaced: "edited there, and a file with another name replaces it",
+	}[f]
 }
 
 // cleanScreen says what is installed where, when nothing needs attention.
