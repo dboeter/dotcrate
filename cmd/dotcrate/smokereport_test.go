@@ -178,15 +178,23 @@ func TestSmokeIsolatedRefusesTheRealHome(t *testing.T) {
 	}
 }
 
-func TestSmokeReportTellsOutcomesApart(t *testing.T) {
+// onPath leaves nothing on PATH but programs with these names, which do nothing.
+func onPath(t *testing.T, programs ...string) {
+	t.Helper()
 	bin := t.TempDir()
-	write(t, filepath.Join(bin, "present"), "#!/bin/sh\n")
-	write(t, filepath.Join(bin, "present.exe"), "") // what Windows looks for
-	if err := os.Chmod(filepath.Join(bin, "present"), 0o755); err != nil {
-		t.Fatal(err)
+	for _, name := range programs {
+		write(t, filepath.Join(bin, name), "#!/bin/sh\n")
+		write(t, filepath.Join(bin, name+".exe"), "") // what Windows looks for
+		if err := os.Chmod(filepath.Join(bin, name), 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
 	t.Setenv("PATH", bin)
 	t.Setenv("PATHEXT", ".exe")
+}
+
+func TestSmokeReportTellsOutcomesApart(t *testing.T) {
+	onPath(t, "present")
 	var s smokeReport
 	version := func(*testing.T) string { return "1.2.3" }
 	s.run(t, "loads", "present", version, func(*testing.T) { s.observe("the file") })
