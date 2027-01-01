@@ -368,6 +368,24 @@ func TestImportFailsOnACheckError(t *testing.T) {
 	if !strings.HasSuffix(filepath.ToSlash(out), " to fix before dotcrate install, or delete ~/config/skills/tidy\n") { // dotcrate check says the same error
 		t.Errorf("the import ends with a next step that says it again:\n%s", out)
 	}
+
+	// one that no runtime selects stops no install, and fails the import too
+	cfg, home = importHome(t)
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills: []\n")
+	write(t, filepath.Join(home, ".claude", "skills", "tidy", "SKILL.md"), "no frontmatter\n")
+	if m = applyLine.FindStringSubmatch(outputOf(cfg, home, "import", "skills/tidy")); m == nil {
+		t.Fatal("the preview of one that no runtime selects has no command")
+	}
+	out, err = importOutput(t, cfg, home, m[1])
+	if !errors.Is(err, errReported) {
+		t.Errorf("import of one that no runtime selects = %v", err)
+	}
+	mustSay(t, "the import of one that no runtime selects", out, `✓ Imported skills/tidy, 2 files
+
+  ✗ skills/tidy   SKILL.md   frontmatter: missing opening delimiter
+
+  1 error to fix before a runtime selects it, or delete ~/config/skills/tidy
+`)
 }
 
 // A name with a line break cannot add a line of its own to an error.

@@ -219,18 +219,19 @@ func addedScreen(f finder, comps []app.ComponentView, b app.BrowseView, lines []
 	s.list(items, verbose, "") // the review shows each of them
 	s.blocks = append(s.blocks, blocksOf(gone)...)
 	s.noteUnselected(brought)
-	s.noteErrors(f, rep.Findings, verbose)
+	s.noteErrors(f, rep.Findings, "", verbose)
 	return s
 }
 
 // noteErrors says which errors the config has now. What was added is there: the
-// user fixes those (with an override, say) rather than doing the add again. One in
-// a component that no runtime selects stops no install until a runtime does.
-func (s *screen) noteErrors(f finder, vs []app.FindingView, verbose bool) {
+// user fixes those (with an override, say) rather than doing the add again. instead
+// names another way out. One in a component that no runtime selects stops no
+// install until a runtime does.
+func (s *screen) noteErrors(f finder, vs []app.FindingView, instead text, verbose bool) {
 	note := func(errs []item, until string) {
 		if len(errs) > 0 {
 			s.add(table(merged(errs), verbose)...)
-			s.add("  " + bold(plural(len(errs), "error")+" to fix before "+until))
+			s.add("  " + bold(plural(len(errs), "error")+" to fix before "+until) + instead)
 		}
 	}
 	note(f.errors(vs), "dotcrate install")
@@ -278,7 +279,7 @@ func pickedScreen(cfg plan.Config, home string, had []app.ComponentView, gone []
 	out.list(items, verbose, "")
 	out.blocks = append(out.blocks, blocksOf(gone)...)
 	out.noteUnselected(brought)
-	out.noteErrors(f, s.Findings(), verbose)
+	out.noteErrors(f, s.Findings(), "", verbose)
 	return out, nil
 }
 

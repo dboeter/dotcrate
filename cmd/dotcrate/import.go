@@ -779,24 +779,19 @@ func (w importWords) imported(f finder, a importArgs, rep app.ImportReport) (scr
 		s.add(files...)
 		s.add(dim("  To undo it, delete " + dest))
 	}
-	errs, warnings := 0, 0
-	var rows []item
+	warnings := 0
 	for _, v := range rep.Findings {
-		if v.Level == check.LevelError {
-			errs++
-			rows = append(rows, f.item(v))
-		} else {
+		if v.Level != check.LevelError {
 			warnings++
 		}
 	}
-	s.add(table(merged(rows), w.verbose)...)
+	s.noteErrors(f, rep.Findings, dim(", or delete "+dest), w.verbose)
 	if warnings > 0 {
 		s.add(dim("  " + plural(warnings, "warning") + " about it, dotcrate check shows " + agree(warnings, "it", "them")))
 	}
-	if errs == 0 {
+	if warnings == len(rep.Findings) {
 		return s, nil
 	}
 	s.next = []hint{} // dotcrate check says the same
-	s.add("  " + bold(plural(errs, "error")+" to fix before dotcrate install") + dim(", or delete "+dest))
 	return s, errReported
 }
