@@ -19,7 +19,7 @@ func TestRepoLockHeldBlocksEveryWriter(t *testing.T) {
 	}
 	defer release()
 	for _, name := range []string{"init", "update", "install"} {
-		if err := commands[name](cfg, home); !errors.Is(err, flock.ErrHeld) {
+		if _, err := do(cfg, home, name); !errors.Is(err, flock.ErrHeld) {
 			t.Fatalf("%s: err = %v, want flock.ErrHeld", name, err)
 		}
 	}
@@ -34,11 +34,11 @@ func TestRepoWriterBlocksEveryReader(t *testing.T) {
 	}
 	defer release()
 	for _, name := range []string{"check", "uninstall", "status"} {
-		if err := commands[name](cfg, home); !errors.Is(err, flock.ErrHeld) {
+		if _, err := do(cfg, home, name); !errors.Is(err, flock.ErrHeld) {
 			t.Fatalf("%s: err = %v, want flock.ErrHeld", name, err)
 		}
 	}
-	if err := dryRun(t)(cfg, home); !errors.Is(err, flock.ErrHeld) {
+	if _, err := do(cfg, home, "install", "--dry-run"); !errors.Is(err, flock.ErrHeld) {
 		t.Fatalf("install --dry-run: err = %v, want flock.ErrHeld", err)
 	}
 }
@@ -50,12 +50,10 @@ func TestReadersShareTheRepoLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer release()
-	captureStdout(t, func() {
-		if err := dryRun(t)(cfg, home); err != nil {
-			t.Fatalf("install --dry-run beside another reader: %v", err)
-		}
-	})
-	if err := commands["update"](cfg, home); !errors.Is(err, flock.ErrHeld) {
+	if _, err := do(cfg, home, "install", "--dry-run"); err != nil {
+		t.Fatalf("install --dry-run beside another reader: %v", err)
+	}
+	if _, err := do(cfg, home, "update"); !errors.Is(err, flock.ErrHeld) {
 		t.Fatalf("update beside a reader: err = %v, want flock.ErrHeld", err)
 	}
 }
@@ -67,11 +65,9 @@ func TestRepoLocksAreSeparatePerConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer release()
-	captureStdout(t, func() {
-		if err := commands["status"](cfg, home); err != nil {
-			t.Fatalf("status while another config's fetch runs: %v", err)
-		}
-	})
+	if _, err := do(cfg, home, "status"); err != nil {
+		t.Fatalf("status while another config's fetch runs: %v", err)
+	}
 }
 
 // A config reached through a symlink is the same config: two dotcrate
@@ -85,14 +81,4 @@ func TestRepoLockFollowsSymlinks(t *testing.T) {
 	if got, want := core.RepoLockPath(home, link), core.RepoLockPath(home, cfg.RepoRoot); got != want {
 		t.Fatalf("lock via symlink %s, via real path %s", got, want)
 	}
-}
-
-// dryRun is dotcrate install --dry-run as route builds it, lock included.
-func dryRun(t *testing.T) command {
-	t.Helper()
-	run, _, _, err := route([]string{"dotcrate", "install", "--dry-run"}, false)
-	if run == nil {
-		t.Fatalf("route: %v", err)
-	}
-	return run
 }

@@ -3,6 +3,7 @@ package core
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -33,6 +34,9 @@ func TestMergeFragmentFromARenderer(t *testing.T) {
 	}
 	if got := codes(t, cfg, home, []plan.Record{rec}); !slices.Equal(got, []string{"OK|shared|" + rec.Destination + "#/r/s"}) {
 		t.Fatalf("status = %v", got)
+	}
+	if vs, err := Status(cfg, home, []plan.Record{rec}); err != nil || !vs[0].Rendered {
+		t.Fatalf("status = %+v, %v; want a rendered key", vs, err)
 	}
 	if _, err := ApplyUninstall(cfg, home, []plan.Record{rec}); err != nil {
 		t.Fatal(err)
@@ -116,6 +120,64 @@ func TestMergeCreatesMissingFile(t *testing.T) {
 	}
 	if got := read(t, rec.Destination); got != "{\n  \"a\": {\n    \"b\": 1\n  }\n}\n" {
 		t.Fatalf("created %q", got)
+	}
+}
+
+// A settings key tells the user's edit from a changed fragment, as a file does.
+func TestStatusTellsAnEditedKeyFromAChangedFragment(t *testing.T) {
+	cfg, home := testEnv(t)
+	rec := mergeRec(cfg, home, "a.json")
+	write(t, rec.Source, `{"edited": 1, "moved": 1, "both": 1}`)
+	if _, err := ApplyInstall(cfg, home, []plan.Record{rec}); err != nil {
+		t.Fatal(err)
+	}
+	write(t, rec.Source, `{"edited": 1, "moved": 2, "both": 2, "first": 1}`)
+	write(t, rec.Destination, `{"edited": 3, "moved": 1, "both": 3, "first": 3}`)
+	vs, err := Status(cfg, home, []plan.Record{rec})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string][2]bool{}
+	for _, v := range vs {
+		if v.Code != StatusDrifted {
+			t.Errorf("verdict = %+v, want DRIFTED", v)
+		}
+		got[v.Key] = [2]bool{v.Edited, v.Moved}
+	}
+	want := map[string][2]bool{"/edited": {true, false}, "/moved": {false, true}, "/both": {true, true}, "/first": {false, false}}
+	if !maps.Equal(got, want) {
+		t.Errorf("edited and moved = %v, want %v", got, want)
+	}
+}
+
+// A key that is not there is new, or somebody took it out after an install.
+func TestAKeyThatSomebodyTookOut(t *testing.T) {
+	cfg, home := testEnv(t)
+	rec := mergeRec(cfg, home, "a.json")
+	write(t, rec.Source, `{"old": 1}`)
+	if _, err := ApplyInstall(cfg, home, []plan.Record{rec}); err != nil {
+		t.Fatal(err)
+	}
+	write(t, rec.Source, `{"old": 1, "new": 1}`)
+	write(t, rec.Destination, `{}`)
+	want := map[string]bool{"/old": true, "/new": false}
+	vs, err := Status(cfg, home, []plan.Record{rec})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range vs {
+		if v.Code != StatusMissing || v.Removed != want[v.Key] || v.Rendered {
+			t.Errorf("verdict = %+v, want MISSING, removed %v and not rendered", v, want[v.Key])
+		}
+	}
+	changes, err := MergeChanges(cfg, home, []plan.Record{rec})
+	if err != nil || len(changes) != 1 || len(changes[0].Changes) != 2 {
+		t.Fatalf("changes = %+v, %v", changes, err)
+	}
+	for _, c := range changes[0].Changes {
+		if c.Op != ChangeAdd || c.Removed != want[c.Key] {
+			t.Errorf("change = %+v, want an add and removed %v", c, want[c.Key])
+		}
 	}
 }
 

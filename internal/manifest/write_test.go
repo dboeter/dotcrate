@@ -1,6 +1,9 @@
 package manifest
 
 import (
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -210,6 +213,33 @@ directories:
 	}
 	if _, err := SetSourceRefs([]byte(orig), map[string]string{"nope": "v1"}); err == nil {
 		t.Fatal("unknown source must fail")
+	}
+}
+
+// vendir takes a path cleaned, that of the directory too, and writes it so into
+// the lock. What reads or edits sources.yml goes by the same name for it, and
+// leaves the file as it is.
+func TestAPathOfASourceHasOneSpelling(t *testing.T) {
+	orig := "directories:\n  - path: ./upstream/\n    contents:\n      - path: ./a//skills/\n        git:\n          url: u\n          ref: v1\n        includePaths:\n          - x/**\n"
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "sources.yml"), []byte(orig), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := LoadSources(dir); err != nil || len(got) != 1 || got[0].Name != "a" || got[0].ContentPath != "a/skills" {
+		t.Errorf("sources %+v, %v", got, err)
+	}
+	if got, err := LoadSourceNames(dir); err != nil || !slices.Equal(got, []string{"a"}) {
+		t.Errorf("names %q, %v", got, err)
+	}
+	if got, err := SetSourceRefs([]byte(orig), map[string]string{"a": "v2"}); err != nil || string(got) != strings.Replace(orig, "v1", "v2", 1) {
+		t.Errorf("a new ref: %v\n%s", err, got)
+	}
+	if got, err := AddIncludePaths([]byte(orig), map[string][]string{"a/skills": {"y/**"}}); err != nil || string(got) != orig+"          - y/**\n" {
+		t.Errorf("one more path: %v\n%s", err, got)
+	}
+	got, err := AddContents([]byte(orig), []Content{{Path: "b", URL: "w", Ref: "main"}})
+	if err != nil || strings.Count(string(got), "contents:") != 1 {
+		t.Errorf("one more source: %v\n%s", err, got)
 	}
 }
 

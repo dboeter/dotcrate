@@ -29,12 +29,13 @@ names.
   line break in that name must not start a line of dotcrate.
 - **Change report.** Every file and symlink under `upstream/` is hashed
   before and after the call, skipping `.git/` dirs that vendir leaves for
-  sources without `includePaths`. `dotcrate` prints one line per moved pin
+  sources without `includePaths`. The report has one change per moved pin
   (`pin|<content path>|<old sha>|<new sha>`) and per file
-  (`added|changed|removed|<path>`), and nothing when nothing moved. A
-  `no-snapshot|upstream/<source>` line warns that a source the no-op
+  (`added|changed|removed|<path>`), and none when nothing moved. A
+  `no-snapshot|upstream/<source>` change warns that a source the no-op
   check skipped changed anyway (below), so no snapshot holds its
-  previous tree. It is printed on failure too.
+  previous tree. There is a report on failure too. `dotcrate update` names
+  the pins and the components in it, and with `-v` the files.
 - **Treeless fetch.** git gets a `tree:0` partial-clone filter through
   `GIT_CONFIG_*`, so only commits come down and files arrive on demand.
 - **Same bytes on every system.** git gets `core.autocrlf=false` and
@@ -59,9 +60,11 @@ names.
   (`internal/manifest/lockpaths.go`). Only those characters change, so the lock
   has the same bytes on every system. v0.1.0 left backslashes on Windows;
   such a lock is read as it is, on every system, and the next successful fetch
-  repairs it.
+  repairs it. `dotcrate` reads the paths of `sources.yml` cleaned as well, that of
+  the directory too, so `path: acme/` there is the `acme` of the lock.
 - **Stable lock.** When no SHA moved, the lock's original bytes are
-  restored, so `dotcrate.lock` changes only when a pin does. `dotcrate add`
+  restored, so `dotcrate.lock` changes only when a pin does, or when a source
+  without one (`inline`, `directory`) comes or goes. `dotcrate add`
   keeps vendir's lock instead: its new pins were written by dotcrate with a
   sha only, and vendir completes them.
 - **Upstream snapshots.** Before vendir runs, each source's tree (minus
@@ -138,22 +141,23 @@ hand-writing `sources.yml`:
    must find every pick), undoes the add: manifests restored, new source
    directories removed, fetch run again. Then check runs: a pick can vendor cleanly and
    still fail a gate (an installed name another component already has),
-   so `dotcrate add` prints the findings and exits 1 on an error, with the
+   so `dotcrate add` names the errors and exits 1 when there is one, with the
    source added; an override then fixes it.
 
 ### Vendoring more from a source
 
-Bare `dotcrate add` lists the declared sources with their URL, ref, pin, and
-component count. `dotcrate add <source>` (a declared name wins over a URL or
+Bare `dotcrate add` lists the declared sources with their ref, pin and
+component count, and with `-v` their URL. `dotcrate add <source>` (a declared name wins over a URL or
 path that matches it), or `v` on a source in the TUI, browses that
 source's repository again **at the commit `dotcrate.lock` pins**, so
 what is already vendored stays as it is. Every candidate already in
 `upstream/` is marked vendored and cannot be picked; this goes by where
 the candidate would land through each entry taking that URL, not by
-name, so a wildcard include counts.
+name, so a wildcard include counts. The CLI only counts those, and names
+them with `-v`.
 
-A pick then goes one of two ways, and both the CLI and the TUI show
-which before writing (`PlanAdd`):
+A pick then goes one of two ways (`PlanAdd`). The TUI shows which before it
+writes, and the CLI names the source that each pick went to:
 
 - **Extends** an existing entry at the browsed commit whose layout fits
   (`components.Hosts`): one more `includePaths` glob on that entry
@@ -256,12 +260,17 @@ covers only the stale sources (vendir's `-d`, as in
 pin stays as committed, and a remote that is down fails no install that
 does not need it. The entry hash covers the ref, URL, `newRootPath`,
 `includePaths` and `excludePaths`. Install refuses with `ErrNoLock` when a source is declared and
-`dotcrate.lock` is absent; it never resolves a ref (ADR 0014).
+`dotcrate.lock` is absent; it never resolves a ref (ADR 0014). The CLI also refuses a
+source that `dotcrate.lock` has no pin for, and one to fetch with a content path
+that has none, before vendir runs.
 
 **Checks** (`internal/check`) are read-only gates over own and vendored
-components (skills, agent definitions and hooks), the manifests, and the composed plan. Each finding is one line,
-`level|gate|path|message`. Any `error` makes `dotcrate check` exit non-zero.
-`warning`s are printed and do not fail the run.
+components (skills, agent definitions and hooks), the manifests, and the composed plan. A finding has
+a level, a gate, a path and a message. Any `error` makes `dotcrate check` exit
+non-zero, and a `warning` does not. The CLI names each at its component. It
+gives a file with suspicious lines one row, and only counts the files with
+code, which `-v` lists. `dotcrate install` names the errors that stop it, and
+no warnings.
 
 The first four gates run per component (a skill's or hook's directory,
 an agent definition's file). The rest run once over the whole
@@ -320,7 +329,7 @@ both `internal/app` and `internal/check`.
   refuse it before any mutation. To use a vendored file, copy it into
   the config, read it, and point the key at the copy: it is then an own
   file.
-- **`dotcrate review [<origin>/<name>]`.** Through the facade, in two steps.
+- **`dotcrate review [<type>/<name>]`.** Through the facade, in two steps.
   `Vet` takes the shared repo lock and returns, per component, an ID,
   the diff
   against the newest kept upstream snapshot whose copy of the component
@@ -332,12 +341,12 @@ both `internal/app` and `internal/check`.
   hashes the component again, refuses when the digest changed since it
   was shown, and appends the entry. No lock is
   held while the operator reads. With no argument it walks every
-  selected vendored component without an approval; with
-  `<origin>/<name>` it shows that one, selected or not. It approves
+  selected vendored component without an approval; with a component it
+  shows that one, selected or not. `<origin>/<name>` names one too. It approves
   only on a terminal, one `y` per component. Off a terminal it shows
   every component, approves nothing and exits non-zero, so no path
-  approves content nobody saw. It exits non-zero while a shown
-  component stays unapproved.
+  approves content nobody saw. The end of the input ends the review. It exits
+  non-zero while a component it was to show stays unapproved.
 - **What review shows is what it approves.** The CLI escapes control
   characters, carriage returns inside a line, invalid UTF-8, and the
   invisible and bidirectional Unicode characters in everything `dotcrate review`
@@ -409,7 +418,7 @@ more than reviewing prose.
   Install's fetch before it may already have rewritten `upstream/`.
 - **`dotcrate.vetted` does not parse**: check reports an error; vet,
   and install refuse, naming the line.
-- **Gate errors**: `dotcrate check` prints every finding and exits non-zero.
+- **Gate errors**: `dotcrate check` names every error and exits non-zero.
   Nothing is mutated except the repo lock file under `~/.dotcrate/`.
   `dotcrate install` stops before it applies, when an error is in a selected
   component or in the manifests.

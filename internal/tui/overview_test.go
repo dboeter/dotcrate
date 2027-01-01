@@ -97,7 +97,7 @@ func TestOverviewWithNothingToDoSaysSo(t *testing.T) {
 
 func TestOverviewEscapesNamesFromTheConfig(t *testing.T) {
 	f := newFake()
-	f.sources = append(f.sources, app.SourceView{Name: "evil\x1b[31m", Ref: "main"})
+	f.sources = append(f.sources, app.SourceView{Name: "evil\x1b[31m", Ref: "main", Unpinned: true})
 	h := drive(t, f, 140, 40)
 	if strings.Contains(h.m.render(), "evil\x1b[31m") {
 		t.Fatal("a source name reached the screen unescaped")
@@ -187,7 +187,7 @@ func TestOverviewCursorStaysOnScreen(t *testing.T) {
 func overviewCursorStaysOnScreen(t *testing.T, w int) {
 	f := newFake()
 	f.finds = append(f.finds, app.FindingView{Gate: "static", Level: "error", Path: "skills/x", Message: "bad"})
-	f.sources = append(f.sources, app.SourceView{Name: "src-b", Ref: "main"})
+	f.sources = append(f.sources, app.SourceView{Name: "src-b", Ref: "main", Unpinned: true})
 	h := drive(t, f, w, 13)
 	h.press("2", "space", "1")
 	n := len(h.m.needs())

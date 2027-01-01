@@ -25,9 +25,9 @@ type ImportListing struct {
 	// nothing can be imported then, since no ownership is known.
 	RecordsError string
 	Components   []ImportComponent // in components.Types order, then by name
-	// Managed counts the components left out of Components because
-	// DotCrate placed every copy of them and the copies are unchanged.
-	Managed int
+	// Managed names the components left out of Components because DotCrate
+	// placed every copy of them and the copies are unchanged, as type/name.
+	Managed []string
 	// Notes are what stands there and is no component: it needs a step by
 	// hand, or another installer manages it.
 	Notes []ImportNote
@@ -104,6 +104,9 @@ type ImportConfig struct {
 // ImportNote is one thing that an import does not cover.
 type ImportNote struct {
 	Runtime, Kind, Path, Text string
+	Target                    string // where Path leads, when it is a link over a whole directory
+	Unread                    bool   // nothing below Path was looked at
+	InTheWay                  bool   // install refuses to run because of it
 }
 
 // Imports lists what an import could bring into the config. It follows no
@@ -126,6 +129,7 @@ func (s *Session) imports(ctx context.Context) (ImportListing, error) {
 	for i, n := range out.Notes {
 		if s.inTheWay(n.Path) {
 			out.Notes[i].Text += inTheWayNote
+			out.Notes[i].InTheWay = true
 		}
 	}
 	listed, err := npxSkills(s.home)
@@ -135,7 +139,7 @@ func (s *Session) imports(ctx context.Context) (ImportListing, error) {
 	skills := map[string]ImportComponent{}
 	for _, c := range groupCopies(view) {
 		if !slices.ContainsFunc(c.Copies, func(p ImportCopy) bool { return p.Ownership != OwnerManaged }) {
-			out.Managed++
+			out.Managed = append(out.Managed, string(c.Type)+"/"+c.Name)
 			continue
 		}
 		if o, ok := listed[c.Name]; ok && c.Type == Skills {
@@ -195,7 +199,7 @@ func (s *Session) noteOtherLinks(l *ImportListing) {
 		}
 		named[v.Link] = true
 		to, _ := os.Readlink(v.Link)
-		l.Notes = append(l.Notes, ImportNote{Runtime: v.Owner, Path: v.Link, Text: "a link to " + to + inTheWayNote})
+		l.Notes = append(l.Notes, ImportNote{Runtime: v.Owner, Path: v.Link, Text: "a link to " + to + inTheWayNote, Target: to, InTheWay: true})
 	}
 }
 
@@ -339,10 +343,10 @@ func blocked(kind ComponentType, p ImportCopy) string {
 		return "it is a link, and an import follows no link; put a real copy in its place first"
 	case p.State != FoundOK:
 		return p.Reason
-	case p.Translated:
-		return fmt.Sprintf("%s keeps %s in its own form, and DotCrate converts only from the form of a config; write %s/%s.md by hand", p.Runtime, kind, kind, p.Name)
 	case p.Ownership == OwnerManaged:
 		return "DotCrate placed it already, from this config or another"
+	case p.Translated:
+		return fmt.Sprintf("%s keeps %s in its own form, and DotCrate converts only from the form of a config; write %s/%s.md by hand", p.Runtime, kind, kind, p.Name)
 	case p.Ownership != OwnerUnmanaged:
 		return "it is not clear that DotCrate may take it: " + p.Owner
 	}
@@ -602,8 +606,10 @@ func importNotes(view InventoryView) []ImportNote {
 			case FoundOK, FoundAbsent:
 			case FoundLinked:
 				note(l.Link, "a link to "+l.Target+", not followed; another installer or the user manages what it leads to")
+				out[len(out)-1].Target, out[len(out)-1].Unread = l.Target, true
 			default:
 				note(l.Path, l.Reason)
+				out[len(out)-1].Unread = true
 			}
 			for _, it := range l.Items {
 				switch {
@@ -619,7 +625,7 @@ func importNotes(view InventoryView) []ImportNote {
 					}
 				default:
 					if n := unmanagedKeys(it.Keys); n > 0 && l.Kind == string(adapters.LocationSettings) {
-						note(it.Path, fmt.Sprintf("%d of its keys are not DotCrate's; an import takes no settings, and install changes only the keys a config names", n))
+						note(it.Path, fmt.Sprintf("%d of its keys %s not DotCrate's; an import takes no settings, and install changes only the keys a config names", n, agree(n, "is", "are")))
 					}
 					if n := foreignHooks(l.Kind, separate, it.Keys); n != "" {
 						note(it.Path, "registers hooks that DotCrate did not write ("+n+"); a hook component on the same event replaces them")

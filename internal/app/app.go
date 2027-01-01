@@ -178,7 +178,10 @@ type VerdictView struct {
 	ComponentID                  string      // "<type>/<origin>/<name>", empty for a destination no component decides
 	Type                         ComponentType
 	Origin, Component, Installed string
-	Edited                       bool // a DRIFTED file that somebody edited where it is installed
+	Edited                       bool // a DRIFTED file or key that somebody edited where it is installed
+	Moved                        bool // a DRIFTED file or key for which the config has another content since the last install
+	Removed                      bool // a MISSING key that install wrote: somebody took it out
+	Rendered                     bool // a planned key that registers hook components, and is in no settings file of the config
 	Adoptable                    bool // an Edited one whose edit Adopt can take back into the config
 }
 
@@ -198,6 +201,7 @@ type OverrideView struct {
 type SourceView struct {
 	Name, ContentPath, URL, Ref, StagedRef, Pin, NewRootPath string
 	IncludePaths                                             []string
+	Unpinned                                                 bool // dotcrate.lock has no entry for it; what is no git repository has one without a Pin
 }
 
 // ChangeView is one change-report line from fetch or lock.
@@ -236,6 +240,7 @@ type Session struct {
 	origInstall, origSources []byte // as read; nil when the file is absent
 	saved                    manifest.Install
 	draft                    manifest.Install
+	without                  []string          // the sources that Before leaves out
 	refs                     map[string]string // staged refs by source
 
 	resolved []components.Component
@@ -378,7 +383,7 @@ func (s *Session) readDescriptions() error {
 // cfg is the plan config over a copy of the draft.
 func (s *Session) cfg() plan.Config {
 	draft := cloneInstall(s.draft)
-	return plan.Config{RepoRoot: s.repo, Install: &draft}
+	return plan.Config{RepoRoot: s.repo, Install: &draft, Without: s.without}
 }
 
 // recompute derives components, plan, findings, and verdicts from the
@@ -388,7 +393,7 @@ func (s *Session) cfg() plan.Config {
 // the gates.
 func (s *Session) recompute() error {
 	cfg := s.cfg()
-	discovered, err := components.Discover(s.repo)
+	discovered, err := cfg.Discover()
 	if err != nil {
 		return err
 	}
@@ -407,11 +412,15 @@ func (s *Session) recompute() error {
 	}
 	var verdicts []core.Verdict
 	if planErr == nil {
-		if verdicts, err = core.Status(cfg, s.home, records); err != nil {
+		verdicts, err = core.Status(cfg, s.home, records)
+		if errors.As(err, new(*core.RecordError)) { // a component that cannot be rendered
+			planErr = err
+		} else if err != nil {
 			return err
 		}
-	} else {
-		records = nil
+	}
+	if planErr != nil {
+		records, verdicts = nil, nil
 	}
 	var sources []manifest.Source
 	if s.origSources != nil {
@@ -421,6 +430,9 @@ func (s *Session) recompute() error {
 	}
 	pins, err := manifest.LoadLockPins(s.repo)
 	if err != nil {
+		return err
+	}
+	if err := manifest.MarkUnpinned(s.repo, sources); err != nil {
 		return err
 	}
 	digest := ""
@@ -654,7 +666,7 @@ func (s *Session) Status() []VerdictView {
 			Code: v.Code, Owner: v.Owner, Destination: v.Destination, Key: v.Key, Reason: v.Reason, Link: v.Link, Action: v.Action,
 			ComponentID: attributionID(from), Type: ComponentType(from.Type),
 			Origin: from.Origin, Component: from.Component, Installed: from.Installed,
-			Edited: v.Edited, Adoptable: v.Edited && !v.Moved && adoptable(rec),
+			Edited: v.Edited, Moved: v.Moved, Removed: v.Removed, Rendered: v.Rendered, Adoptable: v.Edited && !v.Moved && adoptable(rec),
 		}
 		switch v.Owner {
 		case "":
@@ -706,7 +718,7 @@ func (s *Session) Sources() []SourceView {
 	for i, src := range s.sources {
 		out[i] = SourceView{
 			Name: src.Name, ContentPath: src.ContentPath, URL: src.URL, Ref: src.Ref,
-			StagedRef: s.refs[src.Name], Pin: s.pins["upstream/"+src.ContentPath],
+			StagedRef: s.refs[src.Name], Pin: s.pins["upstream/"+src.ContentPath], Unpinned: src.Unpinned,
 			NewRootPath: src.NewRootPath, IncludePaths: slices.Clone(src.IncludePaths),
 		}
 	}
@@ -846,7 +858,7 @@ func writeAtomic(path string, data []byte) error {
 }
 
 func cloneInstall(in manifest.Install) manifest.Install {
-	out := manifest.Install{Overrides: maps.Clone(in.Overrides), Runtimes: map[string]manifest.Runtime{}, Presets: manifest.Presets{}}
+	out := manifest.Install{Overrides: maps.Clone(in.Overrides), Runtimes: map[string]manifest.Runtime{}, Presets: manifest.Presets{}, Awaits: in.Awaits}
 	for k, rt := range in.Runtimes {
 		out.Runtimes[k] = rt.Clone()
 	}

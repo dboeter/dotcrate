@@ -23,11 +23,28 @@ import (
 // choice. The message says which and what to do.
 var ErrNotImportable = errors.New("not importable")
 
-// notImportable is a refusal that errors.Is finds as ErrNotImportable.
-type notImportable string
+// NotImportableError is a refusal that errors.Is finds as ErrNotImportable.
+type NotImportableError struct {
+	text string
+	// Copies are those that the import could have taken, when each of them is
+	// Blocked or when there are Choices.
+	Copies []ImportCopy
+	// Choices are the runtimes whose copy a from can name, when the copies differ.
+	Choices []string
+}
 
-func (e notImportable) Error() string        { return string(e) }
-func (e notImportable) Is(target error) bool { return target == ErrNotImportable }
+// notImportable refuses an import of name for the reason why. It could have taken
+// one of copies.
+func notImportable(typ ComponentType, name, why string, copies []ImportCopy, choices []string) error {
+	e := &NotImportableError{text: fmt.Sprintf("cannot import %s/%s: %s", typ, name, why), Choices: choices}
+	if len(choices) > 0 || !slices.ContainsFunc(copies, func(p ImportCopy) bool { return p.Blocked == "" }) {
+		e.Copies = copies
+	}
+	return e
+}
+
+func (e *NotImportableError) Error() string        { return e.text }
+func (e *NotImportableError) Is(target error) bool { return target == ErrNotImportable }
 
 // ImportPreview is everything an import of one component would do, and
 // what the next install would then do. The second half is a forecast of
@@ -59,8 +76,8 @@ type ImportPreview struct {
 	Targets  []ImportTarget   // every runtime that takes this type, by name
 	Settings []ImportSettings // settings files the import makes install change
 	Others   []ImportOther    // every other file the same install changes
-	// Fetches are the sources install fetches first; the forecast reads
-	// them as they are now.
+	// Fetches are the sources install fetches first; the forecast goes by
+	// the config without them (plan.Config.Before).
 	Fetches []string
 }
 
@@ -75,8 +92,10 @@ type ImportFile struct {
 
 // ImportRefusal is one reason why the next install would stop.
 type ImportRefusal struct {
-	Reason  string
-	Already bool // install stops for it without the import too
+	Reason string
+	// Path and Message are Reason apart, when it is about one path.
+	Path, Message string
+	Already       bool // install stops for it without the import too
 }
 
 // ImportEffect is what the next install does at one runtime's path.
@@ -189,8 +208,9 @@ func (s *Session) copiesOf(ctx context.Context, typ ComponentType, name string) 
 
 // previewImport is PreviewImport for a caller that holds the repo lock.
 func (s *Session) previewImport(ctx context.Context, typ ComponentType, name, from string) (ImportPreview, error) {
+	var copies []ImportCopy // those that it can take
 	refuse := func(format string, args ...any) (ImportPreview, error) {
-		return ImportPreview{}, notImportable(fmt.Sprintf("cannot import %s/%s: %s", typ, name, fmt.Sprintf(format, args...)))
+		return ImportPreview{}, notImportable(typ, name, fmt.Sprintf(format, args...), copies, nil)
 	}
 	t, ok := typ.internal()
 	if !ok {
@@ -211,32 +231,29 @@ func (s *Session) previewImport(ctx context.Context, typ ComponentType, name, fr
 	if view.RecordsError != "" {
 		return refuse("DotCrate's install records cannot be read, so no ownership is known: %s", view.RecordsError)
 	}
-	src, why := chooseCopy(c, view, from)
+	copies = slices.DeleteFunc(slices.Clone(c.Copies), func(p ImportCopy) bool { return from != "" && p.Runtime != from })
+	root := adapters.ConfigLocation(s.repo, t)
+	dest := filepath.Join(root.Path, root.EntryBase(name))
+	src, choices, why := s.pickCopy(ctx, t, c, view, from, dest)
 	if why != "" {
-		return refuse("%s", why)
+		return ImportPreview{}, notImportable(typ, name, why, copies, choices)
 	}
 
-	root := adapters.ConfigLocation(s.repo, t)
 	out := ImportPreview{
 		Type: typ, Name: name, Runtime: src.Runtime, Path: src.Path, Owner: src.Owner, Digest: src.Digest,
 		Npx: c.Npx, ConfigDir: s.repo, Dest: t.Dir() + "/" + root.EntryBase(name),
 	}
-	if out.InConfig, why, err = s.roomFor(ctx, t, src, filepath.Join(root.Path, root.EntryBase(name))); err != nil {
+	if out.InConfig, why, err = s.roomFor(ctx, t, src, dest); err != nil {
 		return ImportPreview{}, err
 	} else if why != "" {
+		copies = nil // it is about the config, whatever they are
 		return refuse("%s", why)
 	}
 	if !out.InConfig {
 		if src.Blocked != "" {
 			return refuse("the copy of %s cannot be imported: %s", src.Runtime, src.Blocked)
 		}
-		for _, f := range src.Files {
-			from, to := src.Path, out.Dest
-			if typ != Agents { // a directory of files
-				from, to = filepath.Join(src.Path, filepath.FromSlash(f.Path)), out.Dest+"/"+f.Path
-			}
-			out.Files = append(out.Files, ImportFile{From: from, To: to, Size: f.Size, SHA256: f.SHA256, Executable: f.Mode&0o111 != 0})
-		}
+		out.Files = filesToCopy(src, typ, out.Dest)
 	}
 	if err := s.forecastInto(ctx, &out, t, view, src); err != nil {
 		if ctx.Err() != nil {
@@ -256,6 +273,19 @@ func (s *Session) previewImport(ctx context.Context, typ ComponentType, name, fr
 	return out, nil
 }
 
+// filesToCopy are the files that an import of src writes at dest.
+func filesToCopy(src ImportCopy, typ ComponentType, dest string) []ImportFile {
+	var out []ImportFile
+	for _, f := range src.Files {
+		from, to := src.Path, dest
+		if typ != Agents { // a directory of files
+			from, to = filepath.Join(src.Path, filepath.FromSlash(f.Path)), dest+"/"+f.Path
+		}
+		out = append(out, ImportFile{From: from, To: to, Size: f.Size, SHA256: f.SHA256, Executable: f.Mode&0o111 != 0})
+	}
+	return out
+}
+
 // chooseCopy picks the copy to read, or says why none is picked. Without
 // from, one copy that differs or could not be read is enough to refuse:
 // which content to keep is the user's choice.
@@ -264,7 +294,11 @@ func chooseCopy(c ImportComponent, view InventoryView, from string) (ImportCopy,
 	for _, rt := range view.places() {
 		for _, l := range rt.Locations {
 			if l.State != FoundOK && l.State != FoundAbsent && (from == "" || from == rt.Name) {
-				links = append(links, fmt.Sprintf("%s was not read: %s", l.Path, l.Reason))
+				said := " was not read: " + l.Reason
+				if rest, ok := strings.CutPrefix(l.Reason, l.Path+" "); ok {
+					said = " was not read, it " + rest
+				}
+				links = append(links, l.Path+said)
 			}
 		}
 	}
@@ -324,6 +358,31 @@ func chooseCopy(c ImportComponent, view InventoryView, from string) (ImportCopy,
 		}
 	}
 	return c.Copies[first], ""
+}
+
+// pickCopy is chooseCopy, with the runtimes to choose from when that picks none. A
+// copy that the config refuses is no choice, and when that is each of them, the
+// reason is that of the config.
+func (s *Session) pickCopy(ctx context.Context, t components.Type, c ImportComponent, view InventoryView, from, dest string) (src ImportCopy, choices []string, why string) {
+	src, why = chooseCopy(c, view, from)
+	if why == "" || from != "" {
+		return src, nil, why
+	}
+	refused := ""
+	for _, p := range c.Copies {
+		if p.Blocked != "" {
+			continue
+		}
+		_, no, err := s.roomFor(ctx, t, p, dest)
+		if err != nil || no == "" { // an error comes back with the copy that is chosen
+			choices = append(choices, p.Runtime)
+		}
+		refused = cmp.Or(refused, no)
+	}
+	if len(choices) == 0 {
+		why = cmp.Or(refused, why)
+	}
+	return src, choices, why
 }
 
 // roomFor checks that the config has no other component where src would

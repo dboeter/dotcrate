@@ -210,7 +210,7 @@ func verdictOf(v app.VerdictView) Verdict {
 		Origin:      line(v.Origin),
 		Component:   line(v.Component),
 		Installed:   line(v.Installed),
-		Edited:      v.Edited,
+		Edited:      v.Edited && v.Key == "", // the page counts files with it
 		Adoptable:   v.Adoptable,
 	}
 }

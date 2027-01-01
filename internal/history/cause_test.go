@@ -31,6 +31,9 @@ func TestCauseNamesTheStepAndAKnownCause(t *testing.T) {
 		{"", sync("fatal: reference is not a tree: dddd"), "the fetch failed: ref or commit not found"},
 		{"", sync("Could not resolve host: x"), "the fetch failed: the server could not be reached"},
 		{"", sync("SSL certificate problem: self-signed"), "the fetch failed: certificate problem"},
+		{"", sync("vendir: Error: Syncing directory 'upstream':\n  Filtering paths in directory 'a':\n    Expected to find at least one file within directory"), "the fetch failed: the repository lacks what sources.yml asks for"},
+		{"", sync("  Changing to new root path 'a':\n    Expected directory 'x' (subpath) to exist (found other directories: y)"), "the fetch failed: the repository lacks what sources.yml asks for"},
+		{"", sync("vendir: Error: Syncing directory 'upstream':\n      Git [init]: exec: \"git\": executable file not found in $PATH (stderr: )"), "the fetch failed: git could not be found"},
 		{"", sync("fatal: write error: No space left on device"), "the fetch failed: out of disk space"},
 		{"", sync("git@x: Permission denied (publickey)."), "the fetch failed: login failed"},
 		// the configuration vendir prints first is not searched
@@ -50,8 +53,8 @@ func TestCauseNamesTheStepAndAKnownCause(t *testing.T) {
 // commits of the config.
 func TestRecordHoldsNothingAToolPrinted(t *testing.T) {
 	phrases := []string{string(StepFetch), string(StepVerify), string(StepApprove)}
-	causes := []string{causeCancelled, causeTimeout, causeNoVendir, causeNoLock, causeDisk, causeAccess, causeCert, causeHostKey,
-		causeLogin, causeRefused, causeServer, causeUnreached, causeURL, causeNoRepo, causeNoRef, causeUnknown}
+	causes := []string{causeCancelled, causeTimeout, causeNoVendir, causeNoGit, causeNoLock, causeDisk, causeAccess, causeCert, causeHostKey,
+		causeLogin, causeRefused, causeServer, causeUnreached, causeURL, causeNoRepo, causeNoRef, causeLacks, causeUnknown}
 	allowed := regexp.MustCompile(`^(` + strings.Join(phrases, "|") + `)(: exit status [0-9]+)?: (` + strings.Join(causes, "|") + `)( \(HTTP [45][0-9]{2}\))?$`)
 	pieces := []string{"vendir: Error:", "returned error: ", "403", "http://bob:S3CRET@h/x?t=S3CRET", "\n", "\xff\x00", "repository 'S3CRET' not found",
 		"Authentication failed for 'S3CRET'", "S3CRET", "(", `\`, "fatal: ", "reference is not a tree: S3CRET", "\u202e"}

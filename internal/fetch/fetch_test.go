@@ -157,6 +157,27 @@ func TestSyncKeepsLockBytesWhenNoPinChanged(t *testing.T) {
 	}
 }
 
+// What is no git repository has an entry without a commit. It is no pin, but
+// install needs it, and an old one is in the way.
+func TestSyncKeepsVendirLockWhenAnEntryComesOrGoes(t *testing.T) {
+	repo, lock := repoWithSource(t), ""
+	alone := fmt.Sprintf(lockWith, "aaaa", "v1")
+	both := strings.Replace(alone, "  path: upstream\n", "  - inline: {}\n    path: kit\n  path: upstream\n", 1)
+	lock = filepath.Join(repo, "dotcrate.lock")
+	for _, c := range [][2]string{{alone, both}, {both, alone}} {
+		if err := os.WriteFile(lock, []byte(c[0]), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		fakeVendir(t, "printf '"+strings.ReplaceAll(c[1], "\n", "\\n")+"' > dotcrate.lock")
+		if _, err := Update(repo, ""); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := os.ReadFile(lock); string(got) != c[1] {
+			t.Errorf("lock = %q, want vendir's %q", got, c[1])
+		}
+	}
+}
+
 func TestSyncKeepsVendirLockWhenAPinChanged(t *testing.T) {
 	repo := repoWithSource(t)
 	if err := os.WriteFile(filepath.Join(repo, "dotcrate.lock"), []byte(fmt.Sprintf(lockWith, "aaaa", "v1")), 0o644); err != nil {

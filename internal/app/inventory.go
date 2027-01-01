@@ -725,6 +725,8 @@ func (s *scanner) tree(it InventoryItem, info fs.FileInfo) InventoryItem {
 	switch {
 	case s.recordsErr != nil:
 		it.OwnershipReason = recordsUnread
+	case it.Ownership == OwnerUncertain && len(left) == 0:
+		it.OwnershipReason = "DotCrate placed it, and a file in it changed since"
 	case it.Ownership == OwnerUncertain:
 		it.OwnershipReason = "an entry is a link, was not read, or changed since DotCrate placed it"
 	default:

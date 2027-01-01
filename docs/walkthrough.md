@@ -135,28 +135,30 @@ borrowed skill that you did not approve.
 dotcrate install --dry-run
 ```
 
-This changes nothing. It lists what `install` would change. Here `~` stands for
-the trial home, which the real output writes in full:
+This changes nothing. It lists what `install` would change:
 
 ```text
-files
-  + ~/.dotcrate/skill-index.txt (dotcrate's own list of your skills)
-  + ~/.claude/skills/commit-message/SKILL.md
-  + ~/.codex/skills/commit-message/SKILL.md
+1 component would change
+
+  + skills/commit-message   claude, codex
+
+→ dotcrate install
 ```
 
-A `+` marks a new file, so the same skill goes into Claude Code and into Codex.
-Add `--verbose` to see where each file comes from and why it is selected. The
-[guide](guide.md#commands) explains the other marks.
+A `+` marks something new, so the same skill goes into Claude Code and into
+Codex. The last line is the command that you most likely want next. Add `-v` to
+see each file, where it comes from and why it is selected. The
+[guide](guide.md#what-you-see) explains the other marks.
 
-Before you go on, say which files the next command will write. Then run it:
+Now do it, and ask what is installed:
 
 ```sh
 dotcrate install
 dotcrate status --strict
 ```
 
-Both commands print nothing when all is well.
+`install` answers `✓ Installed, 1 component changed`, and `status` answers
+`✓ 1 component installed, nothing to do`.
 
 ## 6. See it, and remove it again
 
@@ -195,6 +197,5 @@ skills it has. `dotcrate status --runtimes` reports whether each runtime reads
 the skill.
 
 If you already have a skill with the same name, `install` keeps a copy of it in
-`~/.dotcrate/backups/` and puts the borrowed one in its place. The preview names
-such a file and says what happens to it, and `install` prints it with
-`OVERWROTE`.
+`~/.dotcrate/backups/` and puts the borrowed one in its place. The preview and
+`install` both say so.

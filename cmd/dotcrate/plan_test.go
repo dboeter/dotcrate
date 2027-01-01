@@ -31,9 +31,10 @@ func planLines(cfg plan.Config, home string, verbose bool) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	lines, err := recordLines(cfg, records)
-	for i := range lines {
-		if !verbose {
+	printed, err := recordLines(cfg, records)
+	lines := make([]string, len(printed))
+	for i, l := range printed {
+		if lines[i] = string(l); !verbose {
 			lines[i], _, _ = strings.Cut(lines[i], "\t")
 		}
 	}
@@ -121,9 +122,9 @@ func TestPlanErrorsKeepABorrowedTextOnOneLine(t *testing.T) {
 		cfg := plan.Config{RepoRoot: filepath.Join(home, "cfg")}
 		write(t, filepath.Join(cfg.RepoRoot, filepath.FromSlash(c.file)), "---\ndescription: d\n"+c.frontmatter+": [\"x\\nremoved 3 files\"]\n---\nDo it.\n")
 		write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  "+c.selects+"\n")
-		for name, run := range map[string]command{"install --dry-run": dryRunCommand(false), "uninstall": runUninstall, "status --runtimes": runtimeStatus} {
-			if err := run(cfg, home); err == nil || !strings.Contains(errorLine(err), `x\nremoved 3 files`) {
-				t.Errorf("%s, %s: %v", c.file, name, err)
+		for _, args := range [][]string{{"install", "--dry-run"}, {"uninstall"}, {"status", "--runtimes"}} {
+			if out, err := do(cfg, home, args...); err == nil || !strings.Contains(out, `x\nremoved 3 files`) {
+				t.Errorf("%s, %v: %v\n%s", c.file, args, err, out)
 			}
 		}
 	}
@@ -133,8 +134,8 @@ func TestPlanErrorsKeepABorrowedTextOnOneLine(t *testing.T) {
 func TestConfigErrorsKeepTheirLines(t *testing.T) {
 	cfg, home := planFixture(t)
 	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills: all\n    skills: all\n")
-	if err := dryRunCommand(false)(cfg, home); err == nil || !strings.Contains(errorLine(err), "\n  line 4: ") {
-		t.Errorf("dry run: %v", err)
+	if out, err := do(cfg, home, "install", "--dry-run"); err == nil || !strings.Contains(out, "\n  line 4: ") {
+		t.Errorf("dry run: %v\n%s", err, out)
 	}
 }
 
@@ -152,12 +153,11 @@ func TestAnUnreadablePathStaysOnOneLine(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(hook, "lib"), 0); err != nil {
 		t.Fatal(err)
 	}
-	for name, run := range map[string]command{
-		"check": runCheck, "status": strictStatus, "status --runtimes": runtimeStatus, "review": reviewCommand("", false),
-		"install": runInstall, "install --dry-run": dryRunCommand(false), "uninstall": runUninstall,
+	for _, args := range [][]string{
+		{"check"}, {"status", "--strict"}, {"status", "--runtimes"}, {"review"}, {"install"}, {"install", "--dry-run"}, {"uninstall"},
 	} {
-		if err := run(cfg, home); err == nil || !strings.Contains(errorLine(err), `guard\nremoved 3 files/lib: `) {
-			t.Errorf("%s: %v", name, err)
+		if out, err := do(cfg, home, args...); err == nil || !strings.Contains(out, `guard\nremoved 3 files/lib: `) {
+			t.Errorf("%v: %v\n%s", args, err, out)
 		}
 	}
 }
@@ -173,10 +173,8 @@ func TestAWarningKeepsAPathOnOneLine(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(repo, "upstream", "src", "a\nb"), 0); err != nil {
 		t.Fatal(err)
 	}
-	out := capture(t, &os.Stderr, func() {
-		finishRecord(history.Start(repo, filepath.Join(repo, "history"), history.Update, ""), nil, "")
-	})
-	if !strings.Contains(out, `src/a\nb: `) {
+	out := recorded(history.Start(repo, filepath.Join(repo, "history"), history.Update, ""), nil, "", nil)
+	if len(out) != 1 || !strings.Contains(string(out[0]), `src/a\nb: `) {
 		t.Errorf("got %q", out)
 	}
 }

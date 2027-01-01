@@ -65,6 +65,40 @@ func TestStageLeavesTheConfigAlone(t *testing.T) {
 	}
 }
 
+// sources.yml can have "src-a/" for what the lock has as src-a, and "upstream/"
+// for upstream. An update of it is staged and applied as any other.
+func TestStageFindsAPathWithASlash(t *testing.T) {
+	needVendir(t)
+	urlA, headA := gitRepo(t, map[string]string{"f.md": "a1\n"})
+	urlB, _ := gitRepo(t, map[string]string{"f.md": "b1\n"})
+	repo := twoSources(t, urlA, urlB)
+	sources := strings.NewReplacer("path: src-a\n", "path: src-a/\n", "path: upstream\n", "path: upstream/\n").Replace(readFile(t, filepath.Join(repo, "sources.yml")))
+	if strings.Count(sources, "/\n") != 2 {
+		t.Fatalf("no slash in\n%s", sources)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "sources.yml"), []byte(sources), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Update(repo, ""); err != nil {
+		t.Fatal(err)
+	}
+	newA := commit(t, urlA, map[string]string{"f.md": "a2\n"}, "")
+	st, err := Stage(context.Background(), repo, []byte(sources), []byte(readFile(t, filepath.Join(repo, "dotcrate.lock"))), "src-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if st.Pins["src-a"] != newA || st.Current["src-a"] != headA {
+		t.Errorf("staged pins %v current %v, want %s from %s", st.Pins, st.Current, newA, headA)
+	}
+	if _, err := ApplyPins(context.Background(), repo, "", "src-a", st.Pins); err != nil {
+		t.Fatal(err)
+	}
+	if got := readFile(t, filepath.Join(repo, "upstream/src-a/f.md")); got != "a2\n" {
+		t.Errorf("applied f.md = %q", got)
+	}
+}
+
 // Applying a staged pin fetches exactly that commit, even when the ref
 // moved on since, moves only that source's pin, snapshots the old tree
 // under the old pin and reports the moved pin.

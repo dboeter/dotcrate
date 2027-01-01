@@ -424,3 +424,55 @@ func TestHookPathThroughASymlinkedDirIsRefused(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// Before a fetch (plan.Config.Before), a hook can require one that the source
+// has. That is no error when the runtime selects it, nor is a file of it that is
+// not there.
+func TestAHookCanWaitForTheOneThatItRequires(t *testing.T) {
+	for hooks, want := range map[string]string{
+		"all":                                  "",
+		"[audit, hook-lib]":                    "",
+		"[audit]":                              "requires hook-lib, which is not selected",
+		"{all: true, exclude: [hook-lib]}":     "requires hook-lib, which is not selected",
+		"{all: true, exclude: [guard, other]}": "",
+	} {
+		cfg, home := hookFixture(t, "runtimes:\n  claude:\n    hooks: "+hooks+"\n")
+		lib := filepath.Join(cfg.RepoRoot, "hooks", "hook-lib")
+		if err := os.Rename(lib, filepath.Join(t.TempDir(), "hook-lib")); err != nil {
+			t.Fatal(err)
+		}
+		known, err := cfg.Before([]string{"away"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = ClaudePlan(known, home)
+		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Errorf("hooks: %s: %v, want %q", hooks, err, want)
+		}
+		if _, err := ClaudePlan(cfg, home); err == nil {
+			t.Errorf("hooks: %s: with nothing to fetch, the hook that is not there is no error", hooks)
+		}
+	}
+	// one that is here and that nothing selects is an error now
+	cfg, home := hookFixture(t, "runtimes:\n  claude:\n    hooks: [audit]\n")
+	known, err := cfg.Before([]string{"away"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ClaudePlan(known, home); err == nil || !strings.Contains(err.Error(), "requires hook-lib") {
+		t.Errorf("a hook that is here and not selected: %v", err)
+	}
+}
+
+// A type that a runtime cannot have is an error, also when all that is named of
+// it is still to come.
+func TestATypeWithoutAPlaceIsKnownBeforeAFetch(t *testing.T) {
+	cfg, home := fixture(t, "runtimes:\n  pi:\n    agents: [later]\n")
+	known, err := cfg.Before([]string{"away"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := PiPlan(known, home); err == nil || !strings.Contains(err.Error(), "no destination for agent definitions") {
+		t.Errorf("err = %v", err)
+	}
+}

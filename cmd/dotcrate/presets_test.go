@@ -34,7 +34,7 @@ func selectionTranscript(t *testing.T, overrides, presets, skills string) string
 	write(t, filepath.Join(repo, "sources.yml"), "directories:\n  - path: upstream\n    contents:\n      - path: src-a\n        git: {url: u, ref: v1}\n")
 	write(t, filepath.Join(repo, "dotcrate.lock"), "directories:\n  - path: upstream\n    contents:\n      - path: src-a\n        git: {sha: aaaa}\n")
 	vettest.Approve(repo)
-	if err := runInstall(cfg, home); err != nil {
+	if _, err := do(cfg, home, "install"); err != nil {
 		t.Fatal(err)
 	}
 	// delta arrives without an approval
@@ -69,9 +69,11 @@ func selectionTranscript(t *testing.T, overrides, presets, skills string) string
 		}
 		return strings.Join(lines, "\n")
 	}
-	say("install", nil, runInstall(cfg, home))
+	shown, err := do(cfg, home, "install")
+	say("install", shown, err)
 	say("disk", disk(), nil)
-	say("uninstall", nil, runUninstall(cfg, home))
+	shown, err = do(cfg, home, "uninstall")
+	say("uninstall", shown, err)
 	say("disk", disk(), nil)
 	out := hideHome(b.String(), home)
 	// a message may name the preset; nothing else may differ
@@ -151,19 +153,16 @@ func TestAnInvalidPresetReferenceStopsEveryVerbBeforeAWrite(t *testing.T) {
 			repo := cfg.RepoRoot
 			write(t, filepath.Join(repo, "skills", "alpha", "SKILL.md"), "---\nname: alpha\ndescription: alpha\n---\n")
 			write(t, filepath.Join(repo, "install.yml"), "runtimes: {claude: {skills: all}}\n")
-			if err := runInstall(cfg, home); err != nil {
+			if _, err := do(cfg, home, "install"); err != nil {
 				t.Fatal(err)
 			}
 			write(t, filepath.Join(repo, "sources.yml"), "directories:\n  - path: upstream\n    contents:\n      - path: src-a\n        git: {url: u, ref: v1}\n")
 			write(t, filepath.Join(repo, "dotcrate.lock"), "directories:\n  - path: upstream\n    contents:\n      - path: src-a\n        git: {sha: aaaa}\n")
 			write(t, filepath.Join(repo, "install.yml"), body)
 			before := homeTree(t, home, repo)
-			for verb, run := range map[string]command{
-				"check": runCheck, "install": runInstall, "uninstall": runUninstall,
-				"dry run": dryRunCommand(false), "status": runStatus,
-			} {
-				if err := run(cfg, home); err == nil || !strings.Contains(err.Error(), "preset") {
-					t.Errorf("%s: err = %v, want the preset named", verb, err)
+			for _, args := range [][]string{{"check"}, {"install"}, {"uninstall"}, {"install", "--dry-run"}, {"status"}} {
+				if out, err := do(cfg, home, args...); err == nil || !strings.Contains(out, "preset") {
+					t.Errorf("%v: err = %v, want the preset named\n%s", args, err, out)
 				}
 			}
 			if after := homeTree(t, home, repo); !maps.Equal(before, after) {

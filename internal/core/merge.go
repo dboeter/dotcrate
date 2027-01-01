@@ -28,7 +28,8 @@ const FormatJSON = "json"
 type docFormat interface {
 	// stateName is the format as the install state records it.
 	stateName() string
-	// decode parses a whole document; its root must be an object.
+	// decode parses a whole document; its root must be an object. The error
+	// leaves out the parser's own message, which can quote a value.
 	decode(data []byte) (map[string]any, error)
 	// checkShape refuses an existing file the write cannot edit at paths.
 	checkShape(dest string, raw []byte, paths [][]string) error
@@ -58,8 +59,12 @@ func (jsonFormat) stateName() string { return "" }
 
 func (jsonFormat) decode(data []byte) (map[string]any, error) {
 	v, err := decodeJSON(data)
+	if at := (*json.SyntaxError)(nil); errors.As(err, &at) {
+		end := min(max(at.Offset, 0), int64(len(data)))
+		return nil, fmt.Errorf("not valid JSON at line %d", 1+bytes.Count(data[:end], []byte("\n")))
+	}
 	if err != nil {
-		return nil, fmt.Errorf("not valid JSON: %w", err)
+		return nil, errors.New("not one valid JSON object")
 	}
 	doc, ok := v.(map[string]any)
 	if !ok {
@@ -100,6 +105,8 @@ type owned struct {
 	value any
 	canon []byte
 	owner string
+	// rendered: a renderer builds the fragment, so no file of the config has it
+	rendered bool
 }
 
 // mergeTarget is a merge destination as read: doc is empty and existed
@@ -209,6 +216,9 @@ func fragmentPaths(cfg plan.Config, r plan.Record) ([]owned, error) {
 	if len(out) == 0 {
 		return nil, fmt.Errorf("fragment %s owns no keys", r.Source)
 	}
+	for i := range out {
+		out[i].rendered = r.Renderer != ""
+	}
 	slices.SortFunc(out, func(a, b owned) int { return strings.Compare(a.ptr, b.ptr) })
 	return out, nil
 }
@@ -274,7 +284,7 @@ func readMergeDest(dest string, format docFormat) (mergeTarget, error) {
 		return t, fmt.Errorf("%s is a symlink; replace it with a regular file before dotcrate manages its keys", dest)
 	}
 	if !fi.Mode().IsRegular() {
-		return t, fmt.Errorf("%s is not a regular file", dest)
+		return t, fmt.Errorf("%s is not a regular file; move it away", dest)
 	}
 	raw, err := ReadInstalled(dest)
 	if err != nil {
@@ -706,12 +716,16 @@ func mergeVerdicts(cfg plan.Config, st state, dest string, recs []plan.Record) (
 	wanted := map[string]bool{}
 	for _, w := range want {
 		wanted[w.ptr] = true
-		v := Verdict{Code: StatusOK, Owner: w.owner, Destination: dest, Key: w.ptr}
+		v := Verdict{Code: StatusOK, Owner: w.owner, Destination: dest, Key: w.ptr, Rendered: w.rendered}
 		switch c, ok := getPath(t.doc, w.segs); {
 		case !ok:
 			v.Code = StatusMissing
+			_, v.Removed = st.Entries[dest].Keys[w.ptr]
 		case !bytes.Equal(canonical(c), w.canon):
 			v.Code = StatusDrifted
+			if wrote, had := st.Entries[dest].Keys[w.ptr]; had {
+				v.Edited, v.Moved = wrote.Hash != hashOf(canonical(c)), wrote.Hash != hashOf(w.canon)
+			}
 		}
 		out = append(out, v)
 	}
@@ -744,7 +758,7 @@ func staleKeys(cfg plan.Config, st state, dest string, recs []plan.Record, wante
 	for i := range out {
 		switch {
 		case c.Action == ActionRefuse || c.Action == ActionRelease: // the file as a whole
-			out[i].Action = c.Action
+			out[i].Action, out[i].Reason = c.Action, c.Reason
 		// a change of a stale path: planned keys below it replace its value
 		case ops[out[i].Key] == ChangeRemove || ops[out[i].Key] == ChangeSet:
 			out[i].Action = ActionDelete

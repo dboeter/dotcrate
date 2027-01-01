@@ -367,7 +367,7 @@ func (m *Model) sourceLines(w int) []string {
 			ref = stWarn.Render("● " + textfmt.EscapeLine(s.StagedRef))
 		}
 		pin := stDim.Render(ansi.Truncate(textfmt.EscapeLine(s.Pin), 7, ""))
-		if s.Pin == "" {
+		if s.Unpinned {
 			pin = stWarn.Render("not pinned")
 		}
 		lines = append(lines, fit(textfmt.EscapeLine(s.Name), nameW)+" "+fit(ref, 16)+" "+right(pin, 10))

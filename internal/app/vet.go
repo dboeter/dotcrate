@@ -77,23 +77,34 @@ type review struct {
 // returns that vendored component (every type sharing the key), selected
 // or not, approved or not. A malformed ledger fails.
 func (s *Session) Vet(key string) ([]VetView, error) {
+	if key == "" {
+		return s.VetBefore(nil)
+	}
+	return s.vetItems(func() ([]vet.Item, error) { return s.vendoredByKey(key) })
+}
+
+// VetBefore is Vet with an empty key as far as that is known before a fetch of
+// sources (plan.Config.Before).
+func (s *Session) VetBefore(sources []string) ([]VetView, error) {
+	return s.vetItems(func() ([]vet.Item, error) {
+		cfg, err := plan.Config{RepoRoot: s.repo}.Before(sources)
+		if err != nil {
+			return nil, err
+		}
+		return vet.Pending(cfg)
+	})
+}
+
+func (s *Session) vetItems(find func() ([]vet.Item, error)) ([]VetView, error) {
 	var out []VetView
 	err := s.withLock(flock.AcquireShared, func() error {
 		ledger, err := vet.Load(s.repo)
 		if err != nil {
 			return err
 		}
-		var items []vet.Item
-		if key == "" {
-			items, err = vet.Pending(plan.Config{RepoRoot: s.repo})
-			if err != nil {
-				return err
-			}
-		} else {
-			items, err = s.vendoredByKey(key)
-			if err != nil {
-				return err
-			}
+		items, err := find()
+		if err != nil {
+			return err
 		}
 		for _, it := range items {
 			v, err := s.vetView(it, ledger)

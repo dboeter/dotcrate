@@ -5,7 +5,6 @@ import (
 	"os"
 	"os/exec"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -18,33 +17,33 @@ func TestRouteOpensTUIOnlyOnATerminal(t *testing.T) {
 		interactive bool
 		verb        string
 	}{
-		{[]string{"dotcrate"}, true, "tui"},
-		{[]string{"dotcrate"}, false, ""},
-		{[]string{"dotcrate", "tui"}, false, "tui"},
-		{[]string{"dotcrate", "status"}, true, "status"},
-		{[]string{"dotcrate", "install", "--dry-run", "--verbose"}, false, "install"},
-		{[]string{"dotcrate", "install", "--verbose", "--dry-run"}, false, "install"},
-		{[]string{"dotcrate", "install", "--verbose"}, false, ""},              // only a dry run lists
-		{[]string{"dotcrate", "install", "--dry-run", "--explain"}, false, ""}, // removed: names its replacement
-		{[]string{"dotcrate", "plan"}, false, ""},                              // removed: names its replacement
-		{[]string{"dotcrate", "up"}, false, ""},
-		{[]string{"dotcrate", "lock"}, false, ""},
-		{[]string{"dotcrate", "update"}, false, "update"},
-		{[]string{"dotcrate", "update", "src-a", "--ref", "v2"}, false, "update"},
-		{[]string{"dotcrate", "update", "--ref", "v2", "src-a"}, false, "update"},
-		{[]string{"dotcrate", "update", "--ref", "v2"}, false, ""}, // --ref needs a source
-		{[]string{"dotcrate", "update", "a", "b"}, false, ""},
-		{[]string{"dotcrate", "init", "dir"}, false, "init"},
-		{[]string{"dotcrate", "bogus"}, true, ""},
+		{nil, true, "tui"},
+		{nil, false, ""},
+		{[]string{"tui"}, false, "tui"},
+		{[]string{"status"}, true, "status"},
+		{[]string{"install", "--dry-run", "--verbose"}, false, "install"},
+		{[]string{"install", "--verbose", "--dry-run"}, false, "install"},
+		{[]string{"install", "--verbose"}, false, "install"},
+		{[]string{"install", "--dry-run", "--explain"}, false, ""}, // removed: names its replacement
+		{[]string{"plan"}, false, ""},                              // removed: names its replacement
+		{[]string{"up"}, false, ""},
+		{[]string{"lock"}, false, ""},
+		{[]string{"update"}, false, "update"},
+		{[]string{"update", "src-a", "--ref", "v2"}, false, "update"},
+		{[]string{"update", "--ref", "v2", "src-a"}, false, "update"},
+		{[]string{"update", "--ref", "v2"}, false, ""}, // --ref needs a source
+		{[]string{"update", "a", "b"}, false, ""},
+		{[]string{"init", "dir"}, false, "init"},
+		{[]string{"bogus"}, true, ""},
 	} {
-		run, verb, _, _ := route(tc.args, tc.interactive)
-		if verb != tc.verb || (run == nil) != (tc.verb == "") {
-			t.Errorf("route(%v, %v) = verb %q, command %v; want verb %q", tc.args, tc.interactive, verb, run != nil, tc.verb)
+		inv, err := route(tc.args, tc.interactive)
+		if inv.verb != tc.verb || (inv.run == nil) != (tc.verb == "") || (err == nil) != (tc.verb != "") {
+			t.Errorf("route(%v, %v) = verb %q, command %v, %v; want verb %q", tc.args, tc.interactive, inv.verb, inv.run != nil, err, tc.verb)
 		}
 	}
 }
 
-// Story 3: bare dotcrate without a terminal prints usage and exits 2 rather
+// Story 3: bare dotcrate without a terminal prints the overview and exits 2 rather
 // than waiting for input. The test binary re-runs itself as dotcrate.
 func TestBareDotcrateWithoutTerminalExits2(t *testing.T) {
 	if os.Getenv("DOTCRATE_TEST_MAIN") == "1" {
@@ -59,8 +58,8 @@ func TestBareDotcrateWithoutTerminalExits2(t *testing.T) {
 	if !errors.As(err, &exit) || exit.ExitCode() != 2 {
 		t.Fatalf("bare dotcrate without a terminal: err %v, output %s", err, out)
 	}
-	if !strings.Contains(string(out), "usage: dotcrate [tui|init") {
-		t.Fatalf("usage not printed: %s", out)
+	if string(out) != seen(overview()) {
+		t.Fatalf("bare dotcrate without a terminal says\n%s", out)
 	}
 }
 
@@ -104,16 +103,16 @@ func TestTUIPassesApprovalOnlyOnATerminal(t *testing.T) {
 	var got []bool
 	runTUI = func(_ tui.Facade, o tui.Options) error { got = append(got, o.Approval); return nil }
 	t.Cleanup(func() { runTUI = tui.Run })
-	for _, args := range [][]string{{"dotcrate", "tui"}, {"dotcrate"}} {
+	for _, args := range [][]string{{"tui"}, {}} {
 		for _, interactive := range []bool{true, false} {
-			run, verb, _, _ := route(args, interactive)
-			if run == nil {
-				continue // bare dotcrate off a terminal is usage
+			inv, _ := route(args, interactive)
+			if inv.run == nil {
+				continue // bare dotcrate off a terminal is a mistake
 			}
-			if verb != "tui" {
-				t.Fatalf("route(%v) = %q", args, verb)
+			if inv.verb != "tui" {
+				t.Fatalf("route(%v) = %q", args, inv.verb)
 			}
-			if err := run(cfg, home); err != nil {
+			if _, err := inv.run(cfg, home); err != nil {
 				t.Fatal(err)
 			}
 		}

@@ -85,7 +85,8 @@ flowchart TD
   is recorded in the install state. Install reports `OVERWROTE <dest>`
   when it replaced something that dotcrate did not write: a file it
   never placed, one edited since, or a link, which it names with its
-  target. It says nothing about its own file that nobody edited.
+  target. It says nothing about its own file that nobody edited. The CLI
+  has its own words for this, from the [forecast](#forecast).
 - **seed** copies only when the destination is absent. The entry is
   flagged as seeded, and nothing ever compares, overwrites, or removes it
   after that.
@@ -285,8 +286,10 @@ every merge destination the plan or the state names: `add`, `change`
 (a dropped path whose value was edited), `remove-parent` (a parent
 dotcrate created that the removal leaves empty), or `adopt` (the value is
 equal, so nothing is written, but install records it as its own, and an
-uninstall then removes it). Neither writes nor
-locks. `dotcrate install --dry-run` prints them, and fails
+uninstall then removes it). Each change holds both values, the entries of a list
+apart, and the name of every key inside them, by which an interface knows that a
+value can be a secret. Neither writes nor
+locks. `dotcrate install --dry-run` names them, and fails
 when a planned destination cannot be merged, since install refuses it.
 
 ### Status
@@ -295,21 +298,26 @@ Status reports one verdict per record: `OK`, `MISSING`, `DRIFTED`, or
 `STALE` (stated but no longer planned). Seeded files are never compared.
 A `STALE` verdict also holds the `Action` that install takes on the file or
 key, from the functions install itself uses: an unedited one is deleted, an
-edited one stays and is no longer managed. A `DRIFTED` verdict on a file that
-install placed says what changed since: the installed file (`Edited`), what
-the plan renders there (`Moved`), or both. An `INVALID` verdict on a
-destination below a linked directory names that link (`Link`). The printed
-line leaves these out.
-A `merge` destination gets one verdict per owned path, printed
-`<code>|<owner>|<dest>#<path>`, or a single
-`INVALID|<owner>|<dest>|<reason>` when the destination is a symlink,
+edited one stays and is no longer managed. A `DRIFTED` verdict on a file or
+key that install wrote says what changed since: what is installed (`Edited`),
+what the plan has for it (`Moved`), or both. A `MISSING` verdict on a key
+that install wrote says that somebody took it out (`Removed`), as does the
+`add` of `MergeChanges`. A verdict on a planned key says when a renderer builds
+it (`Rendered`), as the one that registers hook components does. An `INVALID`
+verdict on a destination below a linked directory names that link (`Link`).
+A `merge` destination gets one verdict per owned path (`Key`), or a single
+`INVALID` one when the destination is a symlink,
 malformed, or holds a non-object where an owned path needs an object.
-`dotcrate status` prints only the non-`OK` verdicts, under the heading
-"Installed files that differ from the plan:", after the check errors
-that block install and the vendored components waiting for review
-(read from the facade, `cmd/dotcrate/status.go`). A clean, approved install
-is silent. It exits zero whatever it reports; `dotcrate status --strict`
-prints the same and exits 1 when that is anything. Whether a runtime
+A verdict's line, as in the error when verify fails, is
+`<code>|<owner>|<dest>[#<path>][|<reason>]`, without the action, the link
+and what changed.
+`dotcrate status` lists the non-`OK` verdicts per component and runtime,
+after the check errors that block install and the vendored components
+waiting for review (read from the facade, `cmd/dotcrate/status.go`). What a
+component with an error or without an approval lacks is left out, since
+that comes after it. For a clean, approved install it counts what is
+installed. It exits zero whatever it reports; `dotcrate status --strict`
+says the same and exits 1 when something needs attention. Whether a runtime
 reads an installed file is not core's question: `dotcrate status
 --runtimes` asks the adapters ([planning.md](planning.md#adapters)).
 
@@ -382,8 +390,9 @@ covered by these locks.
 - **Lock held**: blocks before any mutation and names the holder.
 - **Record fails mid-apply**: blocks. Earlier records stay applied, and
   the state is saved, so it matches what is on disk.
-- **Verify disagrees**: blocks and lists the discrepancies. Placed files
-  stay.
+- **Verify disagrees** ("Installed, but 1 file is not as planned"): blocks and
+  names the files. Placed files stay. Another program can have written there
+  meanwhile, so run `dotcrate install` again.
 - **Drift on uninstall or prune**: the file is backed up and left in
   place, or removed when a planned file supersedes it. The command
   reports it and still succeeds.
@@ -393,28 +402,39 @@ The full table is the [failure matrix](README.md#failure-behaviour).
 ### Recovery
 
 Normal commands never repair anything. Recovery is a separate, explicit
-step.
+step. The words in quotes are those of the command line. The terminal and
+browser interfaces show the words of core, which follow when they differ.
 
-- **`state.json` unreadable, or it names a file outside its home**: move it
-  aside and reinstall:
+- **"~/.dotcrate/state.json cannot be used"** (it is damaged, or it names a
+  file outside its home; core: "state …/state.json: …"): move it aside and
+  reinstall:
   `mv ~/.dotcrate/state.json ~/.dotcrate/state.json.$(date +%Y%m%dT%H%M%S).bak && dotcrate install`.
   Planned destinations are re-adopted: identical bytes are kept, and
   differing ones are backed up and replaced. Destinations that only the
   lost state named become foreign and stay put. The `.bak` file lists
   them.
-- **`INVALID` settings file, or install refuses with "is a symlink"**:
-  replace the link with a regular copy
+- **"a link to …, replace it with a regular file"** (a settings file is a
+  link; core: `INVALID`, "is a symlink"): replace the link with a regular copy
   (`cp "$(readlink -f F)" F.tmp && mv F.tmp F`), stop whatever
   managed the link from managing it, then install. `install.yml` is
   shared through git but the link is per machine, so do this on each
   machine before the commit adding `settings:` reaches it. Owned values equal
-  to the file are adopted without a write. For a destination that does
-  not parse (JSON or TOML), fix or move the file aside. When the plan dropped the file while it was
-  invalid (reported `INVALID ... left in place`), its hook entries stay
-  while their scripts are removed: fix the file, then remove those
-  entries by hand.
-- **Install refuses with "is a symlink to"** (a directory on the way to
-  a destination is a link): another installer manages that directory.
+  to the file are adopted without a write.
+- **"not valid JSON", "not valid TOML", "not one valid JSON object" or "does not
+  hold a JSON object"** (a settings file): fix the file, or move it aside.
+- **"env must be an object to hold env.A, which your config sets"**, and the same
+  for a table in a TOML file (core: "holds a non-object at", "as an inline
+  table", "as an array of tables"): change that key in the file, or take the
+  other one out of the settings file of your config.
+- **"stays as it is, no longer managed"** (the config dropped a settings file
+  that DotCrate could not read; core: `INVALID ... left in place`): its hook
+  entries stay while their scripts are removed. Fix the file, then remove
+  those entries by hand.
+- **"a file, DotCrate needs a directory there"** (core: "is a file, and …
+  needs a directory there"): move the file away, then install.
+- **"a link to …, DotCrate needs a real directory"** (a directory on the way
+  to a destination is a link; core: "is a symlink to"): another installer
+  manages that directory.
   `dotcrate import` lists each such link, and the command that removes the
   ones of `npx skills`. Hand any other over as below, then install.
 - **Handover from an installer that makes links.** On a machine that such
@@ -428,8 +448,8 @@ step.
      (`CLAUDE.md`) needs nothing: install replaces the link with a
      regular file and takes a backup. A linked settings file is copied
      in place, from its directory: `F=settings.json; cp
-     "$(readlink -f $F)" $F.tmp && mv $F.tmp $F` (the `INVALID` settings
-     item above). A linked directory is replaced by hand, from
+     "$(readlink -f $F)" $F.tmp && mv $F.tmp $F` (as for a settings file
+     above). A linked directory is replaced by hand, from
      its parent: `D=agents; cp -R "$(readlink -f $D)" $D.tmp && rm $D &&
      mv $D.tmp $D`. The copied files stay; dotcrate places its own beside
      them and replaces one with a planned name after a backup.
@@ -494,7 +514,7 @@ step.
   lost; an order-preserving encoder only matters if someone diffs the
   file.
 - `dotcrate status` exits zero whatever it reports; `dotcrate status --strict`
-  exits 1 when it reports anything, for scripts and CI.
+  exits 1 when something needs attention, for scripts and CI.
 - A failed install is not rolled back. Earlier records stay applied and
   recorded, and rerunning install converges.
 - Managed destinations must live under `$HOME`, outside secret-shaped

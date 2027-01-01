@@ -26,9 +26,9 @@ directory; the others are listed as comments. Add a skill of your own as
 `skills/<name>/SKILL.md` or an agent definition as `agents/<name>.md`, or
 vendor one: `dotcrate add <git-url>` lists what the repository holds, and
 `dotcrate add <git-url> --pick <path>` writes `sources.yml`, pins the commit,
-and fetches it. It prints every file it added; `dotcrate review` shows each new
-component and approves it, then `dotcrate install` installs. Bare `dotcrate add` lists your sources; `dotcrate add <source>` browses
-one again to vendor more from it. Update
+and fetches it. `dotcrate review` shows each new component and approves it, then
+`dotcrate install` installs. Bare `dotcrate add` lists your sources;
+`dotcrate add <source>` browses one again to vendor more from it. Update
 `dotcrate` the way you installed it; that never touches your config.
 
 `dotcrate` writes nothing into the config directory, so git is optional. It is
@@ -54,11 +54,11 @@ placed.
 that it installed for your user account (its option `-g`), with the repository of
 each. DotCrate reads that list, so it can get the same skills from the same place:
 
-1. Run `dotcrate import`. It ends with one `dotcrate add` command for each
+1. Run `dotcrate import`. It names one `dotcrate add` command for each
    repository. Run those. They get the newest version, which can be newer than
    your copy.
 2. Run `dotcrate review`, and read and approve each skill.
-3. Run `dotcrate import` again. It now ends with an `npx skills remove` command
+3. Run `dotcrate import` again. It now names an `npx skills remove` command
    for the skills that your config has. Run that too. It deletes its copies of
    them and the links to those, so your runtimes miss these skills until the next
    step. While something else would stop that step, such as a skill to approve,
@@ -160,28 +160,32 @@ An import looks at the directories that DotCrate itself installs into
 there. Skills in other places that a runtime reads, such as `~/.gemini/skills`,
 are not listed. Copy those into your config by hand.
 
-The listing gives equal copies one number, and names files that differ only in
-being executable. It says where `npx skills` got a skill, when that installed it
-([Coming from `npx skills`](#coming-from-npx-skills)). `--from` is needed only
-when the copies differ, or when one of them could not be read. It takes the name
-of a runtime, or `common`. The preview has four parts:
+The listing names each component that you can import, and where its copies are.
+A `≠` stands between copies that differ, or that DotCrate cannot compare because
+one is a link or cannot be read. Such a component needs `--from`, with the name
+of a runtime or `common`. Skills that `npx skills` installed have a part of their
+own ([Coming from `npx skills`](#coming-from-npx-skills)). What you cannot import
+is only counted. `-v` names that too, with every path, whose it is and what
+differs, also when that is only that a file is executable.
 
-1. **The files that the import copies**, one line each.
-2. **What the next `dotcrate install` does** with the paths in your runtimes. It
-   takes over equal files without a write, and replaces others after a backup.
-   `DELETED` marks files that an earlier install placed and that nothing selects
-   any more. `HANDOVER NEEDED` marks a link of another installer. Install then
-   refuses to run until you replace that link (step 3 above) or leave the
-   component out for that runtime. For a hook, the preview also names the
-   settings file and each event, and says when the hook of another tool is
-   replaced. An entry that already equals the planned one is named too: install
-   writes nothing, but the entry becomes DotCrate's, and `dotcrate uninstall`
-   then removes it. This part comes from the same plan and checks as the install, so it
-   also names what already waits for an install: changed and deleted files by
-   path, and new files by number.
-3. **What stays as it is.** An import never changes `install.yml`. If no runtime
-   selects the component, the preview says what to add.
-4. **How to undo it.**
+The preview has two parts:
+
+1. **`import`** is what the import copies, and to where. It never changes
+   `install.yml`.
+2. **`install`** is what the next `dotcrate install` then does in your runtimes. It
+   manages equal files without a write, and replaces others after a backup. It
+   deletes files that an earlier install placed and that nothing selects any
+   more. For a hook, the preview also names the settings file and each event, and
+   says when the hook of another tool is replaced. An entry that equals the
+   planned one becomes DotCrate's without a write, so `dotcrate uninstall` then
+   removes it. If no runtime selects the component, this part says what to add to
+   `install.yml`. It comes from the same plan and checks as the install, so it
+   also counts what waits for an install already.
+
+When something would block that install, the preview starts with it, marked `✗`.
+Often that is a link of another installer. Install then refuses to run until you
+replace that link (step 3 above) or leave the component out for that runtime.
+`-v` adds each file, what stays as it is, and how to undo it.
 
 To work this out, the preview copies the component to the system's temporary
 directory and deletes that copy at the end, also when you stop the command. Only
@@ -213,7 +217,8 @@ An import refuses, with the reason:
   `.env` and its variants except `.env.example`, and the like), or a cache or
   `.git`; move that out of it first;
 - an agent definition in the form of Codex, OpenCode or Antigravity; write
-  `agents/<name>.md` yourself, the listing names the keys that would be lost;
+  `agents/<name>.md` yourself. When Claude Code has it too, `--from claude` takes
+  that one, and the preview names the keys that the others would lose;
 - a copy that DotCrate placed, whole or in part;
 - a name for which the config has other content: it never overwrites;
 - a file name that holds `|` or a line break.
@@ -322,7 +327,8 @@ install. To upgrade a borrowed skill, use `dotcrate update` instead.
   it. Do not run v0.3.0 or older in a copy: it deletes the files that DotCrate
   placed in the original.
 - **`dotcrate` refuses to run because of a damaged file or a link.**
-  [Recovery](architecture/core.md#recovery) has the steps for each message.
+  Where the message does not say what to do,
+  [Recovery](architecture/core.md#recovery) has the steps.
 
 ### Uninstall
 
@@ -348,26 +354,70 @@ runtimes:
 
 | Command | Does |
 | --- | --- |
-| `dotcrate init [dir]` | scaffold an empty config in `dir`, else `$DOTCRATE_CONFIG`, else `~/.config/dotcrate`, targeting the runtimes found under `HOME`; refuses if a config is already there |
-| `dotcrate add [<git-url>\|<source>]` | bare: list the sources added so far; with a URL, list a repository's skills, agent definitions and hook components (any depth; a hook is a directory holding `HOOK.md`); with a source name, browse that source again at its pin, marking what is vendored; with `--pick` (paths or names, comma-separated), vendor them at the browsed commit, print what was added and check's findings (exit 1 when check reports an error, the source still added); picks that fit an existing source extend it; on a terminal without `--pick` it opens the TUI to pick; `--ref`, `--name` |
-| `dotcrate import [<type>/<name>]` | bare: list the skills, agent definitions and hook components in the runtimes' directories and the skills in `~/.agents/skills`, with their copies, owners and differences, and the commands that bring over what [`npx skills`](#coming-from-npx-skills) installed; with a component: preview copying it into the config, without writing; `--from <runtime>` (or `--from common`, for `~/.agents/skills`) chooses between copies that differ; `--apply <ID>` copies exactly what the preview with that ID showed (exit 1 when that brings a check error, the component still imported); never installs, never changes `install.yml` ([Importing a component](#importing-a-component)) |
-| `dotcrate update [<source>] [--ref R] [--note <reason>]` | resolve refs, write `dotcrate.lock` and sync `upstream/` (the only command that moves an existing pin; `dotcrate add` only adds new ones); prints moved pins and changed files; with a source, only that source's pin moves; `--ref` first writes `R` as the source's ref in `sources.yml` (put back if the sync fails); a source needs an existing `dotcrate.lock`; `--note` keeps your reason in the source history |
-| `dotcrate history [<source>]` | list the recorded changes of a source, or of every source, newest first: the pins before and after, the changed components, how the run ended and your reason ([Source history](#source-history)) |
-| `dotcrate review [<origin>/<name>]` | show each selected vendored component that `dotcrate.vetted` does not approve (its diff since the last approved snapshot, check's findings, its digest) and, on a terminal, approve it one `y` at a time; off a terminal it shows and approves nothing; `install` refuses while a selected vendored component has no approval |
-| `dotcrate check` | all read-only gates; fails loud, mutates nothing (beyond the repo lock file under `~/.dotcrate/`) |
-| `dotcrate install` | fetch when `upstream/` is out of sync with the lock (a declared source has no directory, or its files or `sources.yml` entry changed at the same pin since this machine last synced it), never moving a pin; refuse when a source is declared and `dotcrate.lock` is absent; run the gates over the components `install.yml` selects; refuse an unapproved vendored component; then compose plan → validate whole plan → apply → verify with status; print `OVERWROTE` and the path for each file or settings key it replaced that dotcrate had not written, or that was edited since (a copy is in `~/.dotcrate/backups/`; a replaced link is named with its target) |
-| `dotcrate install --dry-run` | list what install would change, and change nothing. Files: each one it creates (`+`), replaces (`~`), removes (`-`) or leaves in place (`!`), with the reason when dotcrate did not write what is there, and what stops the install (`!`). Per settings file, each owned key it adds (`+`), changes (`~`, marked when it overwrites a local edit), removes (`-`, also for a parent object dotcrate created that the removal leaves empty), leaves in place because it was edited (`!`), or takes over as it is because its value is equal (`=`). Then each file that install takes over as it is; `dotcrate uninstall` later removes what install took over. Then what the config dropped and is already gone (`-`), of which install only drops its record. Prints `no changes` when there are none and install has nothing to fetch first. On stderr, say what install would fetch and why it would refuse, and exit 1 when it would (a settings file it cannot merge included), or when the plan names a component that only that fetch brings. `--verbose` first prints the whole plan and an empty line, also the files that stay as they are: `kind\|owner\|source\|destination\|argument`, then each component's origin, override and the reason it is selected |
-| `dotcrate uninstall` | remove what dotcrate placed, planned or not |
-| `dotcrate status` | report, each under a heading and only when there is something to report: the check errors that block install (an error in a component no runtime selects is left to `dotcrate check`), the vendored components waiting for review, and installed-state drift (`MISSING`, `DRIFTED`, …); prints nothing when all is in place; exits 0 whatever it reports and 1 when it cannot read the config (it does not parse, or another dotcrate holds the repo lock); `dotcrate status --strict` exits 1 in both cases and also whenever it reports anything, for scripts and CI |
+| `dotcrate init [dir]` | scaffold an empty config in `dir`, else `$DOTCRATE_CONFIG`, else `~/.config/dotcrate`, targeting the runtimes found under `HOME`; says how the other commands come to use it when they would take another config here; refuses if a config, or a part of one such as `skills/`, is already there |
+| `dotcrate add [<git-url>\|<source>]` | bare: list the sources added so far; with a URL, list a repository's skills, agent definitions and hook components (any depth; a hook is a directory holding `HOOK.md`); with a source name, browse that source again at its pin, and only count what you have already; with `--pick` (paths or names, comma-separated), vendor them at the browsed commit, and name what was added, what of it no runtime selects yet, the errors that the config has then (exit 1, the source still added) and, as `update` does, each source that it removed; picks that fit an existing source extend it; on a terminal without `--pick` it opens the TUI to pick, and then names what that added; `--ref`, `--name` |
+| `dotcrate import [<type>/<name>]` | bare: list the skills, agent definitions and hook components that you can import from the runtimes' directories and from `~/.agents/skills`, with where their copies are, and the commands that bring over what [`npx skills`](#coming-from-npx-skills) installed; with a component: preview copying it into the config, without writing; `--from <runtime>` (or `--from common`, for `~/.agents/skills`) chooses between copies that differ; `--apply <ID>` copies exactly what the preview with that ID showed (exit 1 when that brings a check error, the component still imported); never installs, never changes `install.yml` ([Importing a component](#importing-a-component)) |
+| `dotcrate update [<source>] [--ref R] [--note <reason>]` | resolve refs, write `dotcrate.lock` and sync `upstream/` (the only command that moves an existing pin; `dotcrate add` only adds new ones); names the pins that moved, the components that changed and each source that it removed because `sources.yml` no longer has it, with `-v` also the files; with a source, only that source's pin moves; `--ref` first writes `R` as the source's ref in `sources.yml` (put back if the sync fails); a source needs an existing `dotcrate.lock`; `--note` keeps your reason in the source history |
+| `dotcrate history [<source>]` | list the recorded changes of a source, or of every source, newest first: the pins before and after, the changed components, how the run ended and your reason, with `-v` also what you approved in the same run ([Source history](#source-history)) |
+| `dotcrate review [<type>/<name>]` | show each selected vendored component that `dotcrate.vetted` does not approve (check's findings, its diff since the last approved snapshot, with `-v` its digest) and, on a terminal, approve it one `y` at a time; off a terminal it shows and approves nothing; one that can never be approved, since it holds a link for example, is named with the reason; exit 1 when something that it was to show is still not approved; what comes from a source that is not fetched yet waits for that; `install` refuses while a selected vendored component has no approval |
+| `dotcrate check` | run all read-only gates: name the errors, the vendored components that wait for a review, and the warnings, and count the files with code; exit 1 when there is an error; change nothing (beyond the repo lock file under `~/.dotcrate/`) |
+| `dotcrate install` | fetch when `upstream/` is out of sync with the lock (a declared source has no directory, or its files or `sources.yml` entry changed at the same pin since this machine last synced it), never moving a pin; refuse when `dotcrate.lock` has no pin for a declared source, or for a path of one that it has to fetch; run the gates over the components `install.yml` selects; refuse an unapproved vendored component; then compose plan → validate whole plan → apply → verify with status; name what changed, always with a line of its own for a file or settings key it replaced that dotcrate had not written, or that was edited since (a copy is in `~/.dotcrate/backups/`; a replaced link is named with its target); when it stops halfway, name what changed before that and why it stopped |
+| `dotcrate install --dry-run` | name what install would change, per component, settings key and file of a runtime, and change nothing. A line says so when install would replace your edit or a file that dotcrate did not write, when something stays because you edited it, and when install would take over what is there because it is equal; `dotcrate uninstall` later removes what install took over. When install would refuse (a settings file it cannot merge included), say why, name what it would change otherwise, and exit 1. When install would first fetch a source, say which, and leave out what only that fetch decides; exit 1 then too, unless install would take the source as it is here. `-v` first prints the whole plan and an empty line, also the files that stay as they are: `kind\|owner\|source\|destination\|argument`, then each component's origin, override and the reason it is selected |
+| `dotcrate uninstall` | remove what dotcrate placed, planned or not, and name what stays because you edited it |
+| `dotcrate status` | name what needs attention: the check errors that block install (an error in a component no runtime selects is left to `dotcrate check`), the vendored components that wait for a review, and what is installed and differs from the config, such as a file that is missing or that somebody edited there; when nothing does, count what is installed per runtime; of a source that is not fetched yet, name only the source, what you edited of it at a runtime, and what `install.yml` no longer selects of it; exits 0 whatever it reports and 1 when it cannot read the config or its record of the last install (one does not parse, or another dotcrate holds the repo lock); `dotcrate status --strict` exits 1 in both cases and also when something needs attention, for scripts and CI (a source that only waits for its fetch does not fail it) |
 | `dotcrate status --runtimes` | report, per runtime, whether it reads what dotcrate installs: a file can match the plan and still be ignored ([Installed but ignored](#installed-but-ignored)); reads files only, starts no runtime, counts nothing as drift, and exits 0 whatever it reports |
 | `dotcrate tui` | terminal interface: an overview, the component matrix, status and drift, plan and check, sources; bare `dotcrate` on a terminal opens it too |
+| `dotcrate --help`, `dotcrate <command> --help` | list the commands; show how to type one, with examples and its flags |
 | `dotcrate --version` | print the version, the commit when Go recorded one, the Go release and the platform; a build without version control says `development build` |
 
-After its own output, each verb prints one line on stderr naming the
-command to run next and why, such as
-`next: dotcrate review (2 vendored components await approval)`. It prints no
-line when nothing needs you, when the next step is the verb you just
-ran, or when the verb already printed check's findings. The TUI's Overview shows the same list under Needs you.
+### What you see
+
+Every command answers in one form: the answer in one line, then what it is about,
+then the command that you most likely want next. This is `dotcrate status`:
+
+```text
+! 2 components and 1 setting need attention
+
+  + skills/mine     claude, codex   missing
+  ~ skills/unslop   claude          edited there, install replaces your edit
+  ~ settings.json   claude          model, out of date
+
+→ dotcrate install
+```
+
+| Mark | Means |
+| --- | --- |
+| `✓` | it is done, or all is well |
+| `!` | look at this |
+| `✗` | this stops the command, or the next install |
+| `+` `~` `-` | new, changed, gone |
+| `=` | equal already: install writes nothing and manages it from then on, so an uninstall removes it too |
+| `?` | DotCrate does not know |
+
+- **`-v` gives the details.** It works on every command, and adds each file, path
+  and reason. `--verbose` is the same.
+- **A setting shows its old and new value**, or with `-v` when that is long: of a
+  list, the entries that go and come. A value is left out when the name of its key,
+  or of one inside it, suggests a secret, such as a token, a command or an address.
+- **A long list gets short.** More than 15 things that change or need attention
+  are counted per runtime. Your own work keeps a line of its own, such as an edit
+  that install replaces. `dotcrate history` keeps a line for each change of a source,
+  the newest 15. `-v` names all of them. An `install` that has run cannot
+  tell you later what it changed, so it adds the names below the count.
+- **`→` is the next step.** It is not there when nothing needs you, or when no
+  command helps: then the lines above it say what to repair. The Overview of the
+  terminal interface lists all that needs you, under **Needs you**.
+- **Color is only for a terminal.** It is off in a pipe and when you set
+  `NO_COLOR`. The marks say the same.
+
+The exit code is 0 when all went well, 1 when a command could not do what you
+asked or found what it checks for, and 2 for a command line that DotCrate does not
+understand. The answer goes to stdout. When a command stops before it did what you
+asked, the reason goes to stderr.
+
+These words are for people, and they can change. A script goes by the exit code,
+such as that of `dotcrate status --strict`, or reads the plan that
+`dotcrate install --dry-run -v` prints first.
 
 ## Graphical interface
 
@@ -487,9 +537,9 @@ security: [docs/architecture/gui.md](architecture/gui.md).
   per hook component, named after it, and leaves other groups alone;
   uninstall removes the group it created. A registration owns each event it uses whole: an entry you
   added by hand under that event is replaced (after a backup in
-  `~/.dotcrate/backups/`, reported `OVERWROTE`), and uninstall does not
+  `~/.dotcrate/backups/`; install names it), and uninstall does not
   bring it back. Codex runs a new or changed hook only after you trust it with
-  `/hooks` in Codex; `dotcrate install` prints a `NOTE` line when
+  `/hooks` in Codex; `dotcrate install` says so when
   `~/.codex/hooks.json` changed, and never writes those approvals. A `HOOK.md` with no block is a library other hooks reach at
   `{dir}/../<library>/` and list under `requires:`.
 - `instructions: <file>` under a runtime names a file in the config that
@@ -628,7 +678,7 @@ Restoring a backup is a different thing:
 | --- | --- | --- |
 | Changes | the source's pin and files in your config | one installed file in one runtime |
 | Checks | the same reviews and approvals as an update | none: it is the copy DotCrate kept when it replaced the file |
-| Afterwards | install brings every runtime in line | the file reads `DRIFTED`, and the next install replaces it |
+| Afterwards | install brings every runtime in line | `dotcrate status` says that the file was edited there, and the next install replaces it |
 
 ## Writing a hook for several runtimes
 
@@ -832,32 +882,37 @@ Freehand supports Linux and macOS, not native Windows.
 
 `dotcrate status` compares files with the plan. A file can match the plan
 while the runtime ignores it. `dotcrate status --runtimes` reports that
-separately, with the file, the evidence and the next step:
+separately, with the evidence and the next step for a file that is ignored:
 
 ```text
-codex: ignored /home/you/.codex/AGENTS.md
-  evidence: /home/you/.codex/AGENTS.override.md holds text. Codex reads only the first non-empty file of ...
-  next: move what you want to keep from ...
-codex: untested
-  evidence: dotcrate has no check for whether codex reads its skills
+! 1 installed file is ignored
+
+  claude   ? skills
+  codex    ! AGENTS.md   ? skills
+
+  ! ~/.codex/AGENTS.md
+    ~/.codex/AGENTS.override.md holds text. Codex reads only the first non-empty file of ...
+    move what you want to keep from ...
+
+  ? = DotCrate has no test for it yet
 ```
 
-| State | Means |
+| Mark | Means |
 | --- | --- |
-| `ignored` | the runtime does not read the installed file |
-| `read` | by the runtime's documented rules, it reads the installed file |
-| `failed` | the check could not finish (a file it cannot read), so the answer is unknown; or the file is not UTF-8 text, so the runtime gets damaged instructions |
-| `unavailable` | the runtime's program is not on `PATH`, so dotcrate makes no claim |
-| `untested` | dotcrate has no check for it, or the file is not installed yet |
+| `✓` | by the runtime's documented rules, it reads the installed file |
+| `!` | the runtime does not read the installed file; or the check could not finish, because it cannot read a file; or the file is not UTF-8 text, so the runtime gets damaged instructions |
+| `?` | DotCrate cannot tell: it has no check for it, or, as the line then says, the runtime's program is not on `PATH` or the file is not installed yet |
+
+`-v` gives the evidence for each of them.
 
 These checks are static: they apply a runtime's documented rule to the
 files on disk. They do not start the runtime or read its version. The
 one check today is Codex's: `~/.codex/AGENTS.override.md` replaces
 `~/.codex/AGENTS.md` unless it is missing or holds only white space. If
 `CODEX_HOME` names another directory in the environment where you run
-dotcrate, Codex reads neither file and the answer is `ignored`; dotcrate
-cannot see a value that only Codex gets. `ignored` and `failed` are reported even when the program is
-not on `PATH`.
+dotcrate, Codex reads neither file and the installed one is ignored; dotcrate
+cannot see a value that only Codex gets. dotcrate reports an ignored file, and one
+that it cannot check, also when the program is not on `PATH`.
 
 ## Runtime smoke tests
 
@@ -913,8 +968,8 @@ results of the last recorded run are in
 Four more Codex checks compare the static answer of `dotcrate status
 --runtimes` with what `codex debug prompt-input` holds, for an
 `AGENTS.override.md` that is absent, empty (white space only), effective
-and unreadable. For an unreadable one dotcrate answers `failed`, and the
-check records what Codex does. Only the answers of `status --runtimes`
+and unreadable. For an unreadable one dotcrate says that it could not check
+it, and the smoke check records what Codex does. Only the answers of `status --runtimes`
 are static. Every check in this section starts the runtime.
 
 The other hook tests install a hook component that records each event's
@@ -924,7 +979,7 @@ in each runtime's own way:
 | Runtime | Checks |
 | --- | --- |
 | Claude Code | `SessionStart`, `InstructionsLoaded` (naming the `CLAUDE.md` dotcrate installed) and `UserPromptSubmit` (with the prompt) fire before the login check; exit 2 blocks the prompt, with the hook's stderr as the reason |
-| Codex | with `--dangerously-bypass-hook-trust`, `SessionStart` and `UserPromptSubmit` fire and exit 2 stops the prompt before any model request; without it no hook runs. In real use that flag is the manual step `/hooks` in Codex, which trusts each new or changed hook (`dotcrate install` prints a `NOTE` when `hooks.json` changes). The runs that reach the model request take about 15 to 40 seconds while Codex retries. Since 0.177.4 `codex exec` stops at a missing login before any hook, so there the outcome is `login unavailable` |
+| Codex | with `--dangerously-bypass-hook-trust`, `SessionStart` and `UserPromptSubmit` fire and exit 2 stops the prompt before any model request; without it no hook runs. In real use that flag is the manual step `/hooks` in Codex, which trusts each new or changed hook (`dotcrate install` names it when `hooks.json` changes). The runs that reach the model request take about 15 to 40 seconds while Codex retries. Since 0.177.4 `codex exec` stops at a missing login before any hook, so there the outcome is `login unavailable` |
 | Antigravity | agy runs no hook before its OAuth login, so this test runs only when `DOTCRATE_SMOKE_AGY_TOKEN` names an agy token file (`~/.gemini/antigravity-cli/antigravity-oauth-token`), which it copies into the temporary `HOME`. `SessionStart` and `PreInvocation` (with the prompt) fire, and `PreInvocation` blocks the prompt before any model call. agy ignores exit codes here: a hook blocks by printing `{"injectSteps":[{"errorMessage":{"userMessage":"..."}}],"terminationBehavior":"terminate"}` |
 
 What no runtime shows offline is not checked: OpenCode's skills and

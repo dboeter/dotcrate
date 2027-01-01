@@ -91,7 +91,7 @@ func TestFacadeAgreesWithCLI(t *testing.T) {
 	}
 
 	for _, verb := range []string{"check", "install"} {
-		if err := commands[verb](cliCfg, cliHome); err != nil {
+		if _, err := do(cliCfg, cliHome, verb); err != nil {
 			t.Fatalf("cli %s: %v", verb, err)
 		}
 		if _, err := s.Run(verb); err != nil {
@@ -107,21 +107,21 @@ func TestFacadeAgreesWithCLI(t *testing.T) {
 	for _, home := range []string{cliHome, appHome} {
 		write(t, filepath.Join(home, ".claude", "agents", "aide.md"), "edited\n")
 	}
-	status, err := statusLines(cliCfg, cliHome)
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustSay(t, "status", mustDo(t, cliCfg, cliHome, "status", "-v"), `! 1 component needs attention
+
+  ~ agents/aide   claude   edited there, install replaces your edit
+      ~ ~/.claude/agents/aide.md
+
+→ dotcrate install
+`)
 	if err := s.Refresh(); err != nil {
 		t.Fatal(err)
 	}
 	var facStatus []string
 	for _, v := range s.Status() {
 		if v.Code != "OK" {
-			facStatus = append(facStatus, "  "+strings.ReplaceAll(v.String(), appHome, cliHome))
+			facStatus = append(facStatus, strings.ReplaceAll(v.String(), appHome, cliHome))
 		}
-	}
-	if len(status) != 2 || status[0] != "Installed files that differ from the plan:" || !slices.Equal(status[1:], facStatus) {
-		t.Fatalf("status differs: cli %v, facade %v", status, facStatus)
 	}
 	// dotcrate status reads the facade too: hold its verdicts against core's
 	records, err := plan.Compose(cliCfg, cliHome)
@@ -134,13 +134,13 @@ func TestFacadeAgreesWithCLI(t *testing.T) {
 	}
 	var coreStatus []string
 	for _, v := range core.Discrepancies(verdicts) {
-		coreStatus = append(coreStatus, "  "+v.String())
+		coreStatus = append(coreStatus, v.String())
 	}
-	if !slices.Equal(status[1:], coreStatus) {
-		t.Fatalf("status differs from core: cli %v, core %v", status, coreStatus)
+	if len(coreStatus) != 1 || !slices.Equal(facStatus, coreStatus) {
+		t.Fatalf("status differs from core: facade %v, core %v", facStatus, coreStatus)
 	}
 
-	if err := commands["uninstall"](cliCfg, cliHome); err != nil {
+	if _, err := do(cliCfg, cliHome, "uninstall"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Run("uninstall"); err != nil {
@@ -174,7 +174,7 @@ func TestFacadeAgreesWithCLIOnVet(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cliErr := commands["install"](cliCfg, cliHome)
+	_, cliErr := do(cliCfg, cliHome, "install")
 	_, appErr := s.Run("install")
 	if cliErr == nil || appErr == nil || !app.IsUnapproved(cliErr) || !app.IsUnapproved(appErr) ||
 		cliErr.Error() != strings.ReplaceAll(appErr.Error(), appHome, cliHome) {
@@ -185,9 +185,8 @@ func TestFacadeAgreesWithCLIOnVet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var out strings.Builder
-	if err := reviewRun(cli, "", strings.NewReader("y\n"), &out, true); err != nil {
-		t.Fatalf("dotcrate review: %v\n%s", err, out.String())
+	if out, err := reviewWith(cli, "", "y\n", true); err != nil {
+		t.Fatalf("dotcrate review: %v\n%s", err, out)
 	}
 	views, err := s.Vet("")
 	if err != nil || len(views) != 1 {
@@ -201,7 +200,7 @@ func TestFacadeAgreesWithCLIOnVet(t *testing.T) {
 		t.Fatalf("ledgers differ:\ncli    %q\nfacade %q", cliLedger, appLedger)
 	}
 
-	if err := commands["install"](cliCfg, cliHome); err != nil {
+	if _, err := do(cliCfg, cliHome, "install"); err != nil {
 		t.Fatalf("cli install after vet: %v", err)
 	}
 	if _, err := s.Run("install"); err != nil {

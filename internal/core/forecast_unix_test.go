@@ -3,7 +3,10 @@
 package core
 
 import (
+	"errors"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
@@ -55,6 +58,29 @@ func TestNamedPipeAtADestination(t *testing.T) {
 	})
 	if fi, err := os.Lstat(rec.Destination); err != nil || fi.Mode()&os.ModeNamedPipe == 0 {
 		t.Errorf("the pipe is gone: %v", err)
+	}
+}
+
+// Nobody knows the temp file that a write goes through, so an error names the
+// file that install could not write.
+func TestAFailedWriteNamesItsDestination(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes in every directory")
+	}
+	cfg, home := testEnv(t)
+	rec := renderRec(cfg, home, "a.md")
+	write(t, rec.Source, "a")
+	dir := filepath.Dir(rec.Destination)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+	_, err := ApplyInstall(cfg, home, []plan.Record{rec})
+	if err == nil || !strings.HasSuffix(err.Error(), ": write "+rec.Destination+": permission denied") || !errors.Is(err, fs.ErrPermission) {
+		t.Errorf("err = %v", err)
 	}
 }
 

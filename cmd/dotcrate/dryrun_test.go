@@ -1,6 +1,8 @@
 package main
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,17 +15,29 @@ import (
 
 // A source install would fetch first can hold a component install.yml
 // names: the dry run says the plan waits on that fetch, not that install
-// would refuse the config.
+// would refuse the config. It fails, since the plan of -v is not all of it.
 func TestDryRunNamesAFetchThePlanWaitsOn(t *testing.T) {
 	cfg, home := vendoredRepo(t)
 	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills: [alpha, gamma]\n")
 	if err := os.RemoveAll(filepath.Join(cfg.RepoRoot, "upstream", "src-a")); err != nil {
 		t.Fatal(err)
 	}
-	var err error
-	captureStdout(t, func() { err = dryRun(t)(cfg, home) })
-	if err == nil || !strings.Contains(err.Error(), "cannot show the plan before install fetches upstream/src-a") {
-		t.Fatalf("err = %v, want the fetch the plan waits on", err)
+	const known = `1 component would change
+
+  + skills/alpha   claude
+
+  ! Install fetches src-a first, which can change more than this shows
+
+→ dotcrate install
+`
+	out, err := do(cfg, home, "install", "--dry-run")
+	mustSay(t, "the dry run", out, known)
+	verbose, verr := do(cfg, home, "install", "--dry-run", "-v")
+	if lines, _, _ := strings.Cut(verbose, "\n\n"); strings.Count(lines, "\t# ") != 1 || !strings.HasSuffix(lines, "\t# own/alpha, selected by list") {
+		t.Errorf("the plan is\n%s", verbose)
+	}
+	if !errors.Is(err, errReported) || !errors.Is(verr, errReported) {
+		t.Errorf("the dry run = %v, with -v %v", err, verr)
 	}
 }
 
@@ -44,42 +58,49 @@ func TestDryRunShowsOwnedSettingsChanges(t *testing.T) {
 	cfg, home := settingsConfig(t, `{"model": "opus", "theme": "dark"}`)
 	dest := filepath.Join(home, ".claude", "settings.json")
 	write(t, dest, `{"theme": "light", "trust": true}`)
-	var err error
-	out := captureStdout(t, func() { err = dryRun(t)(cfg, home) })
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := "files\n" +
-		"  + " + filepath.Join(home, ".dotcrate", "skill-index.txt") + " (dotcrate's own list of your skills)\n" +
-		"settings " + dest + "\n" +
-		"  + /model = \"opus\"\n" +
-		"  ~ /theme = \"light\" -> \"dark\" (overwrites a local edit, after a backup)\n"
-	if out != want {
-		t.Fatalf("dry run output:\n%s\nwant:\n%s", out, want)
-	}
+	mustSay(t, "the dry run", mustDo(t, cfg, home, "install", "--dry-run"), `2 settings would change
+
+  + settings.json   claude   model: "opus"
+  ~ settings.json   claude   theme: "light" → "dark", replaces what is there, after a backup
+
+→ dotcrate install
+`)
 	if read(t, dest) != `{"theme": "light", "trust": true}` {
 		t.Fatal("the dry run wrote the settings file")
 	}
 
 	// installed, then the fragment drops a key and changes another
-	if err := commands["install"](cfg, home); err != nil {
-		t.Fatal(err)
-	}
+	mustHave(t, "install", mustDo(t, cfg, home, "install"), "\n  ~ settings.json   claude   theme: \"light\" → \"dark\", what was there is in ~/.dotcrate/backups\n")
 	write(t, filepath.Join(cfg.RepoRoot, "settings", "claude.json"), `{"model": "sonnet"}`)
-	out = captureStdout(t, func() { err = dryRun(t)(cfg, home) })
-	if err != nil {
-		t.Fatal(err)
-	}
-	want = "settings " + dest + "\n" +
-		"  ~ /model = \"opus\" -> \"sonnet\"\n" +
-		"  - /theme (was \"dark\")\n"
-	if out != want {
-		t.Fatalf("dry run output:\n%s\nwant:\n%s", out, want)
-	}
+	mustSay(t, "the dry run", mustDo(t, cfg, home, "install", "--dry-run"), `2 settings would change
+
+  ~ settings.json   claude   model: "opus" → "sonnet"
+  - settings.json   claude   theme: "dark"
+
+→ dotcrate install
+`)
 }
 
-// The dry run lists each file that install changes and no other, and install
-// then reports the ones whose content dotcrate did not write.
+// An object that install made goes with the last key that was in it, so -v
+// names it at that key.
+func TestAnEmptiedObjectIsNamedAtItsKey(t *testing.T) {
+	cfg, home := settingsConfig(t, `{"one": {"a": 1}, "two": {"b": 2}}`)
+	mustDo(t, cfg, home, "install")
+	write(t, filepath.Join(cfg.RepoRoot, "settings", "claude.json"), `{"three": 3}`)
+	mustHave(t, "the dry run", mustDo(t, cfg, home, "install", "--dry-run", "-v"), `
+  - settings.json   claude   one.a: 1
+      - ~/.claude/settings.json#/one/a
+      - ~/.claude/settings.json#/one
+  + settings.json   claude   three: 3
+      + ~/.claude/settings.json#/three
+  - settings.json   claude   two.b: 2
+      - ~/.claude/settings.json#/two/b
+      - ~/.claude/settings.json#/two
+`)
+}
+
+// The dry run lists each thing that install changes and no other, and says
+// what it puts out of the way of the user's. Install then says the same.
 func TestDryRunListsOnlyWhatInstallChanges(t *testing.T) {
 	home := t.TempDir()
 	cfg := plan.Config{RepoRoot: filepath.Join(home, "repo")}
@@ -92,9 +113,7 @@ func TestDryRunListsOnlyWhatInstallChanges(t *testing.T) {
 	for _, name := range []string{"changed", "dropped", "dropped-edited", "edited", "linked", "same"} {
 		write(t, source(name), skill(name, "v1"))
 	}
-	if out, err := stdoutOf(t, func() error { return runInstall(cfg, home) }); err != nil || out != "" {
-		t.Fatalf("first install: %v\n%s", err, out)
-	}
+	mustDo(t, cfg, home, "install")
 
 	write(t, source("changed"), skill("changed", "v2"))
 	write(t, source("new"), skill("new", "v1"))
@@ -108,7 +127,6 @@ func TestDryRunListsOnlyWhatInstallChanges(t *testing.T) {
 	}
 	write(t, source("mine"), skill("mine", "from the config"))
 	write(t, installed("mine"), skill("mine", "written by hand"))
-	// a file name must not change what the terminal shows of the lines around it
 	odd := func(at string) string { return filepath.Join(filepath.Dir(at), "a\u202eb.md") }
 	write(t, odd(source("mine")), "from the config")
 	write(t, odd(installed("mine")), "written by hand")
@@ -122,44 +140,45 @@ func TestDryRunListsOnlyWhatInstallChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	out, err := stdoutOf(t, func() error { return dryRunCommand(false)(cfg, home) })
-	want := "files\n" +
-		"  ~ " + filepath.Join(home, ".dotcrate", "skill-index.txt") + " (dotcrate's own list of your skills)\n" +
-		"  ~ " + installed("changed") + "\n" +
-		"  ~ " + installed("edited") + " (overwrites a local edit, after a backup)\n" +
-		"  ~ " + installed("linked") + " (replaces a link to " + theirs + ", which stays unchanged)\n" +
-		"  ~ " + installed("mine") + " (overwrites a file dotcrate has no record of placing, after a backup)\n" +
-		"  ~ " + shownOdd + " (overwrites a file dotcrate has no record of placing, after a backup)\n" +
-		"  + " + installed("new") + "\n" +
-		"  ! " + installed("dropped-edited") + " left in place (it was edited since an install placed it)\n" +
-		"  - " + installed("dropped") + "\n"
-	if err != nil || out != want {
-		t.Errorf("dry run = %v\n%s\nwant:\n%s", err, out, want)
+	mustSay(t, "the dry run", mustDo(t, cfg, home, "install", "--dry-run"), `6 components would change
+
+  ~ skills/changed          claude
+  ~ skills/edited           claude   replaces your edit, after a backup
+  ~ skills/linked           claude   replaces a link to ~/dotfiles/SKILL.md, which stays as it is
+  ~ skills/mine             claude   replaces a file that DotCrate did not place, after a backup
+  + skills/new              claude
+  ! skills/dropped-edited   claude   stays, you edited it
+  - skills/dropped          claude
+
+→ dotcrate install
+`)
+	// a file name must not change what the terminal shows of the lines around it
+	out := mustDo(t, cfg, home, "install", "--dry-run", "-v")
+	if want := "\n      ~ " + tilde(home, shownOdd) + "\n"; !strings.Contains(out, want) || strings.Contains(out, "\u202e") {
+		t.Errorf("the dry run lacks %q:\n%q", want, out)
 	}
 
-	out, err = stdoutOf(t, func() error { return runInstall(cfg, home) })
-	want = "OVERWROTE " + installed("edited") + " (backed up)\n" +
-		"OVERWROTE " + installed("linked") + " (a link to " + theirs + ", which is unchanged)\n" +
-		"OVERWROTE " + installed("mine") + " (backed up)\n" +
-		"OVERWROTE " + shownOdd + " (backed up)\n" +
-		"DRIFTED " + installed("dropped-edited") + " left in place (backed up)\n"
-	if err != nil || out != want {
-		t.Errorf("install = %v\n%s\nwant:\n%s", err, out, want)
-	}
+	mustSay(t, "install", mustDo(t, cfg, home, "install"), `✓ Installed, 6 components changed
 
-	out, err = stdoutOf(t, func() error { return dryRunCommand(false)(cfg, home) })
-	if err != nil || out != "no changes\n" {
-		t.Errorf("after the install, the dry run = %v\n%s", err, out)
-	}
+  ~ skills/changed          claude
+  ~ skills/edited           claude   your edit is in ~/.dotcrate/backups
+  ~ skills/linked           claude   replaced a link to ~/dotfiles/SKILL.md, which stays as it is
+  ~ skills/mine             claude   the file that was there is in ~/.dotcrate/backups
+  + skills/new              claude
+  ! skills/dropped-edited   claude   left there, you edited it
+  - skills/dropped          claude
+`)
+	mustSay(t, "a dry run after the install", mustDo(t, cfg, home, "install", "--dry-run"), "✓ Nothing to change, 6 components in place\n")
+	mustSay(t, "a second install", mustDo(t, cfg, home, "install"), "✓ Already up to date, 6 components\n")
 
-	// --verbose adds the plan: every managed file, where it comes from and why
-	// it is selected. The odd name is escaped there too, the tab is not.
-	out, err = stdoutOf(t, func() error { return dryRunCommand(true)(cfg, home) })
+	// --verbose adds the plan before it: every managed file, where it comes from
+	// and why it is selected. The odd name is escaped there too, the tab is not.
+	out = mustDo(t, cfg, home, "install", "--dry-run", "-v")
 	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
 	oddLine := "render|claude|" + filepath.Join(filepath.Dir(source("mine")), `a\u202eb.md`) + "|" + shownOdd + "|managed\t# own/mine, selected by all"
-	if err != nil || len(lines) != 10 || lines[8] != "" || lines[9] != "no changes" || !slices.Contains(lines, oddLine) ||
+	if len(lines) != 10 || lines[8] != "" || lines[9] != "✓ Nothing to change, 6 components in place" || !slices.Contains(lines, oddLine) ||
 		!slices.Contains(lines, "render|claude|"+source("same")+"|"+installed("same")+"|managed\t# own/same, selected by all") {
-		t.Errorf("verbose dry run = %v\n%s\nwant every managed file, among them:\n%s", err, out, oddLine)
+		t.Errorf("verbose dry run\n%s\nwant every managed file, among them:\n%s", out, oddLine)
 	}
 }
 
@@ -212,25 +231,24 @@ func TestDryRunNamesLinksAndRetiredFiles(t *testing.T) {
 		}
 	}
 
-	out, err := stdoutOf(t, func() error { return dryRunCommand(false)(cfg, home) })
-	want := "files\n" +
-		"  ~ " + index + " (overwrites a local edit, after a backup)\n" +
-		"  + " + placed + "\n" +
-		"  ~ " + installed("dead") + " (replaces a link to " + gone + ", which does not exist)\n" +
-		"  ! " + installed("dropped") + " left in place (something that dotcrate did not place is there: a link, a directory or a special file)\n" +
-		"  - " + rule + " (after a backup: it was edited since an install placed it, and a file with another name replaces it)\n"
-	if err != nil || out != want {
-		t.Errorf("dry run = %v\n%s\nwant:\n%s", err, out, want)
-	}
+	mustSay(t, "the dry run", mustDo(t, cfg, home, "install", "--dry-run"), `1 component, 1 instruction file and 2 files would change
 
-	out, err = stdoutOf(t, func() error { return runInstall(cfg, home) })
-	want = "OVERWROTE " + index + " (backed up)\n" +
-		"OVERWROTE " + installed("dead") + " (a link to " + gone + ", which does not exist)\n" +
-		"DRIFTED " + installed("dropped") + " left in place (a symlink dotcrate did not place)\n" +
-		"DRIFTED " + rule + " removed (backed up); the installed file that replaces it has another name\n"
-	if err != nil || out != want {
-		t.Errorf("install = %v\n%s\nwant:\n%s", err, out, want)
-	}
+  ~ skills/dead                         claude        replaces a link to ~/gone.md, which leads nowhere
+  ! skills/dropped                      claude        stays, something else is in its place
+  + dotcrate.md                         antigravity
+  - ~/.gemini/config/rules/earlier.md                 a file with another name replaces it, your edit is backed up
+  ~ skill-index.txt                                   replaces your edit, after a backup
+
+→ dotcrate install
+`)
+	mustSay(t, "install", mustDo(t, cfg, home, "install"), `✓ Installed, 1 component, 1 instruction file and 2 files changed
+
+  ~ skills/dead                         claude        replaced a link to ~/gone.md, which led nowhere
+  ! skills/dropped                      claude        left there, something else is in its place
+  + dotcrate.md                         antigravity
+  - ~/.gemini/config/rules/earlier.md                 a file with another name replaced it, your edit is in ~/.dotcrate/backups
+  ~ skill-index.txt                                   your edit is in ~/.dotcrate/backups
+`)
 }
 
 // A settings file install cannot merge fails the dry run as install
@@ -239,13 +257,54 @@ func TestDryRunNamesLinksAndRetiredFiles(t *testing.T) {
 func TestDryRunRefusesAnUnmergeableSettingsFile(t *testing.T) {
 	cfg, home := settingsConfig(t, `{"model": "opus"}`)
 	write(t, filepath.Join(home, ".claude", "settings.json"), `{not json`)
-	var err error
-	out := captureStdout(t, func() { err = dryRun(t)(cfg, home) })
-	if err == nil || !strings.HasPrefix(err.Error(), "install would refuse:") || !strings.Contains(err.Error(), "not valid JSON") {
-		t.Fatalf("err = %v, want install would refuse on the malformed file", err)
+	out, err := do(cfg, home, "install", "--dry-run")
+	if !errors.Is(err, errReported) {
+		t.Errorf("err = %v, want install would refuse on the malformed file", err)
 	}
-	if !strings.Contains(out, "settings "+filepath.Join(home, ".claude", "settings.json")+"\n  ! cannot merge: ") {
-		t.Fatalf("dry run output:\n%s\nwant the file and the reason", out)
+	mustHave(t, "the dry run", out, "✗ Install would stop, something is in the way\n\n  ✗ settings.json   claude   ", "not valid JSON")
+}
+
+// A settings file that does not parse has the same words in every command: the
+// line, and not the parser's own message, which can quote a value.
+func TestASettingsFileThatDoesNotParseNamesItsLine(t *testing.T) {
+	home := t.TempDir()
+	cfg := plan.Config{RepoRoot: filepath.Join(home, "repo")}
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    settings: claude.json\n  codex:\n    settings: codex.toml\n")
+	write(t, filepath.Join(cfg.RepoRoot, "claude.json"), `{"model": "opus"}`)
+	write(t, filepath.Join(cfg.RepoRoot, "codex.toml"), "model = \"o3\"\n")
+	write(t, filepath.Join(home, ".claude", "settings.json"), "{\n  \"token\": S3CRET\n}\n")
+	write(t, filepath.Join(home, ".codex", "config.toml"), "a = 1\ntoken = S3CRET\n")
+	const rows = "\n\n  ✗ settings.json   claude   not valid JSON at line 2\n  ✗ config.toml     codex    not valid TOML at line 2\n"
+	mustSay(t, "status", mustDo(t, cfg, home, "status"), "! 2 settings files need attention"+rows)
+	mustSay(t, "the dry run", outputOf(cfg, home, "install", "--dry-run"), "✗ Install would stop, something is in the way"+rows)
+	mustSay(t, "install", outputOf(cfg, home, "install"), "✗ Nothing installed, something is in the way"+rows)
+	write(t, filepath.Join(cfg.RepoRoot, "claude.json"), "{\n  \"model\": opus\n}\n")
+	mustSay(t, "check", outputOf(cfg, home, "check"), "✗ 1 error\n\n  ✗ claude.json   not valid JSON at line 2\n")
+}
+
+// What stands at the key above it can leave no place for a key of the config. The
+// line says what would, in the words of the file.
+func TestASettingsFileWithoutAPlaceForAKey(t *testing.T) {
+	const object, table = "%s must be an object to hold %s, which your config sets", "%s must be a [%[1]s] table to hold %s, which your config sets"
+	for _, c := range []struct{ file, has, sets, want string }{
+		{"settings.json", `{"env": 3}`, `{"env": {"A": "b"}}`, fmt.Sprintf(object, "env", "env.A")},
+		{"settings.json", `{"a": {"b/c": []}}`, `{"a": {"b/c": {"d": 1}}}`, fmt.Sprintf(object, "a.b/c", "a.b/c.d")},
+		{"config.toml", "tui = 3\n", "[tui]\ntheme = \"x\"\n", fmt.Sprintf(object, "tui", "tui.theme")},
+		{"config.toml", "tui = { theme = \"y\" }\n", "[tui]\ntheme = \"x\"\n", fmt.Sprintf(table, "tui", "tui.theme")},
+		{"config.toml", "[[srv]]\nx = 2\n", "[srv]\nx = 1\n", "srv is a list of tables, which cannot hold srv.x from your config"},
+	} {
+		home := t.TempDir()
+		cfg := plan.Config{RepoRoot: filepath.Join(home, "repo")}
+		runtime, dir, own := "claude", ".claude", "own.json"
+		if c.file == "config.toml" {
+			runtime, dir, own = "codex", ".codex", "own.toml"
+		}
+		write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  "+runtime+":\n    settings: "+own+"\n")
+		write(t, filepath.Join(cfg.RepoRoot, own), c.sets)
+		write(t, filepath.Join(home, dir, c.file), c.has)
+		row := "\n\n  ✗ " + c.file + "   " + runtime + "   " + c.want + "\n"
+		mustSay(t, "status of "+c.has, mustDo(t, cfg, home, "status"), "! 1 settings file needs attention"+row)
+		mustSay(t, "install over "+c.has, outputOf(cfg, home, "install"), "✗ Nothing installed, something is in the way"+row)
 	}
 }
 
@@ -257,9 +316,8 @@ func TestInstallRefusesAVendoredInstructionsFile(t *testing.T) {
 	cfg := plan.Config{RepoRoot: repo}
 	write(t, filepath.Join(repo, "install.yml"), "runtimes:\n  claude:\n    instructions: upstream/src/CLAUDE.md\n")
 	write(t, filepath.Join(repo, "upstream", "src", "CLAUDE.md"), "# vendored\n")
-	var err error
-	out := captureStdout(t, func() { err = commands["install"](cfg, home) })
-	if err == nil || !strings.Contains(out+err.Error(), "vendored file under upstream/") {
+	out, err := do(cfg, home, "install")
+	if err == nil || !strings.Contains(out, "vendored file under upstream/") {
 		t.Fatalf("err = %v, output:\n%s\nwant install to refuse the vendored instructions file", err, out)
 	}
 	if exists(filepath.Join(home, ".claude", "CLAUDE.md")) {
@@ -277,12 +335,11 @@ func TestCheckAndDryRunRefuseASecretShapedFile(t *testing.T) {
 	write(t, filepath.Join(repo, "install.yml"), "runtimes:\n  claude:\n    skills: all\n")
 	write(t, filepath.Join(repo, "skills", "hello", "SKILL.md"), "---\nname: hello\ndescription: Says hello.\n---\nSay hello.\n")
 	write(t, filepath.Join(repo, "skills", "hello", "fixtures", "x.db"), "data")
-	var err error
-	out := captureStdout(t, func() { err = dryRun(t)(cfg, home) })
-	if err == nil || !strings.Contains(err.Error(), "secret-shaped") || !strings.Contains(err.Error(), "exclude it for this runtime") {
+	out, err := do(cfg, home, "install", "--dry-run")
+	if err == nil || !strings.Contains(out, "secret-shaped") || !strings.Contains(out, "exclude the component for this runtime") {
 		t.Fatalf("dry run err = %v, output:\n%s", err, out)
 	}
-	out = captureStdout(t, func() { err = runCheck(cfg, home) })
+	out, err = do(cfg, home, "check")
 	if err == nil || !strings.Contains(out, "secret-shaped") {
 		t.Fatalf("check err = %v, output:\n%s", err, out)
 	}
@@ -300,13 +357,16 @@ func TestDryRunRefusesADestinationItCannotRead(t *testing.T) {
 	if err := os.Symlink(at, at); err != nil { // unreadable for every user
 		t.Fatal(err)
 	}
-	out, err := stdoutOf(t, func() error { return dryRunCommand(false)(cfg, home) })
-	if err == nil || !strings.Contains(err.Error(), "install would refuse: ") || !strings.Contains(err.Error(), at) || !strings.Contains(out, "\n  ! "+at+" stops the install: ") {
-		t.Errorf("dry run = %v\n%s", err, out)
+	out, err := do(cfg, home, "install", "--dry-run", "-v")
+	if !errors.Is(err, errReported) {
+		t.Errorf("dry run = %v", err)
 	}
-	if err := runInstall(cfg, home); err == nil {
+	mustHave(t, "the dry run", out, "✗ Install would stop, something is in the way\n\n  ✗ skills/foo   codex   ", "\n      ✗ ~/.codex/skills/foo/SKILL.md\n")
+	out, err = do(cfg, home, "install")
+	if err == nil {
 		t.Error("install ran")
 	}
+	mustHave(t, "install", out, "✗ Nothing installed, something is in the way\n\n  ✗ skills/foo   codex   ")
 }
 
 // A linked directory stops install once, however many files go below it.
@@ -324,19 +384,28 @@ func TestDryRunNamesALinkedDirectoryOnce(t *testing.T) {
 	if err := os.Symlink(theirs, at); err != nil {
 		t.Fatal(err)
 	}
-	out, err := stdoutOf(t, func() error { return dryRunCommand(false)(cfg, home) })
-	want := "  ! " + at + " stops the install: it is a link to " + theirs + "; replace it with a real directory first\n"
-	if err == nil || strings.Count(out, "stops the install") != 1 || !strings.Contains(out, want) {
-		t.Errorf("dry run = %v\n%s\nwant once:\n%s", err, out, want)
+	out, err := do(cfg, home, "install", "--dry-run")
+	if !errors.Is(err, errReported) {
+		t.Errorf("dry run = %v", err)
 	}
+	mustSay(t, "the dry run", out, `✗ Install would stop, something is in the way
+
+  ✗ ~/.codex/skills   codex   a link to ~/dotfiles/skills, DotCrate needs a real directory
+
+  Otherwise it would change
+  + skills/bar   claude
+  + skills/foo   claude
+
+→ dotcrate import   says whose the links are
+`)
 }
 
 // A settings file below a linked directory stops install too. The dry run
-// names it instead of keys that install never writes, or "no changes".
+// names the link instead of keys that install never writes.
 func TestDryRunNamesALinkAboveASettingsFile(t *testing.T) {
 	cfg, home := settingsConfig(t, `{"model": "opus"}`)
 	claude, theirs := filepath.Join(home, ".claude"), filepath.Join(home, "dotfiles")
-	if err := runInstall(cfg, home); err != nil {
+	if _, err := do(cfg, home, "install"); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Rename(claude, theirs); err != nil {
@@ -345,30 +414,31 @@ func TestDryRunNamesALinkAboveASettingsFile(t *testing.T) {
 	if err := os.Symlink(theirs, claude); err != nil {
 		t.Fatal(err)
 	}
-	dest := filepath.Join(claude, "settings.json")
-	for _, c := range []struct{ name, file, text, note string }{
-		{"no change", "install.yml", "runtimes:\n  claude:\n    settings: settings/claude.json\n", ""},
-		{"a new key", "settings/claude.json", `{"model": "opus", "theme": "dark"}`, ""},
-		{"no longer planned", "install.yml", "runtimes:\n  claude:\n", " (no longer planned: install removes its owned keys)"},
+	for _, c := range []struct{ name, file, text string }{
+		{"no change", "install.yml", "runtimes:\n  claude:\n    settings: settings/claude.json\n"},
+		{"a new key", "settings/claude.json", `{"model": "opus", "theme": "dark"}`},
+		{"no longer planned", "install.yml", "runtimes:\n  claude:\n"},
 	} {
 		write(t, filepath.Join(cfg.RepoRoot, filepath.FromSlash(c.file)), c.text)
-		out, err := stdoutOf(t, func() error { return dryRunCommand(false)(cfg, home) })
-		reason := claude + " is a symlink to " + theirs + "; replace it with a real directory before dotcrate manages " + dest + " (dotcrate import says how)"
-		if err == nil || err.Error() != "install would refuse: "+reason {
+		out, err := do(cfg, home, "install", "--dry-run")
+		if !errors.Is(err, errReported) {
 			t.Errorf("%s: err = %v", c.name, err)
 		}
-		if want := "settings " + dest + c.note + "\n  ! cannot merge: " + reason + "\n"; out != want {
-			t.Errorf("%s: the dry run prints\n%swant\n%s", c.name, out, want)
-		}
-		if err := runInstall(cfg, home); err == nil {
-			t.Errorf("%s: install ran", c.name)
+		mustSay(t, c.name, out, `✗ Install would stop, something is in the way
+
+  ✗ ~/.claude   claude   a link to ~/dotfiles, DotCrate needs a real directory
+
+→ dotcrate import   says whose the links are
+`)
+		if out, err := do(cfg, home, "install"); err == nil {
+			t.Errorf("%s: install ran\n%s", c.name, out)
 		}
 	}
 }
 
 // What the config dropped and is gone already leaves a record behind, which
-// status reports and install drops. The dry run names it, so "no changes"
-// means that install has nothing to do.
+// status reports and install drops. The dry run names it, so "nothing to
+// change" means that install has nothing to do.
 func TestDryRunNamesWhatIsAlreadyGone(t *testing.T) {
 	const all = "runtimes:\n  claude:\n    agents: [aide]\n    settings: settings/claude.json\n"
 	cfg, home := settingsConfig(t, `{"model": "opus", "theme": "dark"}`)
@@ -377,38 +447,30 @@ func TestDryRunNamesWhatIsAlreadyGone(t *testing.T) {
 	for _, c := range []struct {
 		name, yml, fragment string
 		gone                func()
-		want                []string
+		want                string
 	}{
-		{"a file", strings.Replace(all, "[aide]", "[]", 1), "", func() { _ = os.Remove(aide) }, []string{aide}},
-		{"a settings file", strings.Replace(all, "    settings: settings/claude.json\n", "", 1), "", func() { _ = os.Remove(dest) }, []string{dest + "#/model", dest + "#/theme"}},
-		{"one key", all, `{"model": "opus"}`, func() { write(t, dest, `{"model": "opus"}`) }, []string{dest + "#/theme"}},
+		{"a file", strings.Replace(all, "[aide]", "[]", 1), "", func() { _ = os.Remove(aide) }, "1 component\n\n  - agents/aide   claude   already gone\n"},
+		{"a settings file", strings.Replace(all, "    settings: settings/claude.json\n", "", 1), "", func() { _ = os.Remove(dest) }, "2 settings\n\n  - settings.json   claude   model, already gone\n  - settings.json   claude   theme, already gone\n"},
+		{"one key", all, `{"model": "opus"}`, func() { write(t, dest, `{"model": "opus"}`) }, "1 setting\n\n  - settings.json   claude   theme, already gone\n"},
 	} {
 		write(t, filepath.Join(cfg.RepoRoot, "install.yml"), all)
 		write(t, filepath.Join(cfg.RepoRoot, "settings", "claude.json"), `{"model": "opus", "theme": "dark"}`)
-		if err := runInstall(cfg, home); err != nil {
-			t.Fatal(err)
-		}
+		mustDo(t, cfg, home, "install")
 		write(t, filepath.Join(cfg.RepoRoot, "install.yml"), c.yml)
 		if c.fragment != "" {
 			write(t, filepath.Join(cfg.RepoRoot, "settings", "claude.json"), c.fragment)
 		}
 		c.gone()
-		out, err := stdoutOf(t, func() error { return dryRunCommand(false)(cfg, home) })
-		want := "already gone (install only drops dotcrate's record of it)\n  - " + strings.Join(c.want, "\n  - ") + "\n"
-		if err != nil || out != want {
-			t.Errorf("%s: dry run = %v\n%s\nwant:\n%s", c.name, err, out, want)
-		}
-		if err := runInstall(cfg, home); err != nil {
-			t.Fatal(err)
-		}
-		if out, err := stdoutOf(t, func() error { return dryRunCommand(false)(cfg, home) }); err != nil || out != "no changes\n" {
-			t.Errorf("%s: after the install, the dry run = %v\n%s", c.name, err, out)
+		mustSay(t, c.name, mustDo(t, cfg, home, "install", "--dry-run"), "Nothing to write, DotCrate would stop managing "+c.want+"\n→ dotcrate install\n")
+		mustSay(t, c.name, mustDo(t, cfg, home, "install"), "✓ Installed, nothing to write, DotCrate stopped managing "+c.want)
+		if out := mustDo(t, cfg, home, "install", "--dry-run"); !strings.HasPrefix(out, "✓ Nothing to change") {
+			t.Errorf("%s: after the install, the dry run says\n%s", c.name, out)
 		}
 	}
 }
 
 // Install fetches a source that is out of sync first, which can change more
-// than the list shows, so the dry run does not say "no changes".
+// than the list shows, so the dry run does not say that nothing changes.
 func TestDryRunClaimsNothingAheadOfAFetch(t *testing.T) {
 	cfg, home := vendoredRepo(t)
 	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills: [alpha]\n")
@@ -418,18 +480,20 @@ func TestDryRunClaimsNothingAheadOfAFetch(t *testing.T) {
 		t.Fatal(err)
 	}
 	write(t, filepath.Join(source, "agents", "aide.md"), "---\nname: aide\ndescription: d\n---\n")
-	if err := runInstall(cfg, home); err != nil {
+	if _, err := do(cfg, home, "install"); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := stdoutOf(t, func() error { return dryRunCommand(false)(cfg, home) }); err != nil || out != "no changes\n" {
-		t.Fatalf("in sync, the dry run = %v\n%s", err, out)
-	}
+	mustSay(t, "in sync, the dry run", mustDo(t, cfg, home, "install", "--dry-run"), "✓ Nothing to change, 1 component in place\n")
 	lock := filepath.Join(cfg.RepoRoot, "dotcrate.lock")
 	if err := os.Rename(lock, lock+".away"); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := stdoutOf(t, func() error { return dryRunCommand(false)(cfg, home) }); err == nil || out != "" {
-		t.Errorf("without a lock, the dry run = %v\n%s", err, out)
+	for verb, want := range map[string]string{"install --dry-run": "✗ Install would stop, dotcrate.lock is missing", "install": "✗ Nothing installed, dotcrate.lock is missing"} {
+		out, err := do(cfg, home, strings.Fields(verb)...)
+		if err == nil {
+			t.Errorf("without a lock, %s succeeded", verb)
+		}
+		mustSay(t, "without a lock, "+verb, out, want+"\n→ dotcrate update\n")
 	}
 	if err := os.Rename(lock+".away", lock); err != nil {
 		t.Fatal(err)
@@ -437,16 +501,16 @@ func TestDryRunClaimsNothingAheadOfAFetch(t *testing.T) {
 	if err := os.RemoveAll(source); err != nil {
 		t.Fatal(err)
 	}
-	if out, _ := stdoutOf(t, func() error { return dryRunCommand(false)(cfg, home) }); out != "" {
-		t.Errorf("ahead of a fetch, the dry run prints\n%s", out)
-	}
+	mustSay(t, "ahead of a fetch, the dry run", outputOf(cfg, home, "install", "--dry-run"), `Install would fetch src-a first, only then it is clear what changes
+→ dotcrate install
+`)
 }
 
 // The note behind the tab holds the component's name, which is escaped too.
 func TestVerboseEscapesTheComponentName(t *testing.T) {
 	cfg, home := importHome(t)
 	write(t, filepath.Join(cfg.RepoRoot, "skills", "a\u202eb", "SKILL.md"), "---\nname: a\ndescription: d\n---\n")
-	out, _ := stdoutOf(t, func() error { return dryRunCommand(true)(cfg, home) }) // check may refuse the name
+	out, _ := do(cfg, home, "install", "--dry-run", "-v") // check may refuse the name
 	if strings.Contains(out, "\u202e") || !strings.Contains(out, "\t# own/a\\u202eb, selected by all\n") {
 		t.Errorf("verbose dry run:\n%q", out)
 	}
@@ -455,9 +519,9 @@ func TestVerboseEscapesTheComponentName(t *testing.T) {
 // The flag of v0.2.0 names the one that replaced it, as a removed verb does.
 func TestExplainNamesItsReplacement(t *testing.T) {
 	for _, args := range [][]string{{"--dry-run", "--explain"}, {"--explain", "--dry-run"}, {"--explain"}} {
-		run, _, _, err := route(append([]string{"dotcrate", "install"}, args...), false)
-		if want := "install --explain is gone: use dotcrate install --dry-run --verbose"; run != nil || err == nil || err.Error() != want {
-			t.Errorf("install %v = %v, want %q", args, err, want)
+		out, err := do(plan.Config{}, "", append([]string{"install"}, args...)...)
+		if want := "✗ dotcrate install --explain is gone\n→ dotcrate install --dry-run --verbose\n"; err == nil || out != want {
+			t.Errorf("install %v = %v\n%s", args, err, out)
 		}
 	}
 }

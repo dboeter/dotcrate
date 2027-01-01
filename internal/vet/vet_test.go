@@ -228,6 +228,24 @@ func TestVendoredWithSymlinkIsRefused(t *testing.T) {
 	}
 }
 
+// The config directory can be a link. A refusal names the file by the path that
+// the caller has, as everything else that is said of the component does.
+func TestARefusalNamesTheFileBelowThePathOfItsComponent(t *testing.T) {
+	repo := filepath.Join(t.TempDir(), "config")
+	if err := os.Symlink(fixture(t), repo); err != nil {
+		t.Skip(err)
+	}
+	dir := filepath.Join(repo, "upstream", "src", "skills", "theirs")
+	link := filepath.Join(dir, "ref", "l.md")
+	if err := os.Symlink("x.md", link); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Digest(repo, components.Component{Type: components.Skill, Name: "theirs", Origin: "src", Path: dir})
+	if err == nil || !strings.Contains(err.Error(), link+" is not a regular file") {
+		t.Fatalf("Digest = %v; want a refusal of %s", err, link)
+	}
+}
+
 func TestOwnFileLinkedIntoUpstreamIsRefused(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("symlinks need privileges on Windows")

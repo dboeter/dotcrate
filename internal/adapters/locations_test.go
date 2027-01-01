@@ -11,6 +11,7 @@ import (
 // component's file to the name it was installed under.
 func TestPlaceOfFindsEveryDestination(t *testing.T) {
 	home := t.TempDir()
+	hooks := map[string]string{"antigravity": ".gemini/config/hooks.json", "claude": ".claude/settings.json", "codex": ".codex/hooks.json", "freehand": ".freehand/config.json"}
 	for _, rt := range Runtimes() {
 		for _, l := range rt.Locations(home) {
 			if l.Unsupported != "" {
@@ -19,7 +20,7 @@ func TestPlaceOfFindsEveryDestination(t *testing.T) {
 				}
 				continue
 			}
-			want, path := Place{Runtime: rt.Name}, l.Path
+			want, path := Place{Runtime: rt.Name, Hooks: l.Path == filepath.Join(home, filepath.FromSlash(hooks[rt.Name]))}, l.Path
 			if l.Directory() {
 				base := l.EntryBase("some-name")
 				_, file, _ := l.EntryName(base)

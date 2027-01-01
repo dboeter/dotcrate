@@ -172,6 +172,21 @@ func CheckInstalledName(name string) error {
 	return nil
 }
 
+// OverrideError is what is wrong with an override in install.yml. The checks
+// report it, and it stops the plan too.
+type OverrideError struct{ Err error }
+
+func (e OverrideError) Error() string { return e.Err.Error() }
+func (e OverrideError) Unwrap() error { return e.Err }
+
+// CheckOverride refuses an override of key to a name that no component can have.
+func CheckOverride(key, name string) error {
+	if err := CheckInstalledName(name); err != nil {
+		return fmt.Errorf("override %s: %w", textfmt.EscapeLine(key), err)
+	}
+	return nil
+}
+
 // Resolve sets each component's installed name: the declared override
 // for its origin/name key, or its own name. Every override key must
 // match at least one discovered component; a stale or misspelled key
@@ -188,10 +203,10 @@ func Resolve(list []Component, overrides map[string]string) ([]Component, error)
 	for _, key := range slices.Sorted(maps.Keys(overrides)) {
 		idx, ok := byKey[key]
 		if !ok {
-			return nil, fmt.Errorf("override key %q matches no discovered component (want origin/name)", key)
+			return nil, OverrideError{fmt.Errorf("override key %q matches no discovered component (want origin/name)", key)}
 		}
-		if err := CheckInstalledName(overrides[key]); err != nil {
-			return nil, fmt.Errorf("override %s: %w", textfmt.EscapeLine(key), err)
+		if err := CheckOverride(key, overrides[key]); err != nil {
+			return nil, OverrideError{err}
 		}
 		for _, i := range idx {
 			out[i].Installed = overrides[key]
@@ -212,6 +227,15 @@ func Select(resolved []Component, t Type, l manifest.IncludeList) ([]Component, 
 	}
 	if len(l.Exclude) > 0 && !l.All {
 		return nil, fmt.Errorf("%s: exclude applies only to %q; a literal list excludes by omission", key, "all")
+	}
+	for i, name := range l.Awaits { // the names that are here are checked below, and by the plan
+		switch {
+		case !slices.Contains(l.Awaits[:i], name):
+		case l.AwaitsAll:
+			return nil, fmt.Errorf("%s: exclude repeats %q", key, name)
+		default:
+			return nil, fmt.Errorf("%s: include list names %s %q twice", key, t, name)
+		}
 	}
 	var ofType []Component
 	for _, c := range resolved {

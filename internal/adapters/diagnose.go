@@ -21,12 +21,13 @@ const (
 
 // Diagnostic is one answer about what a runtime does with what dotcrate
 // installs for it. Path is the installed file it is about, empty when it
-// is about the runtime as a whole. Next is empty when there is nothing
-// to do.
+// is about the runtime as a whole; Contents then names what is left without
+// an answer, as "hooks, skills". Next is empty when there is nothing to do.
 type Diagnostic struct {
 	Runtime  string
 	State    string
 	Path     string
+	Contents string
 	Evidence string
 	Next     string
 }
@@ -119,6 +120,7 @@ func Diagnose(home string, records []plan.Record, onPath func(program string) bo
 			out = append(out, Diagnostic{
 				Runtime:  rt.Name,
 				State:    DiagUnavailable,
+				Contents: list,
 				Evidence: dg.program + " is not on PATH, so dotcrate makes no claim about its " + list,
 				Next:     "if you use " + rt.Name + " on this machine, put " + dg.program + " on PATH and run this again",
 			})
@@ -127,6 +129,7 @@ func Diagnose(home string, records []plan.Record, onPath func(program string) bo
 		out = append(out, Diagnostic{
 			Runtime:  rt.Name,
 			State:    DiagUntested,
+			Contents: list,
 			Evidence: "dotcrate has no check for whether " + rt.Name + " reads its " + list,
 		})
 	}

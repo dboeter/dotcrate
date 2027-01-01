@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -28,7 +29,19 @@ type IncludeList struct {
 	Names   []string
 	Exclude []string
 	Preset  string
+	// Awaits are the names that a source can have which is still to be fetched, or
+	// with AwaitsAll the only names that do not wait for it: the list leaves them
+	// out, or a component that is here has them. Only plan.Config.Before sets them.
+	Awaits    []string
+	AwaitsAll bool
 }
+
+// Awaited reports whether the list selects a component name of a source that is
+// still to be fetched.
+func (l IncludeList) Awaited(name string) bool { return l.AwaitsAll != slices.Contains(l.Awaits, name) }
+
+// AwaitsAny reports whether the list can select anything of such a source.
+func (l IncludeList) AwaitsAny() bool { return l.AwaitsAll || len(l.Awaits) > 0 }
 
 // Selected reports whether the list asks for the type at all: an empty
 // literal list or an absent key does not.
@@ -36,7 +49,7 @@ func (l IncludeList) Selected() bool { return l.All || len(l.Names) > 0 || len(l
 
 // Clone returns a deep copy of l.
 func (l IncludeList) Clone() IncludeList {
-	l.Names, l.Exclude = slices.Clone(l.Names), slices.Clone(l.Exclude)
+	l.Names, l.Exclude, l.Awaits = slices.Clone(l.Names), slices.Clone(l.Exclude), slices.Clone(l.Awaits)
 	return l
 }
 
@@ -186,6 +199,9 @@ type Install struct {
 	Runtimes  map[string]Runtime `yaml:"runtimes"`
 	Overrides map[string]string  `yaml:"overrides"`
 	Presets   Presets            `yaml:"presets"`
+	// Awaits are the overrides of the sources that are still to be fetched. Only
+	// plan.Config.Before sets them.
+	Awaits map[string]string `yaml:"-"`
 }
 
 // LoadInstall reads install.yml; a missing file is an empty manifest.
@@ -226,6 +242,19 @@ type vendirFile struct {
 	} `yaml:"directories"`
 }
 
+// asLocked is a path of sources.yml as vendir writes it into the lock, so that
+// one name finds both. The file keeps its own spelling.
+func asLocked(p string) string {
+	if p == "" { // vendir refuses that, and Clean makes it a dot
+		return p
+	}
+	return path.Clean(p)
+}
+
+// isUpstream reports whether dir, the path of a directory in sources.yml or in
+// the lock, is the one with the sources.
+func isUpstream(dir string) bool { return asLocked(dir) == "upstream" }
+
 func sourceNames(repoRoot, file string) ([]string, error) {
 	data, err := os.ReadFile(filepath.Join(repoRoot, file))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -240,26 +269,27 @@ func sourceNames(repoRoot, file string) ([]string, error) {
 	}
 	var out []string
 	for _, d := range v.Directories {
-		if d.Path != "upstream" {
+		if !isUpstream(d.Path) {
 			continue
 		}
 		for _, c := range d.Contents {
 			// A nested content path (e.g. "<source>/skills", used with
 			// vendir newRootPath to re-root deep upstream layouts) still
 			// belongs to the top-level source dir: its first segment.
-			path := c.Path
+			at := c.Path
 			if file != "sources.yml" {
-				path = portablePath(path)
+				at = portablePath(at)
 			}
-			name, _, _ := strings.Cut(path, "/")
-			out = append(out, name)
+			if name, _, _ := strings.Cut(asLocked(at), "/"); !slices.Contains(out, name) {
+				out = append(out, name)
+			}
 		}
 	}
 	return out, nil
 }
 
 // LoadSourceNames returns the source names sources.yml declares under
-// the upstream directory; a missing file declares nothing.
+// the upstream directory, each one once; a missing file declares nothing.
 func LoadSourceNames(repoRoot string) ([]string, error) {
 	return sourceNames(repoRoot, "sources.yml")
 }
@@ -288,12 +318,44 @@ func LoadLockPins(repoRoot string) (map[string]string, error) {
 	return pins, nil
 }
 
+// MarkUnpinned sets Unpinned of each source that dotcrate.lock lacks.
+func MarkUnpinned(repoRoot string, sources []Source) error {
+	data, err := os.ReadFile(LockPath(repoRoot))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	locked, err := LockEntries(data)
+	if err != nil {
+		return err
+	}
+	for i, s := range sources {
+		sources[i].Unpinned = !locked["upstream/"+s.ContentPath]
+	}
+	return nil
+}
+
+// LockEntries are the paths that a lock file has an entry for, as directory/content
+// path. That is more than its pins: what is no git repository has no commit.
+func LockEntries(data []byte) (map[string]bool, error) {
+	var v vendirFile
+	if err := yaml.Unmarshal(data, &v); err != nil {
+		return nil, fmt.Errorf("%s: %w", LockName, err)
+	}
+	out := map[string]bool{}
+	for _, d := range v.Directories {
+		for _, c := range d.Contents {
+			out[portablePath(d.Path+"/"+c.Path)] = true
+		}
+	}
+	return out, nil
+}
+
 // parseLockPins adds each content path dotcrate.lock pins to pins,
 // keyed directory/content path.
 func parseLockPins(data []byte, pins map[string]string) error {
 	var v vendirFile
 	if err := yaml.Unmarshal(data, &v); err != nil {
-		return fmt.Errorf("%s: %w", lockLabel, err)
+		return fmt.Errorf("%s: %w", LockName, err)
 	}
 	for _, d := range v.Directories {
 		for _, c := range d.Contents {

@@ -4,7 +4,7 @@
 
 `internal/tui` is `dotcrate`'s terminal interface, built on Bubble Tea v2 and
 lipgloss v2. `dotcrate tui` opens it, and so does bare `dotcrate` when both stdin
-and stdout are terminals; otherwise bare `dotcrate` prints usage and exits 2.
+and stdout are terminals; otherwise bare `dotcrate` prints the list of commands and exits 2.
 It runs against the config directory every verb resolves (ADR 0005).
 The design it implements is [the TUI spec](../designs/tui-spec.md).
 
@@ -44,7 +44,7 @@ detail full-width. `Esc` leaves it and returns focus to the list.
 | 5 Sources | sources with refs and pins, overrides | the change report of the last update, or of an install that fetched, or a snapshot diff | `Sources`, `Overrides`, `SetRef`, `SetOverride`, `UpstreamDiff`, `UpdateSource`, `Browse`, `Add` |
 
 The Overview needs no facade call of its own: Needs you is `app.NeedsOf` over the views every
-tab reads, so it lists what the CLI's next-step line names. `Enter` on a Needs you item opens where it is
+tab reads, so the first one is what the CLI names as the next step. `Enter` on a Needs you item opens where it is
 done: the save overlay for unsaved edits, the review overlay for components
 waiting for approval, or the tab of the problem. From 140 columns its
 panes sit side by side; narrower, they stack with Needs you first, and

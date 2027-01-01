@@ -134,7 +134,7 @@ func fullState() fakeState {
 			Name: "src-a", ContentPath: "src-a/skills", URL: "https://example.com/a.git",
 			Ref: "main", StagedRef: "v2", Pin: "0123456789abcdef0123456789abcdef01234567",
 			NewRootPath: "skills", IncludePaths: []string{"skills/x/**/*"},
-		}, {Name: "src-b", ContentPath: "src-b", URL: "https://example.com/b.git", Ref: "main"}},
+		}, {Name: "src-b", ContentPath: "src-b", URL: "https://example.com/b.git", Ref: "main", Unpinned: true}},
 		DirtyNames: []string{"install.yml", "sources.yml"},
 		Digest:     "sha256:" + strings.Repeat("f", 64),
 		UpdateViews: []app.UpdateView{fullUpdate(), {

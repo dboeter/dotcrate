@@ -30,7 +30,7 @@ func portablePath(p string) string { return strings.ReplaceAll(p, `\`, "/") }
 func lockWithSeparator(data []byte, sep rune) ([]byte, error) {
 	var doc yaml.Node
 	if err := yaml.Unmarshal(data, &doc); err != nil {
-		return nil, fmt.Errorf("%s: %w", lockLabel, err)
+		return nil, fmt.Errorf("%s: %w", LockName, err)
 	}
 	if len(doc.Content) == 0 {
 		return data, nil

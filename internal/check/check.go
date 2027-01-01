@@ -201,7 +201,8 @@ func Config(cfg plan.Config, home string) ([]Finding, error) {
 	}
 	findings := collision(discovered, inst.Overrides)
 	findings = append(findings, noOpOverrides(inst.Overrides)...)
-	findings = append(findings, lockCoherence(cfg.RepoRoot)...)
+	findings = append(findings, awaitedOverrides(inst.Awaits)...)
+	findings = append(findings, lockCoherence(cfg)...)
 	findings = append(findings, planValidation(cfg, home)...)
 	findings = append(findings, vetted(cfg)...)
 	return findings, nil
@@ -230,7 +231,11 @@ func collectFiles(c components.Component) ([]string, []Finding, error) {
 			return nil
 		}
 		if !d.Type().IsRegular() {
-			junk = append(junk, errorf(GateJunk, path, "unexpected file type %v", d.Type()))
+			what := "no regular file"
+			if d.Type()&fs.ModeSymlink != 0 {
+				what = "a link"
+			}
+			junk = append(junk, errorf(GateJunk, path, "%s, and a component can hold only regular files", what))
 			return nil
 		}
 		info, err := d.Info()
@@ -449,12 +454,15 @@ func collision(discovered []components.Component, overrides map[string]string) [
 		}
 		for _, name := range slices.Sorted(maps.Keys(byName)) {
 			if providers := byName[name]; len(providers) > 1 {
-				fix := "resolve with a declared override"
+				fix := "rename one with an override in install.yml"
+				if len(providers) > 2 {
+					fix = "rename all but one with an override in install.yml"
+				}
 				if t == components.Hook {
-					fix = "hooks cannot be renamed: drop one from discovery, for example by narrowing its source's includePaths"
+					fix = "a hook cannot be renamed, so leave one out, for example by narrowing the includePaths of its source"
 				}
 				out = append(out, errorf(GateCollision, name,
-					"%s installed name claimed by %s; %s", t, strings.Join(providers, " and "), fix))
+					"%s have this name, %s; %s", textfmt.Plural(len(providers), string(t)), textfmt.Join(providers, "and"), fix))
 			}
 		}
 	}
@@ -476,9 +484,23 @@ func noOpOverrides(overrides map[string]string) []Finding {
 	return out
 }
 
+// awaitedOverrides finds what is wrong with an override whatever its component
+// is, for the overrides of a source that is not fetched yet.
+func awaitedOverrides(overrides map[string]string) []Finding {
+	out := noOpOverrides(overrides)
+	for _, key := range slices.Sorted(maps.Keys(overrides)) {
+		if err := components.CheckOverride(key, overrides[key]); err != nil {
+			out = append(out, errorf(GateCollision, "install.yml", "%v", err)) // as when it is there
+		}
+	}
+	return out
+}
+
 // lock coherence gate: upstream/, sources.yml, and dotcrate.lock must
-// name exactly the same sources.
-func lockCoherence(repoRoot string) []Finding {
+// name exactly the same sources. One that cfg is Without can still be missing
+// from upstream/, since a fetch puts it there.
+func lockCoherence(cfg plan.Config) []Finding {
+	repoRoot := cfg.RepoRoot
 	vend, err := upstreamDirs(repoRoot)
 	if err != nil {
 		return []Finding{errorf(GateLock, "upstream", "%v", err)}
@@ -511,7 +533,8 @@ func lockCoherence(repoRoot string) []Finding {
 				missing = append(missing, labels[i])
 			}
 		}
-		if len(missing) > 0 {
+		fetched := p[0] || !slices.Contains(cfg.Without, name)
+		if len(missing) > 1 || len(missing) == 1 && fetched {
 			out = append(out, errorf(GateLock, name, "named in %s but missing from %s",
 				strings.Join(have, " and "), strings.Join(missing, " and ")))
 		}

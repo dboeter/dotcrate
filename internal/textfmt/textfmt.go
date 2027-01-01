@@ -20,6 +20,15 @@ func Plural(n int, word string) string {
 	return fmt.Sprintf("%d %ss", n, word)
 }
 
+// Join joins names as a sentence does, with last as the last word between
+// them: "a, b and c".
+func Join(names []string, last string) string {
+	if len(names) < 2 {
+		return strings.Join(names, "")
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " " + last + " " + names[len(names)-1]
+}
+
 // Short is a SHA cut to 12 characters.
 func Short(sha string) string { return sha[:min(len(sha), 12)] }
 

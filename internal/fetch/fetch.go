@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -67,6 +68,63 @@ type SyncError struct {
 func (e *SyncError) Error() string { return fmt.Sprintf("vendir sync: %v%s", e.Err, quoted(e.Output)) }
 
 func (e *SyncError) Unwrap() error { return e.Err }
+
+// step is what vendir says it was doing to a source: "Filtering paths in
+// directory 'acme':". The line before it names the directory of all sources.
+var step = regexp.MustCompile(`\n +[A-Z][^'\n]* '([^']*)'(?:| with .*):\n`)
+
+// Said is the end of what vendir printed, without the configuration before it:
+// the source that it was at, when it says so, and what went wrong.
+func (e *SyncError) Said() (source string, lines []string) {
+	_, out, ok := strings.Cut(string(e.Output), "vendir: Error:")
+	if !ok {
+		out = string(e.Output)
+	}
+	if !ok && strings.Contains(out, "apiVersion: vendir.k14s.io/") { // something stopped it, and it said nothing of that
+		return "", nil
+	}
+	if m := step.FindStringSubmatch(out); m != nil {
+		source = m[1]
+	}
+	out, git, _ := strings.Cut(out, " (stderr: ")
+	if lines, _ = Reasons(strings.TrimSuffix(strings.TrimSpace(git), ")")); len(lines) > 0 {
+		return source, lines // else git said nothing, as when it is not there
+	}
+	var own strings.Builder
+	for l := range strings.Lines(out) {
+		if !strings.HasSuffix(strings.TrimSpace(l), ":") { // that is a step it was in
+			own.WriteString(l)
+		}
+	}
+	lines, _ = Reasons(own.String())
+	return source, lines
+}
+
+// usual is what git and ssh also print when all goes well, and what git adds to
+// whatever went wrong.
+var usual = regexp.MustCompile(`^(@+$|Cloning into |From |[^!]* -> |hint: |remote: (Enumerating|Counting|Compressing|Total) |remote:( =+)?$|` +
+	`Warning: Permanently added |warning: filtering not recognized |` +
+	`fatal: Could not read from remote repository|Please make sure you have the correct access rights|and the repository exists)`)
+
+// Reasons are the lines of what git or ssh printed that say what went wrong,
+// each one once. all tells that there are no others. When none says it, they
+// are all lines.
+func Reasons(out string) (lines []string, all bool) {
+	var every []string
+	for l := range strings.Lines(out) {
+		if l = strings.TrimSpace(l); l == "" || slices.Contains(every, l) {
+			continue
+		}
+		every = append(every, l)
+		if !usual.MatchString(l) {
+			lines = append(lines, l)
+		}
+	}
+	if len(lines) == 0 {
+		lines = every
+	}
+	return lines, len(lines) == len(every)
+}
 
 // quoted is what a tool printed, below the error that it belongs to. Each
 // line has a mark: the text can name a borrowed file, and after a line break
@@ -238,7 +296,7 @@ func sync(ctx context.Context, repoRoot string, opts syncOpts) (report []Change,
 	// vendir rewrites the lock even when no commit moved: its git describe
 	// labels change abbreviation length with how much history was fetched.
 	// Unchanged pins keep the committed bytes, so the lock only shows a
-	// diff when a pin really moved.
+	// diff when a pin really moved, or an entry without one came or went.
 	var keep []byte
 	if maps.Equal(pinsBefore, pinsAfter) && !keepLock {
 		keep = before
@@ -247,13 +305,27 @@ func sync(ctx context.Context, repoRoot string, opts syncOpts) (report []Change,
 }
 
 // settleLock leaves the lock with slashes in its paths, whatever vendir
-// on this system wrote: keep, or the file as it is when keep is nil.
+// on this system wrote: keep, or the file as it is when keep is nil or has
+// other entries.
 func settleLock(path string, keep []byte) error {
 	cur, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) && keep == nil {
 		return nil
 	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
+	}
+	if keep != nil && cur != nil {
+		had, err := manifest.LockEntries(keep)
+		if err != nil {
+			return err
+		}
+		has, err := manifest.LockEntries(cur)
+		if err != nil {
+			return err
+		}
+		if !maps.Equal(had, has) {
+			keep = nil
+		}
 	}
 	if keep == nil {
 		keep = cur

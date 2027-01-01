@@ -91,6 +91,15 @@ func TestOverrideToUnsafeNameIsRefused(t *testing.T) {
 }
 
 // The key holds a component name, which can hold a line break.
+func TestAnOverrideOfNothingIsRefused(t *testing.T) {
+	list := []Component{{Type: Skill, Name: "tdd", Origin: "own"}}
+	for _, name := range []string{"other", "nope", "a b"} { // whatever it says
+		if _, err := Resolve(list, map[string]string{"own/nope": name}); err == nil || err.Error() != `override key "own/nope" matches no discovered component (want origin/name)` {
+			t.Errorf("own/nope: %q: %v", name, err)
+		}
+	}
+}
+
 func TestARefusedOverrideStaysOnOneLine(t *testing.T) {
 	_, err := Resolve([]Component{{Type: Skill, Name: "a\nb", Origin: "own"}}, map[string]string{"own/a\nb": "x y"})
 	if err == nil || !strings.HasPrefix(err.Error(), `override own/a\nb: `) {
@@ -155,6 +164,8 @@ func TestSelectRejects(t *testing.T) {
 		{"unknown exclude name", Skill, manifest.IncludeList{All: true, Exclude: []string{"ghost"}}, `exclude names unknown skill "ghost"`},
 		{"exclude of another type's name", Agent, manifest.IncludeList{All: true, Exclude: []string{"b"}}, `unknown agent definition "b"`},
 		{"duplicate exclude", Skill, manifest.IncludeList{All: true, Exclude: []string{"a", "a"}}, `exclude repeats "a"`},
+		{"duplicate exclude of what is still to come", Skill, manifest.IncludeList{All: true, Awaits: []string{"c", "c"}, AwaitsAll: true}, `exclude repeats "c"`},
+		{"duplicate name of what is still to come", Skill, manifest.IncludeList{Names: []string{"a"}, Awaits: []string{"c", "c"}}, `include list names skill "c" twice`},
 		{"exclude with literal list", Skill, manifest.IncludeList{Names: []string{"a"}, Exclude: []string{"b"}}, "literal list"},
 		{"everything excluded", Skill, manifest.IncludeList{All: true, Exclude: []string{"a", "b"}}, "zero components"},
 	} {

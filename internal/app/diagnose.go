@@ -9,10 +9,10 @@ import (
 // DiagnosticView is one answer about whether a runtime reads what
 // dotcrate installs for it. State is "ignored", "read", "failed",
 // "unavailable" or "untested". Path is the installed file, empty when
-// the answer is about the runtime as a whole; Next is empty when there
-// is nothing to do.
+// the answer is about the runtime as a whole; Contents then names what is
+// left without an answer. Next is empty when there is nothing to do.
 type DiagnosticView struct {
-	Runtime, State, Path, Evidence, Next string
+	Runtime, State, Path, Contents, Evidence, Next string
 }
 
 // Diagnose reports, per runtime the staged plan installs into, whether

@@ -6,8 +6,8 @@
 [tui.md](tui.md), the GUI's API server in [gui.md](gui.md)) drives. It exposes plain functions over plain structs, with no terminal
 or HTTP types, and its own view types, so an interface imports none of
 `manifest`, `components`, `plan`, `check`, `core`, or `fetch`. `cmd/dotcrate`
-uses it for `dotcrate tui`, `dotcrate add`, `dotcrate import`, `dotcrate review`, `dotcrate status`, and the
-next-step line every verb prints; every other verb calls those packages
+uses it for `dotcrate tui`, `dotcrate add`, `dotcrate import`, `dotcrate review`, `dotcrate history`, `dotcrate status`, `dotcrate check`, and the
+next step that a verb names; every other verb calls those packages
 directly, and `TestFacadeAgreesWithCLI` keeps the two in step on one
 fixture (plan, check, install, status, uninstall).
 
@@ -31,7 +31,7 @@ flowchart LR
 | --- | --- |
 | `Components`, `Runtimes`, `Records`, `Findings`, `PlanError`, `Status`, `Overrides`, `Sources` | read the derived state; a component reads `included`, `excluded`, `not-selected`, or `unsupported` per runtime; a record carries its renderer; a content finding in a component no runtime selects is marked `Unselected`, since it blocks no install |
 | `Components` (description) | `Description` is the frontmatter's `description` on one line, read from the first 64 KiB of the preview file on every rescan, with the readers `Search` uses, so a link is not followed and a FIFO does not block. It is empty when the file has none or cannot be read: the content gates report that file |
-| `Status` (attribution) | a verdict carries the component, the type and the runtime of the record that planned its destination. No record plans a `STALE` one, so it has no `Owner`, `Origin` or `Component`. Its `Runtime`, `Type` and `Installed` come from the path ([known locations](planning.md#known-locations)), and `ComponentID` is the one component that has that name now, or empty when there is none or more than one. `Edited` marks a `DRIFTED` file that somebody edited in its runtime, and `Adoptable` one whose edit `Adopt` takes: the plan did not move, the file comes from an own component, and its renderer can be reversed |
+| `Status` (attribution) | a verdict carries the component, the type and the runtime of the record that planned its destination. No record plans a `STALE` one, so it has no `Owner`, `Origin` or `Component`. Its `Runtime`, `Type` and `Installed` come from the path ([known locations](planning.md#known-locations)), and `ComponentID` is the one component that has that name now, or empty when there is none or more than one. `Edited` marks a `DRIFTED` file or key that somebody edited in its runtime, `Moved` one for which the config has another content since the last install, `Removed` a `MISSING` key that somebody took out, `Rendered` a key that registers hook components and not one of the config's settings file, and `Adoptable` a file whose edit `Adopt` takes: the plan did not move, the file comes from an own component, and its renderer can be reversed |
 | `Components` (approval) | each component also carries its identity `ID` (`<type>/<origin>/<name>`, unique where `origin/name` is not), `Selected`, and for the files in the config now `Vendored`, `Source`, `Pins` (of the `sources.yml` entry that provides it, since the entries of one source can differ), `Digest` and `Approval`: `own`, `approved`, `needs-review` or `refused` (with `Refused`). The digests and the ledger are read under the lock on every rescan and after an approval, never by the view. `Update` is `available` or `reviewed` while a staged update changes the component |
 | `PlanDigest` | a fingerprint of the complete install plan: every record, the bytes it places (a merge or seed by its source file), and every status verdict; empty when the plan does not compose |
 | `RunInstall(ctx, digest, progress)` | `RunProgress("install")` that refuses with `ErrPlanChanged`, after the fetch and checks and before the approval gate and any runtime mutation, when the plan it would apply has another `PlanDigest` than `digest` (an empty digest installs as `RunProgress` does) |
@@ -45,10 +45,11 @@ flowchart LR
 | `StageRevision(ctx, source, id, progress)` | stages exactly a revision the source history names, as `CheckUpdates` stages what the ref names ([Returning to an earlier revision](#returning-to-an-earlier-revision)) |
 | `CanApplyUpdate(id)` | pre-checks against the session's cached views whether `ApplyUpdate` can start: refuses unsaved edits (`ErrUnsaved`), an unknown or stale update, or remaining blockers (`ErrUpdateBlocked`); `ApplyUpdate` checks again under the exclusive lock |
 | `ApplyUpdate(ctx, id, note, progress)` | moves the source to exactly the staged commits and appends the consented approvals; never installs; the source history keeps the outcome with `note` |
-| `History(source)` | the recorded changes of one source, or with an empty name of every declared one, newest first, read from disk under the shared lock ([source history](vendoring-and-checks.md#source-history)); `Untracked` when the pin is not the one the newest record left, `Unreadable` and `Problem` when the file is damaged. Never an input to a gate |
+| `History(source)` | the recorded changes of one source, or with an empty name of every declared one, newest first, read from disk under the shared lock ([source history](vendoring-and-checks.md#source-history)); `Untracked` when the pin is not the one the newest record left, `Unreadable` and `Problem` when the file is damaged; a name that neither `sources.yml` nor the history has is a `NoSourceError`. Never an input to a gate |
 | `Close` | removes the staged updates' files (dotcrate-ui calls it when it stops) |
-| `Needs` | what the operator has to do next, most urgent first: unsaved edits, a plan that does not compose, check errors, components waiting for approval, drift, unpinned sources; each with a count, a sentence that names no command or key, and the CLI command that does it (empty for a save or a manifest fix). `NeedsOf` computes the same list from views a front end already holds |
-| `Diagnose` | per runtime of the staged plan, whether it reads what dotcrate installs (`ignored`, `read`, `failed`, `unavailable`, `untested`), with evidence and next step; reads files at the call, starts no runtime, and stays out of `Status` and `Needs`; fails when the plan does not compose |
+| `Needs` | what the operator has to do next, most urgent first: unsaved edits, a plan that does not compose, check errors, components waiting for approval, drift, unpinned sources; each with a count, a sentence that names no command or key, and the CLI command that does it (empty for a save, a manifest fix, and drift that install would refuse and only the user can repair). `NeedsOf` computes the same list from views a front end already holds |
+| `Before(sources)` | a copy of the components, records, findings, status and needs of the saved config as far as they are known before a fetch of `sources` (`plan.Config.Before`), and of all of it without any; the CLI goes by it while a source is not fetched |
+| `Diagnose` | per runtime of the staged plan, whether it reads what dotcrate installs (`ignored`, `read`, `failed`, `unavailable`, `untested`), with evidence and next step, and what is left without an answer (`Contents`); reads files at the call, starts no runtime, and stays out of `Status` and `Needs`; fails when the plan does not compose |
 | `ConfigDir`, `Home` | the config directory and the home directory the session targets |
 | `File(path)` | one file inside the config directory, absolute or relative to it (a preview, a finding's path); anything outside it after symlinks are resolved, or a directory, is refused |
 | `Search(ctx, query)` | the components whose name, description or text files hold the query, with each match's file, line and excerpt; reads the files anew on every call, within fixed limits ([Search](#search)) |
@@ -73,11 +74,12 @@ flowchart LR
 | `PlanAdd(browse, name, paths)` | per pick, whether `Add` extends an existing source or creates `name`; refuses a new name that `sources.yml` or `upstream/` already uses (`Add` checks again under the lock); writes nothing |
 | `Add(ctx, browse, name, paths)` | vendors the picked candidates in one call (not a staged edit): a pick an existing entry at the browsed commit fits becomes one more `includePaths` glob on it; the rest become source `name` with new `sources.yml` entries pinned at the browsed commit in `dotcrate.lock`; runs fetch, checks that discovery finds every pick, and runs check (its findings ride in the report: an add can succeed and still fail a gate, a name collision say), then re-reads; a failed fetch restores both manifests ([vendoring](vendoring-and-checks.md#adding-a-source)) |
 | `Vet(key)` | with an empty key, every selected vendored component `dotcrate.vetted` does not approve (or cannot); with `origin/name`, that vendored component; each as a `VetView`: an ID for `Approve`, the diff against the newest snapshot whose copy the ledger approves (`Base`, empty for the whole component), the content gates' findings, the digest, `Approved`, and `Refused` when it can never be approved ([ADR 0012](../adr/0012-install-refuses-a-vendored-component-whose-digest-is-not-approved.md)) |
+| `VetBefore(sources)` | `Vet` with an empty key, as far as that is known before a fetch of `sources` |
 | `Approve(id)` | takes the ID of a view `Vet` issued in this session (once; anything else is `ErrUnknownReview`), hashes the component again and appends its digest to the ledger; refuses with `ErrDigestChanged` when the files changed since `Vet` showed them; an approved digest is not appended twice; once the ledger holds the digest it recomputes, inside the same lock, so `Findings` drop the `vetted` warning (a failed recompute leaves the old findings until `Refresh` and is not an error) |
 | `IsUnapproved(err)` | a predicate, not a method: true for the install gate's refusal (`vet.ErrUnapproved`), so a front end can offer the review without importing `internal/vet` |
 | `Inventory(ctx, home)` | a function, not a method: what stands at every runtime's known configuration paths and what DotCrate placed there ([Inventory](#inventory)); writes nothing |
 | `Imports(ctx)` | the components in the runtimes' directories and the skills in `~/.agents/skills` that DotCrate does not manage in full, grouped by type and name, and what `npx skills` installed ([Import](#import)); changes nothing |
-| `PreviewImport(ctx, type, name, from)` | what importing one component would copy, what the next install would do at each runtime's path, and the `ID` of exactly this answer; changes nothing; refuses with `ErrNotImportable` ([Import](#import)) |
+| `PreviewImport(ctx, type, name, from)` | what importing one component would copy, what the next install would do at each runtime's path, and the `ID` of exactly this answer; changes nothing; refuses with `ErrNotImportable`, as a `NotImportableError` that holds what is wrong with each copy ([Import](#import)) |
 | `Import(ctx, type, name, from, id)` | copies the component into the config exactly as the preview with `id` showed it, through `core.ApplyImport`, then rescans; `ErrStaleImport` when anything it showed has changed; `Already` when the config has an equal one; reports the check findings it added ([Import](#import)) |
 | `Run(verb)` | `update`, `check`, `install`, `uninstall` with the CLI's semantics, then re-reads; `install` fetches when `upstream/` is out of sync, runs the gates over the selected components, and refuses before any runtime mutation while a selected vendored component has no approval |
 | `RunContext(ctx, verb)` | `Run` that kills `vendir` when `ctx` ends (a `git` child of it may outlive the kill; `Run` stops waiting for it after 2 s), and stops `install` before it applies; `check`, `uninstall` and install's apply run to the end |
@@ -194,8 +196,10 @@ verdicts say (`Verdict.Link`).
 
 **Notes** are what no import covers: a link over a whole directory, an
 entry that is no component, an instruction file, settings keys, and
-hooks that another tool registered. A component of which DotCrate placed
-every copy is only counted (`Managed`). When a link stops an install, core
+hooks that another tool registered. `Unread` marks a place that was not
+looked in, `InTheWay` a link that stops an install, and `Target` says where
+a link leads. A component of which DotCrate placed
+every copy is only named (`Managed`). When a link stops an install, core
 sends the user to this listing. So the notes also name each such link that
 no copy names: one inside a component, or one outside the runtimes'
 directories, such as `~/.dotcrate`.
@@ -275,7 +279,8 @@ import causes from what waits for an install anyway (`Already`).
 over many setups and compares every file of the home with the preview.
 
 `Refused` names every reason that install checks before it writes: links,
-files it cannot read or place, and failed gates. While there is one,
+files it cannot read or place, and failed gates. A reason about one path
+also comes apart, as `Path` and `Message`. While there is one,
 install changes nothing, and the rest says what it does once the
 reasons are gone. When the plan of one runtime does not compose, the
 others are composed one by one, so their forecast still shows.
@@ -632,7 +637,8 @@ in another terminal runs while an interface is idle.
 | `Load`, every edit that recomposes (all but `SetRef`), `Refresh`, `Discard`, `UpstreamDiff`, `File`, `Search`, `Imports`, `PreviewImport` | shared, while it reads |
 | `Save`, `Adopt`, `Add`, `Approve`, `PostponeUpdate`, `SetTags` | exclusive |
 | `Import` | exclusive, with the machine lock inside core |
-| `Vet` | shared, while it reads `upstream/`, the snapshots and the ledger |
+| `Vet`, `VetBefore` | shared, while it reads `upstream/`, the snapshots and the ledger |
+| `Before` | shared, while it reads the components of the other sources and what is installed |
 | `Browse`, `BrowseSource`, `PlanAdd` | none: they read only the remote, the sources already loaded, and `upstream/` |
 | `Restore` | shared, with the machine lock inside core |
 | `Run` | as the CLI verb: exclusive for `update` and `install` (which may fetch); shared otherwise, with the machine lock inside core for `install` and `uninstall` |
@@ -796,8 +802,8 @@ new sentinel is not in it.
   that no sync on this machine has changed has none, and every file
   reads as added. Only sources `sources.yml` still declares are
   snapshotted, so removing a source keeps no copy of its tree.
-- `cmd/dotcrate` is not routed through the facade, except `dotcrate add`.
-  Whether every verb should be, for one code path, is open.
+- `cmd/dotcrate` runs `init`, `update`, `install` and `uninstall` without the
+  facade. Whether every verb should go through it, for one code path, is open.
 - Deferred: each edit still composes the plan twice (once in
   `check.Config`'s plan gate, once for the records) and validates it
   three times (`check`, `recompute`, `core.Status`). On the author's config (39

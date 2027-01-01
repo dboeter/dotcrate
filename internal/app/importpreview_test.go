@@ -239,7 +239,7 @@ func TestImportScenariosPreview(t *testing.T) {
 		{"linked-skill", Skills, "tidy-notes", "claude", "cannot be compared with it"},
 		{"shared-skills-directory", Skills, "draw-charts", "", "it is a link"},
 		{"shared-skills-directory", Skills, "gone", "", "it is a link"},
-		{"linked-agents-directory", Agents, "planner", "", "agents is a link and was not followed"},
+		{"linked-agents-directory", Agents, "planner", "", "agents was not read, it is a link and was not followed"},
 		{"same-name-other-content", Skills, "tidy-notes", "", "already has another version"},
 		{"translated-definition", Agents, "checker", "", "choose one with --from claude"},
 		{"translated-definition", Agents, "checker", "claude", ""},
@@ -294,7 +294,7 @@ func TestImportPreviewNamesTheHandover(t *testing.T) {
 	write(t, at(".claude/agents/helper.md"), "---\nname: helper\ndescription: d\n---\n\nHelp.\n")
 	link(t, filepath.Join(outside, "helper.md"), at(".config/opencode/agents/helper.md"))
 	p = mustPreview(t, load(t, repo, home), Agents, "helper", "claude")
-	if x := targetOf(t, p, "opencode"); x.Effect != EffectReplace || !strings.Contains(x.Reason, "replaces the link") {
+	if x := targetOf(t, p, "opencode"); x.Effect != EffectReplace || x.Reason != "a link to "+filepath.Join(outside, "helper.md")+", which stays as it is" {
 		t.Errorf("opencode = %+v", x)
 	}
 }

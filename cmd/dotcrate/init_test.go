@@ -17,7 +17,8 @@ import (
 
 func runInit(t *testing.T, repo, home string) error {
 	t.Helper()
-	return commands["init"](plan.Config{RepoRoot: repo}, home)
+	_, err := do(plan.Config{RepoRoot: repo}, home, "init")
+	return err
 }
 
 func installedRuntimes(t *testing.T, repo string) []string {
@@ -66,8 +67,13 @@ func TestInitThenUpInstallsNothing(t *testing.T) {
 		}
 	}
 	cfg := plan.Config{RepoRoot: repo}
-	if err := commands["install"](cfg, home); err != nil {
-		t.Fatalf("install on a fresh init: %v", err)
+	const nothing = `Nothing to install yet, your config has no components
+
+→ dotcrate import          copy in what your runtimes already have
+→ dotcrate add <git-url>   borrow from a repository
+`
+	for _, args := range [][]string{{"status"}, {"install", "--dry-run"}, {"install"}, {"install"}, {"install", "--dry-run"}} {
+		mustSay(t, strings.Join(args, " "), mustDo(t, cfg, home, args...), nothing)
 	}
 	if entries, err = os.ReadDir(repo); err != nil || len(entries) != 5 {
 		t.Fatalf("install wrote into the config dir: %v %v", entries, err)
@@ -87,13 +93,29 @@ func TestInitThenUpInstallsNothing(t *testing.T) {
 			t.Fatalf("up on an empty config created ~/.claude/%s", dir)
 		}
 	}
-	lines, err := statusLines(cfg, home)
-	if err != nil {
-		t.Fatal(err)
+	mustSay(t, "status", mustDo(t, cfg, home, "status", "--strict"), nothing)
+	mustSay(t, "check", mustDo(t, cfg, home, "check"), "✓ No problems found\n")
+	mustSay(t, "uninstall", mustDo(t, cfg, home, "uninstall"), "✓ Nothing to remove, DotCrate has nothing installed\n")
+	mustSay(t, "import", mustDo(t, cfg, home, "import"), "✓ Nothing to import\n→ dotcrate add <git-url>   borrow from a repository\n")
+}
+
+// With a component in the config, another one does not help.
+func TestAConfigThatSelectsNothingSaysSo(t *testing.T) {
+	home := t.TempDir()
+	cfg := plan.Config{RepoRoot: filepath.Join(home, "cfg")}
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude: {}\n")
+	write(t, filepath.Join(cfg.RepoRoot, "skills", "one", "SKILL.md"), skillText("one"))
+	all := [][]string{{"status"}, {"status", "--runtimes"}, {"install", "--dry-run"}, {"install"}, {"install"}, {"status"}}
+	for _, args := range all {
+		mustSay(t, strings.Join(args, " "), mustDo(t, cfg, home, args...), "Nothing to install yet\n\n  ! No runtime selects skills/one yet, name it in install.yml\n")
 	}
-	if len(lines) != 0 {
-		t.Fatalf("status not silent after init + up: %v", lines)
+	for _, name := range []string{"two", "three", "four"} {
+		write(t, filepath.Join(cfg.RepoRoot, "skills", name, "SKILL.md"), skillText(name))
 	}
+	for _, args := range all {
+		mustSay(t, strings.Join(args, " "), mustDo(t, cfg, home, args...), "Nothing to install yet\n\n  ! No runtime selects 4 components yet, name them in install.yml\n")
+	}
+	mustSay(t, "import", mustDo(t, cfg, home, "import"), "✓ Nothing to import\n")
 }
 
 // matrix: block

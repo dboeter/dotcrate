@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -24,11 +25,15 @@ import (
 // forecast is what an install of one config would do. It holds no rule
 // of its own: the planners, the gates and core answer.
 type forecast struct {
-	refused []string
+	refused []stop
 	failed  map[string]string // runtimes whose plan does not compose, and why
 	changes []core.Change
 	fetches []string
 }
+
+// stop is why an install would refuse to run. path and message say the same
+// apart, when it is about one path.
+type stop struct{ reason, path, message string }
 
 // forecastInstall runs the steps of Session.install on cfg without its
 // writes: the fetch is only named, and core forecasts instead of applying.
@@ -39,8 +44,11 @@ func (s *Session) forecastInstall(cfg plan.Config) (forecast, error) {
 		return out, err
 	}
 	if _, err := os.Stat(manifest.LockPath(s.repo)); len(names) > 0 && errors.Is(err, fs.ErrNotExist) {
-		out.refused = append(out.refused, fetch.ErrNoLock.Error())
+		out.refused = append(out.refused, stop{reason: fetch.ErrNoLock.Error()})
 	} else if out.fetches, err = fetch.Stale(s.repo, core.SnapshotDir(s.home, s.repo)); err != nil {
+		return out, err
+	}
+	if cfg, err = cfg.Before(out.fetches); err != nil {
 		return out, err
 	}
 	findings, err := check.ForInstall(cfg, s.home)
@@ -49,12 +57,12 @@ func (s *Session) forecastInstall(cfg plan.Config) (forecast, error) {
 	}
 	for _, f := range findings {
 		if f.Level == check.LevelError {
-			out.refused = append(out.refused, refusalOf(f))
+			out.refused = append(out.refused, stop{refusalOf(f), f.Path, f.Message})
 		}
 	}
 	// a config that fails its checks may not even list what to approve
 	if err := vet.Gate(cfg); err != nil && (len(out.refused) == 0 || errors.Is(err, vet.ErrUnapproved)) {
-		out.refused = append(out.refused, err.Error())
+		out.refused = append(out.refused, stop{reason: err.Error()})
 	}
 	records, err := plan.Compose(cfg, s.home)
 	if err != nil {
@@ -64,17 +72,34 @@ func (s *Session) forecastInstall(cfg plan.Config) (forecast, error) {
 			return out, err
 		}
 	}
-	if out.changes, err = core.Forecast(cfg, s.home, records); err != nil {
+	if out.changes, err = s.changesOf(cfg, records); err != nil {
 		return out, err
 	}
-	own := core.StateDir(s.home) + string(filepath.Separator)
-	out.changes = slices.DeleteFunc(out.changes, func(c core.Change) bool { return strings.HasPrefix(c.Destination, own) })
 	for _, c := range out.changes {
 		if c.Action == core.ActionRefuse {
-			out.refused = append(out.refused, reasonOf(c))
+			at := cmp.Or(c.Link, c.Destination)
+			message := strings.TrimLeft(strings.TrimPrefix(reasonOf(c), at), ": ")
+			if c.Link != "" && !c.Merge {
+				message = "a link to " + c.Target + ", DotCrate needs a real directory"
+			}
+			out.refused = append(out.refused, stop{reasonOf(c), at, message})
 		}
 	}
 	return out, nil
+}
+
+// changesOf is core's forecast without DotCrate's own files. A settings file that
+// nobody can read is refused while a hook that is to come can have a key for it.
+func (s *Session) changesOf(cfg plan.Config, records []plan.Record) ([]core.Change, error) {
+	changes, err := core.Forecast(cfg, s.home, records)
+	own := core.StateDir(s.home) + string(filepath.Separator)
+	changes = slices.DeleteFunc(changes, func(c core.Change) bool { return strings.HasPrefix(c.Destination, own) })
+	for i, c := range changes {
+		if c.Merge && c.Action == core.ActionRelease && adapters.AwaitsKeys(cfg.Install.Runtimes, s.home, c.Destination) {
+			changes[i].Action = core.ActionRefuse
+		}
+	}
+	return changes, err
 }
 
 func refusalOf(f check.Finding) string { return "check " + f.Gate + ": " + f.Path + ": " + f.Message }
@@ -150,9 +175,9 @@ func (s *Session) forecastInto(ctx context.Context, p *ImportPreview, t componen
 	p.Fetches = now.fetches
 	refused := map[string]bool{}
 	for _, r := range now.refused {
-		if text := oneLine(show(r)); !refused[text] {
+		if text := oneLine(show(r.reason)); !refused[text] {
 			refused[text] = true
-			p.Refused = append(p.Refused, ImportRefusal{Reason: text, Already: p.InConfig || slices.Contains(baseline.refused, r)})
+			p.Refused = append(p.Refused, ImportRefusal{Reason: text, Path: show(r.path), Message: oneLine(show(r.message)), Already: p.InConfig || slices.Contains(baseline.refused, r)})
 		}
 	}
 	found, err := check.Component(cfg, comp)
@@ -259,7 +284,7 @@ func (s *Session) fillTarget(ctx context.Context, x *ImportTarget, l InventoryLo
 		case core.ActionReplace:
 			x.Replaced = append(x.Replaced, rel)
 			if c.Link != "" {
-				x.Reason = fmt.Sprintf("%s is a link to %s; a file replaces the link, and what it leads to stays", c.Link, c.Target)
+				x.Reason = "a link to " + c.Target + ", which stays as it is"
 			}
 		case core.ActionReplaceLink:
 			x.DeadLinks = append(x.DeadLinks, ImportLink{Path: c.Destination, Target: c.Target})
@@ -325,6 +350,10 @@ func (s *Session) fillTarget(ctx context.Context, x *ImportTarget, l InventoryLo
 	}
 }
 
+// ContentDiffers is the Reason of a replaced copy when there is no more to
+// say about it.
+const ContentDiffers = "its content differs"
+
 // contentChange says what a replaced copy loses. For a runtime's own form
 // of an agent definition that is a list of keys.
 func (s *Session) contentChange(ctx context.Context, loc adapters.Location, src ImportCopy, it InventoryItem) string {
@@ -335,7 +364,7 @@ func (s *Session) contentChange(ctx context.Context, loc adapters.Location, src 
 			return keyChanges(lost, changed)
 		}
 	}
-	return "its content differs"
+	return ContentDiffers
 }
 
 // settingsOf words the forecast of a settings file by key, without a

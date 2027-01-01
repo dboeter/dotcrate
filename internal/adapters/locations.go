@@ -1,6 +1,7 @@
 package adapters
 
 import (
+	"cmp"
 	"errors"
 	"maps"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/dboeter/dotcrate/internal/components"
 	"github.com/dboeter/dotcrate/internal/core"
+	"github.com/dboeter/dotcrate/internal/manifest"
 )
 
 // LocationKind says what a runtime reads from a location.
@@ -145,10 +147,12 @@ func (l Location) EntryBase(name string) string {
 // Place is what a destination is to the runtime that reads it. Name is
 // the installed name of the component it belongs to, of type Type; both
 // are empty for a file of the runtime itself, such as its settings.
+// Hooks marks the one where its hooks are registered.
 type Place struct {
 	Runtime string
 	Type    components.Type
 	Name    string
+	Hooks   bool
 }
 
 // PlaceOf returns the place of a destination under home. ok is false for
@@ -162,7 +166,8 @@ func PlaceOf(home, path string) (p Place, ok bool) {
 			}
 			if !l.Directory() {
 				if path == l.Path {
-					return Place{Runtime: rt.Name}, true
+					d := rt.destinations(home)
+					return Place{Runtime: rt.Name, Hooks: rt.Supports(components.Hook) && path == cmp.Or(d.hooksFile, d.settings)}, true
 				}
 				continue
 			}
@@ -179,6 +184,15 @@ func PlaceOf(home, path string) (p Place, ok bool) {
 		}
 	}
 	return Place{}, false
+}
+
+// AwaitsKeys reports whether a hook that a fetch can still bring has a key for
+// the settings file at path, by the lists that plan.Config.Before leaves. Without
+// that hook install gives up a file that nobody can read. With it, it refuses.
+func AwaitsKeys(runtimes map[string]manifest.Runtime, home, path string) bool {
+	at, _ := PlaceOf(home, path)
+	hooks, _ := runtimes[at.Runtime].List(components.Hook.Dir())
+	return at.Hooks && hooks.AwaitsAny()
 }
 
 func typeOfKind(kind LocationKind) components.Type {

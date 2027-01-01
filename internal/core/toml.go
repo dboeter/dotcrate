@@ -28,8 +28,12 @@ func (tomlFormat) stateName() string { return FormatTOML }
 
 func (tomlFormat) decode(data []byte) (map[string]any, error) {
 	doc, err := decodeTOML(data)
+	if at := (*toml.DecodeError)(nil); errors.As(err, &at) {
+		row, _ := at.Position()
+		return nil, fmt.Errorf("not valid TOML at line %d", row)
+	}
 	if err != nil {
-		return nil, fmt.Errorf("not valid TOML: %w", err)
+		return nil, errors.New("not valid TOML")
 	}
 	return doc, nil
 }

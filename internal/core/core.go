@@ -6,6 +6,7 @@ package core
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -45,9 +46,11 @@ const (
 // Link is then the linked directory on the way to it, when that is why.
 // Action is set only for STALE: what install does with the file or the
 // key, which is not always a removal, since an edited one stays.
-// Edited and Moved are set only for a DRIFTED file that install placed.
-// They say what is no longer as install wrote it: the installed file, and
-// what the plan renders there.
+// Edited and Moved are set only for a DRIFTED file or key that install
+// wrote. They say what is no longer as install wrote it: what is installed,
+// and what the plan has for it. Removed is set only for a MISSING key that
+// install wrote: somebody took it out. Rendered is set only for a planned key
+// that no file of the config holds, as one that registers hook components.
 type Verdict struct {
 	Code        string
 	Owner       string
@@ -58,6 +61,8 @@ type Verdict struct {
 	Action      Action
 	Edited      bool
 	Moved       bool
+	Removed     bool
+	Rendered    bool
 }
 
 // Discrepancies returns the verdicts that are not OK: what status
@@ -194,6 +199,16 @@ func BackupRoot(home string) string { return filepath.Join(StateDir(home), "back
 // on this machine.
 func machineLockPath(home string) string { return filepath.Join(StateDir(home), "lock") }
 
+// StateError is an install state that DotCrate cannot go by. The way out is to
+// move the file away and install again.
+type StateError struct {
+	Path string
+	Err  error
+}
+
+func (e *StateError) Error() string { return "state " + e.Path + ": " + e.Err.Error() }
+func (e *StateError) Unwrap() error { return e.Err }
+
 func loadState(home string) (state, error) {
 	st := state{Entries: map[string]stateEntry{}}
 	data, err := readState(statePath(home))
@@ -207,7 +222,7 @@ func loadState(home string) (state, error) {
 		err = st.settle(filepath.Clean(home))
 	}
 	if err != nil {
-		return st, fmt.Errorf("state %s: %w", statePath(home), err)
+		return st, &StateError{statePath(home), err}
 	}
 	return st, nil
 }
@@ -225,7 +240,7 @@ func readState(p string) ([]byte, error) {
 		return nil, err
 	}
 	if !fi.Mode().IsRegular() {
-		return nil, fmt.Errorf("state %s is not a regular file", p)
+		return nil, &StateError{p, errors.New("not a regular file")}
 	}
 	f, err := OpenRead(p)
 	if err != nil {
@@ -237,10 +252,10 @@ func readState(p string) ([]byte, error) {
 		return nil, err
 	}
 	if !fi.Mode().IsRegular() {
-		return nil, fmt.Errorf("state %s is not a regular file", p)
+		return nil, &StateError{p, errors.New("not a regular file")}
 	}
 	if fi.Size() > maxState {
-		return nil, fmt.Errorf("state %s is %d bytes, over the limit of %d", p, fi.Size(), maxState)
+		return nil, &StateError{p, fmt.Errorf("%d bytes, over the limit of %d", fi.Size(), maxState)}
 	}
 	return io.ReadAll(io.LimitReader(f, maxState))
 }
@@ -251,7 +266,10 @@ func saveState(home string, st state) error {
 	if err != nil {
 		return err
 	}
-	return writeAtomic(statePath(home), data)
+	if err := writeAtomic(statePath(home), data); err != nil {
+		return fmt.Errorf("cannot save what DotCrate manages now: %w", err)
+	}
+	return nil
 }
 
 // writeAtomic writes data via a temp file and atomic rename, so a failed
@@ -272,27 +290,34 @@ func stageAndRename(dest string, data []byte, mode fs.FileMode, beforeRename fun
 	}
 	tmp, err := os.CreateTemp(dir, ".dotcrate-*")
 	if err != nil {
-		return err
+		return writing(dest, err)
 	}
 	// best-effort cleanup; on success the rename already consumed the file
 	defer func() { _ = os.Remove(tmp.Name()) }()
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Chmod(mode); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
+	_, werr := tmp.Write(data)
+	if err := cmp.Or(werr, tmp.Chmod(mode), tmp.Close()); err != nil {
+		return writing(dest, err)
 	}
 	if beforeRename != nil {
 		if err := beforeRename(); err != nil {
 			return err
 		}
 	}
-	return os.Rename(tmp.Name(), dest)
+	return writing(dest, os.Rename(tmp.Name(), dest))
+}
+
+// writing is err about dest, since nobody knows the temp file.
+func writing(dest string, err error) error {
+	if err == nil {
+		return nil
+	}
+	why := err
+	if p := (*fs.PathError)(nil); errors.As(err, &p) {
+		why = p.Err
+	} else if l := (*os.LinkError)(nil); errors.As(err, &l) {
+		why = l.Err
+	}
+	return &fs.PathError{Op: "write", Path: dest, Err: why}
 }
 
 // ErrNotPlaced and ErrSourceMoved are Adopt's refusals: install never
@@ -349,8 +374,31 @@ func hashOf(data []byte) string {
 	return hex.EncodeToString(h[:])
 }
 
-func recordErr(r plan.Record, err error) error {
-	return fmt.Errorf("owner %s: record %q: %w", r.Owner, r.Line(), err)
+// RecordError is a failure on one record of the plan. An interface for people
+// can show Err alone, which names the path.
+type RecordError struct {
+	Record plan.Record
+	Err    error
+}
+
+func (e *RecordError) Error() string {
+	return fmt.Sprintf("owner %s: record %q: %v", e.Record.Owner, e.Record.Line(), e.Err)
+}
+
+func (e *RecordError) Unwrap() error { return e.Err }
+
+func recordErr(r plan.Record, err error) error { return &RecordError{r, err} }
+
+// ErrClaimed: two records of the plan are for one destination, as when two
+// components install under one name.
+var ErrClaimed = errors.New("destination already claimed")
+
+// OverlapError: two records of the plan set one key of a settings file, as
+// when a hook and a settings file of the config register the same event.
+type OverlapError struct{ Path, Other, Owner string }
+
+func (e *OverlapError) Error() string {
+	return fmt.Sprintf("owned path %s overlaps %s owned by %s", e.Path, e.Other, e.Owner)
 }
 
 // Validate checks the whole plan before any mutation and fails closed.
@@ -375,7 +423,7 @@ func Validate(cfg plan.Config, home string, records []plan.Record) error {
 		dest := filepath.Clean(r.Destination)
 		prev, dup := claimed[dest]
 		if dup && (prev.Kind != plan.KindMerge || r.Kind != plan.KindMerge) {
-			return recordErr(r, fmt.Errorf("destination already claimed by owner %s record %q", prev.Owner, prev.Line()))
+			return recordErr(r, fmt.Errorf("%w by owner %s record %q", ErrClaimed, prev.Owner, prev.Line()))
 		}
 		if dup && prev.Argument != r.Argument {
 			return recordErr(r, fmt.Errorf("merge format %s differs from %s of owner %s record %q at the same destination", r.Argument, prev.Argument, prev.Owner, prev.Line()))
@@ -395,7 +443,7 @@ func Validate(cfg plan.Config, home string, records []plan.Record) error {
 		for _, p := range paths {
 			for _, q := range merged[dest] {
 				if overlaps(p.segs, q.segs) {
-					return recordErr(r, fmt.Errorf("owned path %s overlaps %s owned by %s", p.ptr, q.ptr, q.owner))
+					return recordErr(r, &OverlapError{p.ptr, q.ptr, q.owner})
 				}
 			}
 		}
@@ -423,7 +471,7 @@ func ValidateInstall(cfg plan.Config, home string, records []plan.Record) error 
 
 func checkSecret(home, dest string) error {
 	if why := secretShaped(home, dest); why != "" {
-		return fmt.Errorf("destination %q is secret-shaped: %s; dotcrate never writes credentials, auth, caches, sessions or history. Rename the component with an override in install.yml when its name put it there; exclude it for this runtime, or remove the file, when a file inside it did", dest, why)
+		return fmt.Errorf("destination %q is secret-shaped: %s, and dotcrate writes none. Remove the file, exclude the component for this runtime, or rename it with an override when its name is the reason", dest, why)
 	}
 	return nil
 }
@@ -587,14 +635,22 @@ func ApplyInstall(cfg plan.Config, home string, records []plan.Record) (reports 
 	if err != nil {
 		return reports, fmt.Errorf("verify after install: %w", err)
 	}
-	var bad []string
-	for _, v := range Discrepancies(vs) {
-		bad = append(bad, v.String())
-	}
-	if len(bad) > 0 {
-		return reports, fmt.Errorf("installed state disagrees with the plan after install:\n%s", strings.Join(bad, "\n"))
+	if bad := Discrepancies(vs); len(bad) > 0 {
+		return reports, &VerifyError{bad}
 	}
 	return reports, nil
+}
+
+// VerifyError is an install that wrote everything, after which Verdicts are not
+// as planned. Another program can do that in between.
+type VerifyError struct{ Verdicts []Verdict }
+
+func (e *VerifyError) Error() string {
+	out := "installed state disagrees with the plan after install:"
+	for _, v := range e.Verdicts {
+		out += "\n" + v.String()
+	}
+	return out
 }
 
 // applyRecord places one render or seed record, and reports what a render
