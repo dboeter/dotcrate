@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"os"
+	"slices"
 
 	"github.com/charmbracelet/x/term"
 	"github.com/dboeter/dotcrate/internal/configdir"
@@ -94,7 +95,7 @@ func route(args []string, interactive bool) (invocation, error) {
 	case "--version":
 		return invocation{says: screen{head: plain("dotcrate " + version.String())}}, nil
 	case "--help", "-h", "help":
-		if len(rest) == 0 {
+		if len(rest) == 0 || slices.Contains([]string{"--help", "-h", "help"}, rest[0]) {
 			return invocation{says: overview()}, nil
 		}
 		verb, rest = rest[0], []string{"--help"}

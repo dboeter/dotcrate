@@ -75,6 +75,14 @@ func TestHelpOfACommand(t *testing.T) {
 	}
 }
 
+// Help about help is the overview.
+func TestHelpOfHelp(t *testing.T) {
+	overview := mustDo(t, plan.Config{}, "", "--help")
+	for _, args := range []string{"-h", "help", "help --help", "--help -h", "help help"} {
+		mustSay(t, "dotcrate "+args, mustDo(t, plan.Config{}, "", strings.Fields(args)...), overview)
+	}
+}
+
 func TestMistakesNameTheWayOut(t *testing.T) {
 	for args, want := range map[string]string{
 		"installl":                   "✗ \"installl\" is not a command\n→ dotcrate --help\n",

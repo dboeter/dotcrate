@@ -40,6 +40,8 @@ func statusCommand(strict, verbose bool) command {
 		if err != nil {
 			return screen{}, err
 		}
+		// What is installed decides whether anything needs attention. So a source
+		// to fetch does not fail strict by itself, and is next on the screen.
 		all, _ := s.Before(nil)
 		items := attentionItems(f, all, nil)
 		v, waits := known(s)
