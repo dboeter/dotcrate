@@ -299,6 +299,41 @@ func TestAddByThePickerSaysWhatItBrought(t *testing.T) {
 `, "-v")
 }
 
+// An error in a component that no runtime selects stops no install, but the add
+// fails for it. So it says which error that is, the next time as well.
+func TestAddNamesAnErrorInWhatNoRuntimeSelects(t *testing.T) {
+	for _, bin := range []string{"git", "vendir"} {
+		if _, err := exec.LookPath(bin); err != nil {
+			t.Skip(bin + " not on PATH")
+		}
+	}
+	home, src := t.TempDir(), t.TempDir()
+	cfg := plan.Config{RepoRoot: filepath.Join(home, "cfg")}
+	if err := initRepo(cfg.RepoRoot, home); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(cfg.RepoRoot, "skills", "mine", "SKILL.md"), skillText("mine"))
+	for _, name := range []string{"broken", "good"} {
+		write(t, filepath.Join(src, "skills", name, "SKILL.md"), skillText(name))
+	}
+	write(t, filepath.Join(src, "skills", "broken", "node_modules", "a.js"), "x\n")
+	url := gitSource(t, src)
+	const broken = "\n  ✗ skills/broken   node_modules   node_modules directory\n\n  1 error to fix before a runtime selects it\n"
+	for _, c := range []struct{ selected, pick, want string }{
+		{"mine", "broken", "\n  ! No runtime selects it yet, name it in install.yml\n" + broken},
+		{"mine, good", "good", "\n  + skills/good   acme\n" + broken + "\n→ dotcrate review\n"},
+	} {
+		write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills: ["+c.selected+"]\n")
+		out, err := do(cfg, home, "add", url, "--name", "acme", "--pick", c.pick)
+		if !errors.Is(err, errReported) {
+			t.Errorf("add --pick %s = %v", c.pick, err)
+		}
+		if !strings.HasSuffix(out, c.want) {
+			t.Errorf("add --pick %s says\n%s\nwant at the end\n%s", c.pick, out, c.want)
+		}
+	}
+}
+
 // A component that the checks would refuse says why, and is not the example.
 func TestAddSaysWhyAComponentIsBroken(t *testing.T) {
 	b := app.BrowseView{URL: "https://example.com/acme/skills", Ref: "main", Commit: "0123456789", Candidates: []app.CandidateView{

@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/dboeter/dotcrate/internal/app"
+	"github.com/dboeter/dotcrate/internal/check"
 	"github.com/dboeter/dotcrate/internal/fetch"
 	"github.com/dboeter/dotcrate/internal/plan"
 	"github.com/dboeter/dotcrate/internal/textfmt"
@@ -130,10 +131,9 @@ func addCommand(a addArgs, interactive bool) command {
 		if err != nil {
 			return screen{}, err
 		}
-		failed := rep.Errors() > 0
 		rep.Findings = s.Findings() // these know what no runtime selects
 		out := addedScreen(f, s.Components(), b, lines, rep, takenOut(cfg.RepoRoot, gone), a.verbose)
-		if failed {
+		if rep.Errors() > 0 {
 			return out, errReported
 		}
 		return out, nil
@@ -223,13 +223,27 @@ func addedScreen(f finder, comps []app.ComponentView, b app.BrowseView, lines []
 	return s
 }
 
-// noteErrors says what stops an install now. What was added is there: the user
-// fixes that (with an override, say) rather than doing the add again.
+// noteErrors says which errors the config has now. What was added is there: the
+// user fixes those (with an override, say) rather than doing the add again. One in
+// a component that no runtime selects stops no install until a runtime does.
 func (s *screen) noteErrors(f finder, vs []app.FindingView, verbose bool) {
-	if errs := f.errors(vs); len(errs) > 0 {
-		s.add(table(merged(errs), verbose)...)
-		s.add("  " + bold(plural(len(errs), "error")+" to fix before dotcrate install"))
+	note := func(errs []item, until string) {
+		if len(errs) > 0 {
+			s.add(table(merged(errs), verbose)...)
+			s.add("  " + bold(plural(len(errs), "error")+" to fix before "+until))
+		}
 	}
+	note(f.errors(vs), "dotcrate install")
+	var idle []item
+	in := map[text]bool{}
+	for _, v := range f.once(vs) {
+		if v.Level == check.LevelError && v.Unselected {
+			v.Unselected = false // until says it
+			it := f.item(v)
+			idle, in[it.what] = append(idle, it), true
+		}
+	}
+	note(idle, "a runtime selects "+agree(len(in), "it", "them"))
 }
 
 // pickedScreen says what the user picked in the terminal interface, once
