@@ -76,8 +76,8 @@ type ImportPreview struct {
 	Targets  []ImportTarget   // every runtime that takes this type, by name
 	Settings []ImportSettings // settings files the import makes install change
 	Others   []ImportOther    // every other file the same install changes
-	// Fetches are the sources install fetches first; the forecast reads
-	// them as they are now.
+	// Fetches are the sources install fetches first; the forecast goes by
+	// the config without them (plan.Config.Before).
 	Fetches []string
 }
 

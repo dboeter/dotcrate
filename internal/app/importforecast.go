@@ -72,11 +72,9 @@ func (s *Session) forecastInstall(cfg plan.Config) (forecast, error) {
 			return out, err
 		}
 	}
-	if out.changes, err = core.Forecast(cfg, s.home, records); err != nil {
+	if out.changes, err = s.changesOf(cfg, records); err != nil {
 		return out, err
 	}
-	own := core.StateDir(s.home) + string(filepath.Separator)
-	out.changes = slices.DeleteFunc(out.changes, func(c core.Change) bool { return strings.HasPrefix(c.Destination, own) })
 	for _, c := range out.changes {
 		if c.Action == core.ActionRefuse {
 			at := cmp.Or(c.Link, c.Destination)
@@ -88,6 +86,20 @@ func (s *Session) forecastInstall(cfg plan.Config) (forecast, error) {
 		}
 	}
 	return out, nil
+}
+
+// changesOf is core's forecast without DotCrate's own files. A settings file that
+// nobody can read is refused while a hook that is to come can have a key for it.
+func (s *Session) changesOf(cfg plan.Config, records []plan.Record) ([]core.Change, error) {
+	changes, err := core.Forecast(cfg, s.home, records)
+	own := core.StateDir(s.home) + string(filepath.Separator)
+	changes = slices.DeleteFunc(changes, func(c core.Change) bool { return strings.HasPrefix(c.Destination, own) })
+	for i, c := range changes {
+		if c.Merge && c.Action == core.ActionRelease && adapters.AwaitsKeys(cfg.Install.Runtimes, s.home, c.Destination) {
+			changes[i].Action = core.ActionRefuse
+		}
+	}
+	return changes, err
 }
 
 func refusalOf(f check.Finding) string { return "check " + f.Gate + ": " + f.Path + ": " + f.Message }

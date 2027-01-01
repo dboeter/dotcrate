@@ -158,13 +158,15 @@ func TestNothingIsSaidOfASourceBeforeItsFetch(t *testing.T) {
 		}
 	}
 	mustSay(t, "with something in the way, review", outputOf(cfg, home, "review"), "! Nothing to review yet\n→ dotcrate status   says what is in the way of dotcrate install\n")
+	write(t, filepath.Join(home, ".claude", "skills", "foreign", "SKILL.md"), skillText("foreign"))
+	mustHave(t, "with something in the way, the preview of an import", mustDo(t, cfg, home, "import", "skills/foreign", "--from", "claude", "-v"),
+		"cannot run yet, also without this import: dotcrate install --dry-run says why\n      ✗ ~/.claude/settings.json: not one valid JSON object\n")
 	write(t, settings, was)
 	mustDo(t, cfg, home, "install")
 
 	// add cannot tell what the config has of it, also with an error elsewhere,
 	// and an import says nothing of what goes
 	away()
-	write(t, filepath.Join(home, ".claude", "skills", "foreign", "SKILL.md"), skillText("foreign"))
 	for _, broken := range []bool{false, true} {
 		if broken {
 			write(t, mine, "no front matter\n")

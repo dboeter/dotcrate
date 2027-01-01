@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"slices"
 
-	"github.com/dboeter/dotcrate/internal/adapters"
 	"github.com/dboeter/dotcrate/internal/app"
 	"github.com/dboeter/dotcrate/internal/check"
 	"github.com/dboeter/dotcrate/internal/core"
@@ -113,12 +112,6 @@ func (c coming) has(it item) bool {
 func (c coming) hooks(runtime string) bool {
 	l, _ := c[runtime].List(kindHook)
 	return l.AwaitsAny()
-}
-
-// keys reports whether such a hook has a key for the settings file at path.
-func (c coming) keys(home, path string) bool {
-	at, _ := adapters.PlaceOf(home, path)
-	return at.Hooks && c.hooks(at.Runtime)
 }
 
 // before is f, a file or a key of it, as far as it is known what install does

@@ -7,7 +7,6 @@ import (
 
 	"github.com/dboeter/dotcrate/internal/adapters"
 	"github.com/dboeter/dotcrate/internal/check"
-	"github.com/dboeter/dotcrate/internal/components"
 	"github.com/dboeter/dotcrate/internal/core"
 	"github.com/dboeter/dotcrate/internal/flock"
 )
@@ -48,14 +47,11 @@ func (s *Session) Before(sources []string) (ConfigView, error) {
 }
 
 // refuseAgain makes one INVALID verdict of the STALE keys in a settings file
-// that nobody can read. Install gives such a file up when no component has a key
-// for it, but a hook that is to come can have one.
+// that nobody can read, when a hook that is to come can have a key for it.
 func (s *Session) refuseAgain() {
 	var out []core.Verdict
 	for _, v := range s.verdicts {
-		at, _ := adapters.PlaceOf(s.home, v.Destination)
-		hooks, _ := s.draft.Runtimes[at.Runtime].List(components.Hook.Dir())
-		if v.Code == core.StatusStale && v.Key != "" && v.Reason != "" && at.Hooks && hooks.AwaitsAny() {
+		if v.Code == core.StatusStale && v.Key != "" && v.Reason != "" && adapters.AwaitsKeys(s.draft.Runtimes, s.home, v.Destination) {
 			v = core.Verdict{Code: core.StatusInvalid, Destination: v.Destination, Reason: v.Reason}
 		}
 		if !slices.Contains(out, v) {
