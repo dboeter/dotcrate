@@ -635,14 +635,22 @@ func ApplyInstall(cfg plan.Config, home string, records []plan.Record) (reports 
 	if err != nil {
 		return reports, fmt.Errorf("verify after install: %w", err)
 	}
-	var bad []string
-	for _, v := range Discrepancies(vs) {
-		bad = append(bad, v.String())
-	}
-	if len(bad) > 0 {
-		return reports, fmt.Errorf("installed state disagrees with the plan after install:\n%s", strings.Join(bad, "\n"))
+	if bad := Discrepancies(vs); len(bad) > 0 {
+		return reports, &VerifyError{bad}
 	}
 	return reports, nil
+}
+
+// VerifyError is an install that wrote everything, after which Verdicts are not
+// as planned. Another program can do that in between.
+type VerifyError struct{ Verdicts []Verdict }
+
+func (e *VerifyError) Error() string {
+	out := "installed state disagrees with the plan after install:"
+	for _, v := range e.Verdicts {
+		out += "\n" + v.String()
+	}
+	return out
 }
 
 // applyRecord places one render or seed record, and reports what a render

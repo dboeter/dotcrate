@@ -390,8 +390,9 @@ covered by these locks.
 - **Lock held**: blocks before any mutation and names the holder.
 - **Record fails mid-apply**: blocks. Earlier records stay applied, and
   the state is saved, so it matches what is on disk.
-- **Verify disagrees**: blocks and lists the discrepancies. Placed files
-  stay.
+- **Verify disagrees** ("Installed, but 1 file is not as planned"): blocks and
+  names the files. Placed files stay. Another program can have written there
+  meanwhile, so run `dotcrate install` again.
 - **Drift on uninstall or prune**: the file is backed up and left in
   place, or removed when a planned file supersedes it. The command
   reports it and still succeeds.

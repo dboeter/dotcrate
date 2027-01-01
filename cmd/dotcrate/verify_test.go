@@ -52,7 +52,10 @@ func minimalRepo(t *testing.T) (plan.Config, string) {
 func TestInstallFailsWhenInstalledStateDisagreesWithPlan(t *testing.T) {
 	cfg, home := minimalRepo(t)
 	write(t, filepath.Join(cfg.RepoRoot, "unstable", "src.txt"), "x\n")
-	_, err := do(cfg, home, "install")
+	write(t, filepath.Join(cfg.RepoRoot, "hooks", "guard", "HOOK.md"), codexStop)
+	write(t, filepath.Join(cfg.RepoRoot, "hooks", "guard", "g.sh"), "exit 0\n")
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  codex:\n    hooks: all\n")
+	out, err := do(cfg, home, "install")
 	if err == nil {
 		t.Fatal("install exited zero although status reports a non-OK verdict")
 	}
@@ -60,6 +63,15 @@ func TestInstallFailsWhenInstalledStateDisagreesWithPlan(t *testing.T) {
 	if !strings.Contains(err.Error(), want) {
 		t.Fatalf("error %q does not name the verdict %q", err, want)
 	}
+	// all is written, so nothing stopped halfway
+	const head = "✗ Installed, but 1 file is not as planned\n\n  ✗ ~/.testrt/unstable.txt\n\n"
+	const next = "\n→ dotcrate status   says what differs\n"
+	mustSay(t, "install", out, head+`  + hooks/guard              codex
+  + ~/.testrt/unstable.txt   testunstable
+
+  ! ~/.codex/hooks.json changed; Codex skips a new or changed hook until you trust it: run /hooks in Codex
+`+next)
+	mustSay(t, "a second install", outputOf(cfg, home, "install"), head+"  ~ ~/.testrt/unstable.txt   testunstable\n"+next)
 }
 
 func TestCleanInstallPassesVerification(t *testing.T) {

@@ -282,6 +282,9 @@ type stop struct {
 }
 
 func (p stop) words(err error, verbose bool) error {
+	if e := (*core.VerifyError)(nil); errors.As(err, &e) {
+		return p.notAsPlanned(e, verbose)
+	}
 	first, rest := cause(p.home, err)
 	first, again := cutCommand(first)
 	past := map[string]string{"install": "installed", "uninstall": "removed"}[p.verb]
@@ -313,6 +316,25 @@ func (p stop) words(err error, verbose bool) error {
 	}
 	s.addNotes(p.home, p.notes)
 	return failure{s, err}
+}
+
+// notAsPlanned words an install that did all of it, after which e found some of it
+// to be something else.
+func (p stop) notAsPlanned(e *core.VerifyError, verbose bool) error {
+	var files []text
+	for _, v := range e.Verdicts {
+		if l := "  " + mark(stopped) + " " + plain(tilde(p.home, v.Destination)); !slices.Contains(files, l) {
+			files = append(files, l)
+		}
+	}
+	n := len(files)
+	s := screen{head: answer(stopped, "Installed, but "+plural(n, "file")+" "+agree(n, "is", "are")+" not as planned"), next: []hint{{"dotcrate status", "says what differs"}}}
+	s.add(files...)
+	items := p.items(p.before)
+	s.listDone(items, verbose, "")
+	s.noteTakenOver(items, verbose)
+	s.addNotes(p.home, p.notes)
+	return failure{s, e}
 }
 
 // lackHooks lists the settings files that a hook is still missing from,
