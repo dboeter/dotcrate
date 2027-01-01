@@ -412,7 +412,11 @@ func TestAFetchNeedsAPinForEachEntry(t *testing.T) {
 	const why = "src-a/agents has no pin yet\n→ dotcrate update\n"
 	const away = "! 1 source needs attention\n\n  ! src-a   not fetched yet\n\n→ dotcrate "
 	mustSay(t, "install", outputOf(cfg, home, "install"), "✗ Nothing installed, "+why)
-	mustSay(t, "the dry run", outputOf(cfg, home, "install", "--dry-run"), "✗ Install would stop, "+why)
+	out, err := do(cfg, home, "install", "--dry-run")
+	mustSay(t, "the dry run", out, "✗ Install would stop, "+why)
+	if !errors.Is(err, errReported) {
+		t.Errorf("the dry run = %v", err)
+	}
 	mustSay(t, "status", mustDo(t, cfg, home, "status"), away+"update   pins src-a/agents first\n")
 	mustSay(t, "review", mustDo(t, cfg, home, "review"), "! Nothing to review yet\n→ dotcrate update   pins src-a/agents first\n")
 	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), "runtimes:\n  claude:\n    skills: [alpha, gamma]\n")
