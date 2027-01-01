@@ -68,7 +68,13 @@ func ownKeys(verdicts []core.Verdict) map[string]bool {
 // keeps the files that were as they must be, which tell a new component from
 // an old one.
 func (f forecast) without(still forecast) forecast {
-	out := forecast{keys: f.keys, own: f.own, events: f.events}
+	out := forecast{keys: map[string][]core.KeyChange{}, own: f.own, events: f.events}
+	for at, keys := range f.keys {
+		// the file says nothing of a key that is gone already
+		out.keys[at] = slices.DeleteFunc(slices.Clone(keys), func(k core.KeyChange) bool {
+			return k.Op == goneAlready && slices.ContainsFunc(still.keys[at], func(s core.KeyChange) bool { return s.Key == k.Key && s.Op == k.Op })
+		})
+	}
 	for _, c := range f.files {
 		same := func(s core.Change) bool {
 			return s.Destination == c.Destination && s.Action == c.Action && s.Adopts == c.Adopts

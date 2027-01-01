@@ -256,6 +256,46 @@ func TestAStopAtTheRecordDidTheRest(t *testing.T) {
 `)
 }
 
+// A settings key that the config dropped and that is gone already is only in
+// DotCrate's record. So an install that stops did something with it only when it
+// saved that.
+func TestAStopAndAKeyThatIsGoneAlready(t *testing.T) {
+	cfg, home := minimalRepo(t)
+	skill, settings := filepath.Join(cfg.RepoRoot, "skills", "one", "SKILL.md"), filepath.Join(cfg.RepoRoot, "claude.json")
+	write(t, skill, skillText("one"))
+	write(t, settings, `{"model": "opus", "theme": "dark"}`)
+	yml := "runtimes:\n  claude:\n    skills: all\n    settings: claude.json\n"
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), yml)
+	mustDo(t, cfg, home, "install")
+	write(t, settings, `{"model": "opus"}`)
+	write(t, filepath.Join(home, ".claude", "settings.json"), `{"model": "opus"}`)
+	write(t, skill, skillText("one")+"more\n")
+	state := filepath.Join(home, ".dotcrate")
+	canWrite := func() {
+		t.Helper()
+		if err := os.Chmod(state, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	noWrite(t, state)
+	mustSay(t, "before the first file", outputOf(cfg, home, "install"), "✗ Nothing installed, mkdir ~/.dotcrate/backups: permission denied\n")
+	canWrite()
+	write(t, filepath.Join(state, "backups", "earlier"), "")
+	noWrite(t, state)
+	mustSay(t, "at the record", outputOf(cfg, home, "install"), `✗ Install stopped halfway, 1 component changed
+
+  ✗ cannot save what DotCrate manages now: write ~/.dotcrate/state.json: permission denied
+
+  ~ skills/one   claude
+
+→ dotcrate install   does the rest, once that is solved
+`)
+	canWrite()
+	write(t, filepath.Join(cfg.RepoRoot, "install.yml"), yml+"  opencode:\n    skills: all\n")
+	noWrite(t, filepath.Join(home, ".config", "opencode", "skills"))
+	mustHave(t, "at the next runtime", outputOf(cfg, home, "install"), "\n  - settings.json   claude   theme, already gone\n")
+}
+
 // What stands in the way of an uninstall is worded as for an install.
 func TestUninstallNamesWhatIsInTheWay(t *testing.T) {
 	cfg, home := minimalRepo(t)
